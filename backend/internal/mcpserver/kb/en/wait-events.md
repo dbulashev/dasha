@@ -15,8 +15,9 @@ Interpret by class first, then by event.
   idle connections).
 - **IPC** — waiting on another backend (parallel query workers, extensions).
 - **Timeout** — deliberate sleeps (vacuum cost delay, recovery settings).
-- **BufferPin** — waiting for a buffer pin to be released (often a cursor or
-  vacuum vs long reader).
+- **Buffer** (PostgreSQL 19+; **BufferPin** before) — waiting on a shared
+  buffer: for a pin to be released, and from 19 also for a buffer content
+  lock, which used to be `LWLock:BufferContent`.
 
 ## Frequent events and what to do
 
@@ -68,6 +69,12 @@ then inspect the parallel-heavy statements in `top_queries`.
 Autovacuum sleeping due to cost limiting — harmless by itself, but if
 maintenance category is degraded, raise autovacuum_vacuum_cost_limit.
 
-### BufferPin:BufferPin
+### Buffer:BufferCleanup (BufferPin:BufferPin before 19)
 VACUUM (or hot pruning) waits for a long-running reader holding a buffer pin —
 usually a cursor or a very long SELECT. Next: `running_queries`.
+
+### Buffer:BufferShared / BufferShareExclusive / BufferExclusive (LWLock:BufferContent before 19)
+Many backends contend for the content lock of the same hot pages: an
+index right edge on a monotonic key, a small table updated by everyone, a
+counter row. Next: `top_queries` for the writers; spread the hot spot
+(fewer updates to one row, non-sequential keys, fillfactor, partitioning).

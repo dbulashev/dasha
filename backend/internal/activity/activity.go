@@ -23,7 +23,7 @@ const (
 	ClassIO           = "IO"
 	ClassLock         = "Lock"
 	ClassLWLock       = "LWLock"
-	ClassBufferPin    = "BufferPin"
+	ClassBuffer       = "Buffer"
 	ClassIPC          = "IPC"
 	ClassClient       = "Client"
 	ClassClientIdleTx = "ClientIdleTx"
@@ -35,13 +35,16 @@ const (
 
 // Classes is the stacking order, bottom first. The swagger enum lists the same order.
 var Classes = []string{
-	ClassCPU, ClassIO, ClassLock, ClassLWLock, ClassBufferPin, ClassIPC,
+	ClassCPU, ClassIO, ClassLock, ClassLWLock, ClassBuffer, ClassIPC,
 	ClassClient, ClassTimeout, ClassClientIdleTx, ClassExtension, ClassActivity, ClassOther,
 }
 
+// PostgreSQL 19 renamed the BufferPin wait type to Buffer and moved buffer
+// content locks there from LWLock:BufferContent.
 var waitTypeClasses = map[string]string{
 	"Activity":  ClassActivity,
-	"BufferPin": ClassBufferPin,
+	"Buffer":    ClassBuffer,
+	"BufferPin": ClassBuffer,
 	"Client":    ClassClient,
 	"Extension": ClassExtension,
 	"IO":        ClassIO,

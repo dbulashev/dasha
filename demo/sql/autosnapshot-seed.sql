@@ -14,6 +14,9 @@ SET enabled                = true,
     -- 7 keeps the tail histogram/coverage visible on the small demo schema.
     hot_schedule           = '*/5 * * * *',
     hot_top_n              = 7,
+    -- pg_stat_io and pg_stat_lock every minute instead of every 5, so the
+    -- I/O and lock wait charts have points a few minutes after start.
+    io_schedule            = '* * * * *',
     defaults = '{
       "activity_spike": {"enabled": true, "window_size": "1m", "active_threshold_pct": 50, "spike_duration": "20s", "recovery_duration": "20s", "deferred_interval": "0s"},
       "role_change":    {"enabled": true, "direction": "both"}

@@ -21,7 +21,7 @@ Two variants on the released `dbulashev/dasha-*` images. Both use ports 3000 and
 starting one stops the other.
 
 ```bash
-make demo-lab             # Lite: one PG18 cluster, no login (http://localhost:3000)
+make demo-lab             # Lite: one PG19 cluster, no login (http://localhost:3000)
 make demo-lab-full        # Full: three clusters, Keycloak, metrics, log search
 make demo-lab-build       # Lite with Dasha built from source
 make demo-lab-full-build  # Full with Dasha built from source
@@ -34,7 +34,7 @@ The demo configs (`demo/lite/dasha.yaml`, `demo/dasha-demo.yaml`) track `main`: 
 a feature not released yet, run the `-build` target.
 
 **Lite** (`demo/lite/`):
-- **PG18 cluster**: primary + streaming replica
+- **PG19 cluster**: primary + streaming replica. The replica synchronizes the primary's failover slots, and the workload generator pauses its WAL replay for 30 s every 2 minutes, so replica lag grows from time to time. Turn it off with `RECOVERY_PAUSE_GENERATOR=off`
 - **No login**: `auth.mode: none`, every visitor has the admin role
 - **Storage DB** and the auto-snapshot daemon
 - **Workload generator**: continuous background load
@@ -42,7 +42,7 @@ a feature not released yet, run the `-build` target.
 
 **Full** (`demo/`) adds:
 - **PG17 cluster**: master + 2 replicas (with intentionally "bad" settings for analysis)
-- **PG18 standalone**: logical replication subscriber, databases found by discovery
+- **PG19 standalone**: logical replication subscriber, databases found by discovery
 - **Keycloak**: OIDC provider with preconfigured realm, users `admin`/`admin` and `viewer`/`viewer`.
   The browser is sent to `http://keycloak:8080`, so add `127.0.0.1 keycloak` to `/etc/hosts` once
 - **Metrics**: VictoriaMetrics, pgSCV and pgbouncer for the metrics-based Health Score
@@ -158,7 +158,7 @@ The query engine selects the best matching template: the smallest version direct
 
 ## CI/CD
 
-- **CI** runs on every push/PR to `main`: Go lint (revive + gosec), frontend lint (ESLint), unit tests, integration tests (PG 14–18 matrix), `govulncheck` + `npm audit` vulnerability gates, Trivy filesystem/IaC scan, Helm lint, build check
+- **CI** runs on every push/PR to `main`: Go lint (revive + gosec), frontend lint (ESLint), unit tests, integration tests (PG 14–19 matrix), `govulncheck` + `npm audit` vulnerability gates, Trivy filesystem/IaC scan, Helm lint, build check
 - **CodeQL** (Go + TypeScript, `security-extended`) on push, PR and a weekly schedule
 - **Release** is triggered by a `v*` tag: verifies CI passed, builds multi-arch Docker images (backend, frontend, MCP) with provenance/SBOM attestation, gates them on a Trivy image scan, pushes Helm chart to GHCR
 - **Dependabot** keeps Go modules, npm packages, Docker base images and GitHub Actions up to date

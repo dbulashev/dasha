@@ -134,7 +134,6 @@ function showSql(key: string, text: string) {
     <v-data-table
       :headers="headers"
       :items="items"
-      :items-per-page="25"
       density="compact"
       :sort-by="sortBy"
       :no-data-text="t('activity.noRows')"

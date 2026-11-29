@@ -235,11 +235,11 @@
     "save": "Save",
     "saved": "Settings saved",
     "groupPgss": "Triggered query & lock snapshots (pg_stat_statements)",
-    "groupIo": "I/O snapshots (pg_stat_io)",
+    "groupIo": "I/O and lock snapshots (pg_stat_io, pg_stat_lock)",
     "io": {
-      "title": "I/O statistics",
-      "hint": "Raw cumulative pg_stat_io slices taken from every cluster host on a schedule. They feed the history of the I/O section; the deltas are computed on read.",
-      "fieldsHint": "Schedule — 5-field cron, UTC time (own zone: CRON_TZ=Europe/Moscow */5 * * * *). Hosts older than PostgreSQL 16 are skipped: they have no pg_stat_io.",
+      "title": "I/O and lock wait statistics",
+      "hint": "Raw cumulative pg_stat_io and pg_stat_lock slices taken from every cluster host on a schedule. They feed the history of the I/O section and the lock wait statistics on the Locks page; the deltas are computed on read. The switch, schedule and retention are shared by both.",
+      "fieldsHint": "Schedule — 5-field cron, UTC time (own zone: CRON_TZ=Europe/Moscow */5 * * * *). Hosts before PostgreSQL 16 are skipped: they have no pg_stat_io. pg_stat_lock is captured only from PostgreSQL 19 on.",
       "schedule": "Schedule (cron)",
       "retentionDays": "Retention, days"
     },
@@ -667,7 +667,8 @@
         "writing new heap": "Writing new heap",
         "swapping relation files": "Swapping relation files",
         "rebuilding index": "Rebuilding indexes",
-        "performing final cleanup": "Performing final cleanup"
+        "performing final cleanup": "Performing final cleanup",
+        "catch-up": "Catching up"
       },
       "index": {
         "initializing": "Initializing",
@@ -693,6 +694,37 @@
         "waiting for wal archiving to finish": "Waiting for WAL archiving to finish",
         "transferring wal files": "Transferring WAL files"
       }
+    },
+    "startedByTitle": "Started by",
+    "modeTitle": "Mode",
+    "startedBy": {
+      "manual": "manual",
+      "autovacuum": "autovacuum",
+      "autovacuum_wraparound": "wraparound"
+    },
+    "mode": {
+      "normal": "normal",
+      "aggressive": "aggressive",
+      "failsafe": "failsafe"
+    },
+    "modeHint": {
+      "aggressive": "An aggressive VACUUM visits every page that is not all-frozen so it can advance relfrozenxid.",
+      "failsafe": "The table is close to wraparound: VACUUM dropped the cost delay and index cleanup to finish freezing sooner."
+    },
+    "vacuumWarning": {
+      "failsafe": "VACUUM switched to failsafe: the table is close to transaction ID wraparound. The cost delay and index cleanup are off so that freezing finishes as fast as possible.",
+      "wraparound": "VACUUM was started to prevent wraparound: the table reached autovacuum_freeze_max_age. A conflicting lock request does not interrupt such a worker; it waits instead. The worker can still be cancelled by hand, but autovacuum soon starts it again."
+    },
+    "repack": {
+      "inserted": "Tuples inserted",
+      "updated": "Tuples updated",
+      "deleted": "Tuples deleted",
+      "catchUpHint": "catching up with the changes made while copying",
+      "noOrdering": "no ordering"
+    },
+    "baseBackupType": {
+      "full": "full",
+      "incremental": "incremental"
     }
   },
   "slotForecast": {
@@ -721,7 +753,45 @@
     "table": "All locks (table)",
     "noActiveLocks": "No active locks",
     "blockedProcesses": "Blocked processes: {count}",
-    "foreignObjectHint": "Objects of other databases are shown as an identifier (OID): the name comes from that database’s catalog, and the connection goes to the selected one."
+    "foreignObjectHint": "Objects of other databases are shown as an identifier (OID): the name comes from that database’s catalog, and the connection goes to the selected one.",
+    "stats": {
+      "title": "Long lock wait statistics",
+      "hostWideHint": "pg_stat_lock counters cover the whole host.",
+      "metric": {
+        "waits": "Waits",
+        "waitTime": "Time"
+      },
+      "axisWaits": "waits per interval",
+      "axisWaitTime": "wait time per interval",
+      "deadlockTimeoutHint": "Only waits longer than deadlock_timeout (now {value}) are counted: shorter waits never reach pg_stat_lock.",
+      "deadlockTimeoutChanged": "deadlock_timeout changed during this period, so the counting threshold was not the same throughout.",
+      "partial": "Some intervals are incomplete: a stats reset, a restart or a major upgrade broke the series. The chart shows a gap there, not a zero.",
+      "noSnapshots": "No snapshots in this period yet. pg_stat_lock is captured on the pg_stat_io snapshot schedule.",
+      "window": "Totals over the measured window: {window}",
+      "col": {
+        "waits": "Waits",
+        "waitTime": "Total",
+        "avgWait": "Average",
+        "share": "Share of time"
+      },
+      "noWaits": "No waits longer than deadlock_timeout in this window.",
+      "fastpathHint": "Fast-path is a short private list of locks kept by each process. Ordinary queries record their table, index and partition locks there without touching the shared lock table. The counter shows how many times that list ran out of room and a lock went to the shared table.",
+      "fastpathAdvice": "fastpath_exceeded is above zero: some transactions touched more tables, indexes and partitions than fit in the process's private fast-path lock list, and the extra locks went to the shared lock table. That alone is not an error. It becomes a problem when many processes do it at once: LWLock:LockManager waits then grow on the Load profile page. If they do, touch fewer objects (partition pruning, redundant indexes) or raise max_locks_per_transaction (now {value}; needs a restart, and replicas must have at least the primary's value).",
+      "locktype": {
+        "relation": "A table, index or other relation: queries wait for DDL, LOCK TABLE, VACUUM FULL, REPACK or each other.",
+        "transactionid": "Another transaction to finish: usually it has already changed or locked the row (UPDATE, DELETE, SELECT … FOR UPDATE).",
+        "tuple": "A queue for one row: the first session waits for the transaction holding the row, the rest wait for the first.",
+        "virtualxid": "Transactions already running when the command started: CREATE INDEX CONCURRENTLY, REINDEX CONCURRENTLY and similar commands wait this way.",
+        "advisory": "Advisory locks taken by the application: pg_advisory_lock and related functions.",
+        "extend": "Extending a relation file with new pages: many sessions writing into the same table or index at once.",
+        "page": "An index page: mostly GIN moving its pending insert list into the index (fastupdate).",
+        "object": "A non-relation object: schema, type, function, role, subscription and so on, usually DDL on it.",
+        "frozenid": "Updating the database datfrozenxid after VACUUM: concurrent VACUUM runs wait for each other.",
+        "spectoken": "INSERT … ON CONFLICT: the session waits for another insert of the same key to finish.",
+        "userlock": "A legacy user lock type, not seen in practice.",
+        "applytransaction": "Logical replication on a subscriber: a parallel apply worker waits for another transaction to be applied (streaming = parallel)."
+      }
+    }
   },
   "hostRole": {
     "primary": "Primary",
@@ -1064,6 +1134,45 @@
       "extended": "max_wal_size is exceeded, but the files are retained (wal_keep_size, or the slot needs them)",
       "unreserved": "WAL files are no longer reserved; some will be removed at the next checkpoint",
       "lost": "The required WAL files are lost and the slot is no longer usable"
+    },
+    "recovery": {
+      "title": "Recovery state",
+      "pauseState": {
+        "not paused": "replaying",
+        "pause requested": "pause requested",
+        "paused": "paused"
+      },
+      "promoteTriggered": "Promotion requested",
+      "notInRecovery": "The host is not in recovery: it seems to have been promoted to primary already.",
+      "noPrivilege": "Dasha's role cannot see pg_stat_recovery values: it needs the pg_read_all_stats role.",
+      "lastReplayed": "Last replayed record",
+      "replayEnd": "Being replayed (end)",
+      "lastXactTime": "Last replayed transaction",
+      "ago": "{age} ago",
+      "chunkStart": "Current WAL chunk started",
+      "chunkStartHint": "When the startup process, having caught up with the received WAL, began applying a newly arrived chunk. With an idle primary the time and the LSN stay put for a long time, which is normal. Replay is stuck only when WAL keeps arriving while the replay LSN does not move."
+    },
+    "slotSync": {
+      "column": "Synchronization",
+      "synced": "in sync",
+      "skipReason": {
+        "wal_or_rows_removed": {
+          "label": "WAL or rows removed",
+          "hint": "The primary has already removed WAL or catalog rows the standby slot needs. Synchronization is skipped until the slot on the primary moves on."
+        },
+        "wal_not_flushed": {
+          "label": "WAL not flushed",
+          "hint": "The standby has not yet received and flushed WAL up to the slot's position on the primary."
+        },
+        "no_consistent_snapshot": {
+          "label": "no consistent snapshot",
+          "hint": "Logical decoding on the standby has not reached a consistent point yet."
+        },
+        "slot_invalidated": {
+          "label": "slot invalidated",
+          "hint": "The slot on the standby is invalidated and cannot be synchronized. It has to be recreated."
+        }
+      }
     }
   },
   "FK Analysis": "FK Analysis",
@@ -1358,7 +1467,6 @@
     "autovacuumFreezeMaxAge": "Autovacuum Freeze Max Age",
     "transactionIdDanger": "Transaction ID wraparound danger",
     "transactionsLeft": "Transactions left",
-    "vacuumProgress": "VACUUM progress",
     "summary": {
       "title": "Autovacuum summary",
       "hint": "Tables past their own autovacuum/autoanalyze trigger thresholds (PostgreSQL's formula: threshold + scale_factor × rows, per-table settings honoured; the row count is the lower of reltuples and live tuples, so stale statistics cannot hide a table), and maintenance processes currently running in this database.",
@@ -1369,12 +1477,34 @@
       "ok": "Within thresholds",
       "allOk": "All tables are within thresholds — autovacuum has nothing to do right now.",
       "runningVacuums": "VACUUM running",
-      "runningAnalyzes": "ANALYZE running"
+      "runningAnalyzes": "ANALYZE running",
+      "hintScores": "PostgreSQL 19: tables are counted by autovacuum's own decision (do_vacuum and do_analyze in pg_stat_autovacuum_scores), system catalogs included. On the right are the maintenance processes running in this database now.",
+      "includingSystem": "system tables included",
+      "startedBy": {
+        "manual": "manual",
+        "autovacuum": "autovacuum",
+        "wraparound": "wraparound"
+      }
     },
     "activity": {
       "all": "All",
       "active": "Active",
       "cold": "Cold"
+    },
+    "queue": {
+      "title": "Autovacuum queue",
+      "hint": "pg_stat_autovacuum_scores: autovacuum's own assessment of the tables in the current database, system catalogs included. The higher the score, the sooner the table is processed. The component that produced the score is highlighted.",
+      "component": {
+        "xid": "xid",
+        "mxid": "mxid",
+        "vacuum": "vacuum",
+        "vacuum_insert": "vacuum_insert",
+        "analyze": "analyze"
+      },
+      "flags": "Flags",
+      "doVacuum": "Autovacuum will run VACUUM",
+      "doAnalyze": "Autovacuum will run ANALYZE",
+      "forWraparound": "VACUUM to prevent transaction ID wraparound: conflicting lock requests do not interrupt it, and it runs even with autovacuum turned off. Cancelling it by hand does not help: it soon starts again."
     }
   },
   "fleetHealth": {
@@ -2271,5 +2401,10 @@
       "newTab": "{key} in a new tab",
       "close": "Esc to close"
     }
+  },
+  "common": {
+    "pg19Required": "{feature} was added in PostgreSQL 19. This host runs an older version, so the section is hidden.",
+    "noSnapshotStorage": "Snapshot storage is not configured: there is no history, so the section is hidden.",
+    "noPrivilege": "Not enough privileges to read {feature} on this host, so the section is hidden."
   }
 }

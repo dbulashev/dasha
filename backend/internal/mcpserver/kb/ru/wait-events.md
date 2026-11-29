@@ -16,8 +16,9 @@
   простаивающие соединения).
 - **IPC** — ожидание другого бэкенда (воркеры параллельных запросов, расширения).
 - **Timeout** — намеренные паузы (vacuum cost delay, настройки recovery).
-- **BufferPin** — ожидание освобождения pin'а буфера (часто курсор или
-  vacuum против долгого читателя).
+- **Buffer** (PostgreSQL 19+, раньше **BufferPin**) — ожидание на буфере:
+  пока освободят pin, а с 19-й версии ещё и блокировку содержимого буфера,
+  которая раньше была `LWLock:BufferContent`.
 
 ## Частые события и что делать
 
@@ -70,6 +71,13 @@ CONCURRENTLY, LOCK TABLE) против обычного DML. Далее: `blocke
 Autovacuum спит из-за cost limiting — само по себе безвредно, но при
 деградации категории maintenance поднять autovacuum_vacuum_cost_limit.
 
-### BufferPin:BufferPin
+### Buffer:BufferCleanup (до 19 — BufferPin:BufferPin)
 VACUUM (или hot pruning) ждёт долгого читателя, держащего pin буфера —
 обычно курсор или очень долгий SELECT. Далее: `running_queries`.
+
+### Buffer:BufferShared / BufferShareExclusive / BufferExclusive (до 19 — LWLock:BufferContent)
+Много процессов борются за блокировку содержимого одних и тех же горячих
+страниц: правый край индекса по монотонному ключу, маленькая таблица, которую
+обновляют все, строка-счётчик. Далее: `top_queries` — найти пишущих; разнести
+горячую точку (реже обновлять одну строку, непоследовательные ключи,
+fillfactor, партиционирование).

@@ -1,6 +1,6 @@
 .PHONY: demo-lab demo-lab-build demo-lab-logs demo-lab-full demo-lab-full-build demo-lab-full-logs demo-lab-down
 
-# Lite: one PG18 cluster, no login. Full: three clusters, Keycloak, metrics
+# Lite: one PG19 cluster, no login. Full: three clusters, Keycloak, metrics
 # (VictoriaMetrics + pgSCV + pgbouncer) and log search (VictoriaLogs + Fluent Bit).
 DEMO_LITE_COMPOSE = docker compose -f demo/lite/docker-compose.yaml
 DEMO_LITE_BUILD_COMPOSE = $(DEMO_LITE_COMPOSE) -f demo/lite/docker-compose.build.yaml

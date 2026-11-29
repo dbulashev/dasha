@@ -213,11 +213,11 @@
     "save": "Speichern",
     "saved": "Einstellungen gespeichert",
     "groupPgss": "Getriggerte Abfrage- und Sperren-Snapshots (pg_stat_statements)",
-    "groupIo": "I/O-Snapshots (pg_stat_io)",
+    "groupIo": "I/O- und Sperr-Snapshots (pg_stat_io, pg_stat_lock)",
     "io": {
-      "title": "I/O-Statistik",
-      "hint": "Rohe kumulative pg_stat_io-Schnitte, planmäßig von jedem Cluster-Host erfasst. Sie speisen den Verlauf des I/O-Bereichs; die Deltas entstehen beim Lesen.",
-      "fieldsHint": "Zeitplan — 5-Feld-Cron, UTC-Zeit (eigene Zone: CRON_TZ=Europe/Moscow */5 * * * *). Hosts älter als PostgreSQL 16 werden übersprungen: sie haben kein pg_stat_io.",
+      "title": "I/O- und Sperrwartestatistik",
+      "hint": "Rohe kumulative pg_stat_io- und pg_stat_lock-Schnitte, planmäßig von jedem Cluster-Host erfasst. Sie speisen den Verlauf des I/O-Bereichs und die Sperrwartestatistik auf der Seite „Sperren“; die Deltas entstehen beim Lesen. Schalter, Zeitplan und Aufbewahrung gelten für beide.",
+      "fieldsHint": "Zeitplan — 5-Feld-Cron, UTC-Zeit (eigene Zone: CRON_TZ=Europe/Moscow */5 * * * *). Hosts vor PostgreSQL 16 werden übersprungen: sie haben kein pg_stat_io. pg_stat_lock wird erst ab PostgreSQL 19 erfasst.",
       "schedule": "Zeitplan (Cron)",
       "retentionDays": "Aufbewahrung, Tage"
     },
@@ -491,7 +491,8 @@
         "writing new heap": "Neuen Heap schreiben",
         "swapping relation files": "Relationsdateien tauschen",
         "rebuilding index": "Index neu aufbauen",
-        "performing final cleanup": "Abschlussbereinigung"
+        "performing final cleanup": "Abschlussbereinigung",
+        "catch-up": "Änderungen nachholen"
       },
       "index": {
         "initializing": "Initialisierung",
@@ -517,6 +518,37 @@
         "waiting for wal archiving to finish": "Auf WAL-Archivierung warten",
         "transferring wal files": "WAL-Dateien übertragen"
       }
+    },
+    "startedByTitle": "Gestartet von",
+    "modeTitle": "Modus",
+    "startedBy": {
+      "manual": "manuell",
+      "autovacuum": "Autovacuum",
+      "autovacuum_wraparound": "Wraparound"
+    },
+    "mode": {
+      "normal": "normal",
+      "aggressive": "aggressiv",
+      "failsafe": "Failsafe"
+    },
+    "modeHint": {
+      "aggressive": "Ein aggressiver VACUUM besucht jede nicht vollständig eingefrorene Seite, um relfrozenxid voranzubringen.",
+      "failsafe": "Die Tabelle ist nahe am Wraparound: VACUUM hat Cost Delay und Indexbereinigung abgeschaltet, um schneller einzufrieren."
+    },
+    "vacuumWarning": {
+      "failsafe": "VACUUM ist in den Failsafe-Modus gewechselt: Die Tabelle ist nahe am Transaction-ID-Wraparound. Cost Delay und Indexbereinigung sind abgeschaltet, damit das Einfrieren so schnell wie möglich endet.",
+      "wraparound": "VACUUM wurde gegen Wraparound gestartet: Die Tabelle hat autovacuum_freeze_max_age erreicht. Konkurrierende Sperranforderungen brechen einen solchen Prozess nicht automatisch ab, sie warten. Manuell lässt er sich abbrechen, Autovacuum startet ihn aber bald erneut."
+    },
+    "repack": {
+      "inserted": "Eingefügte Tupel",
+      "updated": "Aktualisierte Tupel",
+      "deleted": "Gelöschte Tupel",
+      "catchUpHint": "holt die während des Kopierens angefallenen Änderungen nach",
+      "noOrdering": "ohne Sortierung"
+    },
+    "baseBackupType": {
+      "full": "vollständig",
+      "incremental": "inkrementell"
     }
   },
   "slotForecast": {
@@ -545,7 +577,45 @@
     "table": "Alle Sperren (Tabelle)",
     "noActiveLocks": "Keine aktiven Sperren",
     "blockedProcesses": "Blockierte Prozesse: {count}",
-    "foreignObjectHint": "Objekte anderer Datenbanken erscheinen als Kennung (OID): den Namen liefert nur der Katalog jener Datenbank, die Verbindung geht aber zur gewählten."
+    "foreignObjectHint": "Objekte anderer Datenbanken erscheinen als Kennung (OID): den Namen liefert nur der Katalog jener Datenbank, die Verbindung geht aber zur gewählten.",
+    "stats": {
+      "title": "Statistik langer Sperrwartezeiten",
+      "hostWideHint": "Die pg_stat_lock-Zähler gelten für den ganzen Host.",
+      "metric": {
+        "waits": "Wartevorgänge",
+        "waitTime": "Zeit"
+      },
+      "axisWaits": "Wartevorgänge pro Intervall",
+      "axisWaitTime": "Wartezeit pro Intervall",
+      "deadlockTimeoutHint": "Gezählt werden nur Wartevorgänge, die länger als deadlock_timeout (derzeit {value}) dauern: kürzere erscheinen nicht in pg_stat_lock.",
+      "deadlockTimeoutChanged": "deadlock_timeout wurde in diesem Zeitraum geändert, die Zählschwelle war also nicht durchgehend gleich.",
+      "partial": "Einige Intervalle sind unvollständig: Statistik-Reset, Neustart oder Major-Upgrade haben die Reihe unterbrochen. Im Diagramm ist das eine Lücke, keine Null.",
+      "noSnapshots": "In diesem Zeitraum gibt es noch keine Snapshots. pg_stat_lock wird nach dem Zeitplan der pg_stat_io-Snapshots erfasst.",
+      "window": "Summen über das gemessene Fenster: {window}",
+      "col": {
+        "waits": "Wartevorgänge",
+        "waitTime": "Gesamt",
+        "avgWait": "Durchschnitt",
+        "share": "Zeitanteil"
+      },
+      "noWaits": "In diesem Fenster gab es keine Wartevorgänge länger als deadlock_timeout.",
+      "fastpathHint": "Fast-Path ist eine kurze private Sperrliste jedes Prozesses. Gewöhnliche Abfragen tragen ihre Sperren auf Tabellen, Indexe und Partitionen dort ein, ohne die gemeinsame Sperrtabelle zu berühren. Der Zähler zeigt, wie oft in dieser Liste kein Platz mehr war und eine Sperre in die gemeinsame Tabelle ging.",
+      "fastpathAdvice": "fastpath_exceeded ist größer als null: einige Transaktionen haben mehr Tabellen, Indexe und Partitionen berührt, als in die private Fast-Path-Sperrliste des Prozesses passen, und die übrigen Sperren landeten in der gemeinsamen Sperrtabelle. Das allein ist kein Fehler. Zum Problem wird es, wenn viele Prozesse das gleichzeitig tun: dann wachsen auf der Seite „Lastprofil“ die Wartevorgänge LWLock:LockManager. Falls ja, berühren Sie weniger Objekte (Partition Pruning, überflüssige Indexe) oder erhöhen Sie max_locks_per_transaction (derzeit {value}; erfordert einen Neustart, auf Replikaten mindestens der Wert des Primärservers).",
+      "locktype": {
+        "relation": "Tabelle, Index oder andere Relation: Abfragen warten auf DDL, LOCK TABLE, VACUUM FULL, REPACK oder aufeinander.",
+        "transactionid": "Ende einer anderen Transaktion: meist hat sie die Zeile schon geändert oder gesperrt (UPDATE, DELETE, SELECT … FOR UPDATE).",
+        "tuple": "Warteschlange für eine Zeile: die erste Sitzung wartet auf die Transaktion, die die Zeile hält, die übrigen auf die erste.",
+        "virtualxid": "Ende der Transaktionen, die beim Start des Befehls schon liefen: so warten CREATE INDEX CONCURRENTLY, REINDEX CONCURRENTLY und ähnliche Befehle.",
+        "advisory": "Advisory-Sperren der Anwendung: pg_advisory_lock und verwandte Funktionen.",
+        "extend": "Erweiterung einer Relationsdatei um neue Seiten: viele Sitzungen schreiben gleichzeitig in dieselbe Tabelle oder denselben Index.",
+        "page": "Eine Indexseite: vor allem GIN beim Übertragen der Pending-Liste in den Index (fastupdate).",
+        "object": "Ein Objekt, das keine Relation ist: Schema, Typ, Funktion, Rolle, Subscription usw., meist DDL darauf.",
+        "frozenid": "Aktualisierung von datfrozenxid der Datenbank nach VACUUM: gleichzeitige VACUUM-Läufe warten aufeinander.",
+        "spectoken": "INSERT … ON CONFLICT: die Sitzung wartet, wie ein anderes Einfügen desselben Schlüssels ausgeht.",
+        "userlock": "Veralteter Typ von Benutzersperren, in der Praxis nicht anzutreffen.",
+        "applytransaction": "Logische Replikation beim Subscriber: ein paralleler Apply-Worker wartet auf das Anwenden einer anderen Transaktion (streaming = parallel)."
+      }
+    }
   },
   "queries": {
     "minDurationLabel": "Min. Dauer, ms ≥",
@@ -1026,6 +1096,45 @@
       "extended": "max_wal_size überschritten, aber Dateien werden beibehalten (wal_keep_size oder Slot benötigt sie)",
       "unreserved": "WAL-Dateien werden nicht mehr reserviert, einige werden beim nächsten Checkpoint gelöscht",
       "lost": "Benötigte WAL-Dateien sind verloren, Slot ist nicht mehr verwendbar"
+    },
+    "recovery": {
+      "title": "Recovery-Status",
+      "pauseState": {
+        "not paused": "Wiedergabe läuft",
+        "pause requested": "Pause angefordert",
+        "paused": "pausiert"
+      },
+      "promoteTriggered": "Promotion angefordert",
+      "notInRecovery": "Der Host ist nicht im Recovery-Modus: Er wurde offenbar bereits zum Primary hochgestuft.",
+      "noPrivilege": "Die Rolle von Dasha sieht keine Werte aus pg_stat_recovery: Sie braucht die Rolle pg_read_all_stats.",
+      "lastReplayed": "Zuletzt wiedergegebener Eintrag",
+      "replayEnd": "Wird gerade wiedergegeben (Ende)",
+      "lastXactTime": "Zuletzt wiedergegebene Transaktion",
+      "ago": "vor {age}",
+      "chunkStart": "Beginn des aktuellen WAL-Blocks",
+      "chunkStartHint": "Wann der Startup-Prozess, nachdem er den empfangenen WAL eingeholt hatte, begonnen hat, einen neu eingetroffenen Block anzuwenden. Ist der Primärserver untätig, bleiben Zeit und LSN lange stehen – das ist normal. Die Wiedergabe hängt nur, wenn weiter WAL eintrifft, die Replay-LSN sich aber nicht bewegt."
+    },
+    "slotSync": {
+      "column": "Synchronisierung",
+      "synced": "synchron",
+      "skipReason": {
+        "wal_or_rows_removed": {
+          "label": "WAL oder Zeilen entfernt",
+          "hint": "Der Primary hat WAL oder Katalogzeilen bereits entfernt, die der Slot auf dem Standby braucht. Die Synchronisierung wird übersprungen, bis der Slot auf dem Primary weiterrückt."
+        },
+        "wal_not_flushed": {
+          "label": "WAL nicht geschrieben",
+          "hint": "Der Standby hat WAL bis zur Slot-Position auf dem Primary noch nicht empfangen und auf Platte geschrieben."
+        },
+        "no_consistent_snapshot": {
+          "label": "kein konsistenter Snapshot",
+          "hint": "Die logische Dekodierung auf dem Standby hat noch keinen konsistenten Punkt erreicht."
+        },
+        "slot_invalidated": {
+          "label": "Slot ungültig",
+          "hint": "Der Slot auf dem Standby ist ungültig und kann nicht synchronisiert werden. Er muss neu angelegt werden."
+        }
+      }
     }
   },
   "FK Analysis": "FK-Analyse",
@@ -1320,7 +1429,6 @@
     "autovacuumFreezeMaxAge": "Autovacuum Freeze Max Age",
     "transactionIdDanger": "Transaction-ID-Erschöpfungsgefahr",
     "transactionsLeft": "Transaktionen übrig",
-    "vacuumProgress": "VACUUM-Fortschritt",
     "summary": {
       "title": "Autovacuum-Übersicht",
       "hint": "Tabellen über ihren eigenen Autovacuum-/Auto-Analyze-Schwellwerten (PostgreSQL-Formel: threshold + scale_factor × Zeilen, per-Table-Einstellungen berücksichtigt; als Zeilenzahl gilt das Minimum aus reltuples und lebenden Zeilen, damit veraltete Statistik keine Tabelle versteckt) sowie aktuell laufende Wartungsprozesse in dieser Datenbank.",
@@ -1331,12 +1439,34 @@
       "ok": "Innerhalb der Schwellwerte",
       "allOk": "Alle Tabellen innerhalb der Schwellwerte — Autovacuum hat gerade nichts zu tun.",
       "runningVacuums": "VACUUM läuft",
-      "runningAnalyzes": "ANALYZE läuft"
+      "runningAnalyzes": "ANALYZE läuft",
+      "hintScores": "PostgreSQL 19: Tabellen werden nach der Entscheidung von Autovacuum selbst gezählt (do_vacuum und do_analyze in pg_stat_autovacuum_scores), Systemkataloge eingeschlossen. Rechts die Wartungsprozesse, die gerade in dieser Datenbank laufen.",
+      "includingSystem": "einschließlich Systemtabellen",
+      "startedBy": {
+        "manual": "manuell",
+        "autovacuum": "Autovacuum",
+        "wraparound": "Wraparound"
+      }
     },
     "activity": {
       "all": "Alle",
       "active": "Aktiv",
       "cold": "Kalt"
+    },
+    "queue": {
+      "title": "Autovacuum-Warteschlange",
+      "hint": "pg_stat_autovacuum_scores: die eigene Bewertung von Autovacuum für die Tabellen der aktuellen Datenbank, Systemkataloge eingeschlossen. Je höher der Score, desto früher wird die Tabelle bearbeitet. Hervorgehoben ist die Komponente, die den Score bestimmt.",
+      "component": {
+        "xid": "xid",
+        "mxid": "mxid",
+        "vacuum": "vacuum",
+        "vacuum_insert": "vacuum_insert",
+        "analyze": "analyze"
+      },
+      "flags": "Flags",
+      "doVacuum": "Autovacuum führt VACUUM aus",
+      "doAnalyze": "Autovacuum führt ANALYZE aus",
+      "forWraparound": "VACUUM gegen Transaction-ID-Wraparound: Konkurrierende Sperranforderungen brechen ihn nicht automatisch ab, und er läuft auch bei ausgeschaltetem Autovacuum. Ein manueller Abbruch hilft nicht: Er startet bald erneut."
     }
   },
   "fleetHealth": {
@@ -2233,5 +2363,10 @@
       "newTab": "{key} in neuem Tab",
       "close": "Esc schließen"
     }
+  },
+  "common": {
+    "pg19Required": "{feature} gibt es seit PostgreSQL 19. Dieser Host läuft mit einer älteren Version, daher ist der Bereich ausgeblendet.",
+    "noSnapshotStorage": "Kein Snapshot-Speicher konfiguriert: Es gibt keinen Verlauf, daher ist der Bereich ausgeblendet.",
+    "noPrivilege": "Keine ausreichenden Rechte, um {feature} auf diesem Host zu lesen, daher ist der Bereich ausgeblendet."
   }
 }

@@ -5,11 +5,14 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { ClusterNameParameter } from './clusterNameParameter';
-import type { DatabaseParameter } from './databaseParameter';
 import type { InstanceParameter } from './instanceParameter';
 
-export type GetMaintenanceVacuumProgressParams = {
+export type GetLockStatsHistoryParams = {
   cluster_name: ClusterNameParameter;
   instance: InstanceParameter;
-  database: DatabaseParameter;
+  /** Start of the period. A window longer than 31 days is trimmed to the 31 days ending at `to`. */
+  from: string;
+  to: string;
+  /** Maximum number of points per series; adjacent intervals are summed to fit. */
+  points?: number;
 };

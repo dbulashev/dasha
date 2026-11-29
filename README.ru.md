@@ -12,7 +12,7 @@
 ![License](https://img.shields.io/badge/license-GPLv3-blue)
 ![Go](https://img.shields.io/badge/Go-1.27-00ADD8)
 ![Vue](https://img.shields.io/badge/Vue-3.5-4FC08D)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-14--18-336791)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-14--19-336791)
 
 <p align="center">
   <img src="assets/dasha-demo.gif" alt="Dasha — Home, Health Score, Query Stats, Query Report, Locks" width="900">
@@ -32,7 +32,7 @@
 | **AI-ассистенты** | `dasha-mcp` — MCP-сервер только для чтения: 35 инструментов, чтобы диагностировать кластеры из AI-ассистента — [MCP-коннектор](doc/ru/mcp.md) |
 | **Развёртывание** | Docker Compose, образы на Docker Hub, Helm chart — [Развёртывание](doc/ru/deployment.md) · [Подкаталог URL без пересборки](doc/ru/configuration.md#размещение-в-подкаталоге-url) |
 
-Поддерживаются PostgreSQL 14–18 и Postgres Pro: вместо `pg_stat_statements` Dasha сама использует `pgpro_stats`.
+Поддерживаются PostgreSQL 14–19 и Postgres Pro: вместо `pg_stat_statements` Dasha сама использует `pgpro_stats`.
 
 ## Возможности
 
@@ -66,7 +66,7 @@
 > git clone --depth 1 https://github.com/dbulashev/dasha.git && cd dasha
 > make demo-lab        # http://localhost:3000
 > ```
-> Кластер PostgreSQL 18 с репликой, генератор нагрузки и MCP-сервер. Без авторизации.
+> Кластер PostgreSQL 19 с репликой, генератор нагрузки и MCP-сервер. Без авторизации.
 >
 > **Полный демо-стенд**
 > ```bash

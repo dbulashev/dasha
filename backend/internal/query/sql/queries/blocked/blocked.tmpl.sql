@@ -9,7 +9,7 @@ SELECT
     COALESCE(blockeda.datname, '') AS blocked_database,
     COALESCE(blockeda.usename, '') AS blocked_user,
     blockeda.query as blocked_query,
-    age(now(), blockeda.query_start)::text AS blocked_duration,
+    COALESCE(age(now(), blockeda.query_start)::text, '') AS blocked_duration,
     EXTRACT(EPOCH FROM age(now(), blockeda.query_start)) * 1000.0 AS blocked_duration_ms,
     blockedl.mode as blocked_mode,
     COALESCE(blockinga.pid, blockingl.pid, 0) AS blocking_pid,

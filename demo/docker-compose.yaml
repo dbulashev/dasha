@@ -1,11 +1,11 @@
 services:
   # ============================================================
-  # PG18 Cluster: master + replica (streaming replication)
+  # PG19 Cluster: master + replica (streaming replication)
   # ============================================================
-  pg18-master:
-    image: postgres:18-alpine
+  pg19-master:
+    image: postgres:19-alpine
     environment:
-      PG_LOG_DIR: /var/log/postgresql/pg18-master
+      PG_LOG_DIR: /var/log/postgresql/pg19-master
       POSTGRES_USER: demo
       POSTGRES_PASSWORD: demo
       POSTGRES_DB: demo
@@ -46,7 +46,7 @@ services:
     volumes:
       - ./pg_hba.conf:/etc/pg_hba.conf:ro
       - ./sql/fixture.sql:/docker-entrypoint-initdb.d/01-fixture.sql:ro
-      - ./sql/pg18-master-init.sh:/docker-entrypoint-initdb.d/02-init.sh:ro
+      - ./sql/pg19-master-init.sh:/docker-entrypoint-initdb.d/02-init.sh:ro
       - ./scripts/pg-log-entrypoint.sh:/pg-log-entrypoint.sh:ro
       - pg-logs:/var/log/postgresql
     networks:
@@ -57,12 +57,13 @@ services:
       timeout: 3s
       retries: 30
 
-  pg18-replica:
-    image: postgres:18-alpine
+  pg19-replica:
+    image: postgres:19-alpine
     environment:
-      PG_LOG_DIR: /var/log/postgresql/pg18-replica
-      PRIMARY_HOST: pg18-master
-      REPLICATION_SLOT: pg18_replica_slot
+      PG_LOG_DIR: /var/log/postgresql/pg19-replica
+      PRIMARY_HOST: pg19-master
+      REPLICATION_SLOT: pg19_replica_slot
+      SLOT_SYNC: "on"
       POSTGRES_USER: demo
       POSTGRES_PASSWORD: demo
     entrypoint: ["/replica-entrypoint.sh"]
@@ -70,7 +71,7 @@ services:
       - ./scripts/replica-entrypoint.sh:/replica-entrypoint.sh:ro
       - pg-logs:/var/log/postgresql
     depends_on:
-      pg18-master:
+      pg19-master:
         condition: service_healthy
     networks:
       - dasha-demo
@@ -193,12 +194,12 @@ services:
       retries: 30
 
   # ============================================================
-  # PG18 Standalone: logical replication of orders from pg18-master
+  # PG19 Standalone: logical replication of orders from pg19-master
   # ============================================================
-  pg18-standalone:
-    image: postgres:18-alpine
+  pg19-standalone:
+    image: postgres:19-alpine
     environment:
-      PG_LOG_DIR: /var/log/postgresql/pg18-standalone
+      PG_LOG_DIR: /var/log/postgresql/pg19-standalone
       POSTGRES_USER: demo
       POSTGRES_PASSWORD: demo
       POSTGRES_DB: demo
@@ -222,11 +223,11 @@ services:
       - hba_file=/etc/pg_hba.conf
     volumes:
       - ./pg_hba.conf:/etc/pg_hba.conf:ro
-      - ./sql/pg18-standalone-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+      - ./sql/pg19-standalone-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
       - ./scripts/pg-log-entrypoint.sh:/pg-log-entrypoint.sh:ro
       - pg-logs:/var/log/postgresql
     depends_on:
-      pg18-master:
+      pg19-master:
         condition: service_healthy
     networks:
       - dasha-demo
@@ -267,7 +268,7 @@ services:
   # Storage DB for snapshots
   # ============================================================
   storage-db:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: dasha
       POSTGRES_PASSWORD: dasha
@@ -291,11 +292,11 @@ services:
     volumes:
       - ./dasha-demo.yaml:/etc/dasha/dasha.yaml:ro
     depends_on:
-      pg18-master:
+      pg19-master:
         condition: service_healthy
       pg17-master:
         condition: service_healthy
-      pg18-standalone:
+      pg19-standalone:
         condition: service_healthy
       storage-db:
         condition: service_healthy
@@ -333,7 +334,7 @@ services:
   # One-shot: enables auto-snapshots with demo-friendly timings after
   # the backend has migrated storage and seeded default config.
   autosnapshot-seed:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     entrypoint:
       - sh
       - -c
@@ -372,11 +373,11 @@ services:
         condition: service_healthy
       autosnapshot-seed:
         condition: service_completed_successfully
-      pg18-master:
+      pg19-master:
         condition: service_healthy
       pg17-master:
         condition: service_healthy
-      pg18-standalone:
+      pg19-standalone:
         condition: service_healthy
     networks:
       - dasha-demo
@@ -386,7 +387,7 @@ services:
   # Workload Generator
   # ============================================================
   workload-generator:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     entrypoint: ["/workload-generator.sh"]
     # Set SPIKE_GENERATOR=off to disable the built-in periodic activity spiker
     # (keeps the steady baseline) for a clean controlled test via spike-test.sh:
@@ -396,19 +397,22 @@ services:
     # 423 while it is held).
     # COPY_GENERATOR=off stops the periodic throttled COPY loads into copy_demo
     # (the COPY cards on the Operation progress page); COPY_DEMO_ROWS sizes them.
+    # RECOVERY_PAUSE_GENERATOR=off stops pausing WAL replay on pg19-replica for
+    # 30 s every 2 minutes (the recovery card on the Replication page).
     environment:
       SPIKE_GENERATOR: "${SPIKE_GENERATOR:-on}"
       LOCK_TABLE_GENERATOR: "${LOCK_TABLE_GENERATOR:-on}"
       COPY_GENERATOR: "${COPY_GENERATOR:-on}"
       COPY_DEMO_ROWS: "${COPY_DEMO_ROWS:-300000}"
+      RECOVERY_PAUSE_GENERATOR: "${RECOVERY_PAUSE_GENERATOR:-on}"
     volumes:
       - ./scripts/workload-generator.sh:/workload-generator.sh:ro
     depends_on:
-      pg18-master:
+      pg19-master:
         condition: service_healthy
       pg17-master:
         condition: service_healthy
-      pg18-standalone:
+      pg19-standalone:
         condition: service_healthy
     networks:
       - dasha-demo

@@ -23,7 +23,7 @@ type sampleActivityArgs struct {
 	DurationSeconds   int    `json:"duration_seconds,omitempty" jsonschema:"Sampling window, 5-60 s (default 15); the call blocks this long"`
 	PeriodSeconds     int    `json:"period_seconds,omitempty" jsonschema:"Seconds between samples, 1-10 (default 1)"`
 	Database          string `json:"database,omitempty" jsonschema:"Optional: count only the sessions of this database"`
-	Class             string `json:"class,omitempty" jsonschema:"Optional: count only one class: CPU, IO, Lock, LWLock, BufferPin, IPC, Client, ClientIdleTx, Timeout, Extension, Activity or Other"`
+	Class             string `json:"class,omitempty" jsonschema:"Optional: count only one class: CPU, IO, Lock, LWLock, Buffer, IPC, Client, ClientIdleTx, Timeout, Extension, Activity or Other"`
 	IncludeBackground bool   `json:"include_background,omitempty" jsonschema:"Also count background processes (autovacuum, walsender, checkpointer, ...) that are not idle"`
 	Top               int    `json:"top,omitempty" jsonschema:"Length of every list except by_class, 1-20 (default 10)"`
 }

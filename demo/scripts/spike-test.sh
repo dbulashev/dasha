@@ -16,12 +16,12 @@
 #
 # Usage:
 #   demo/scripts/spike-test.sh [clients] [duration_sec] [host]
-#   CLIENTS=30 DURATION=180 TARGET=pg18-master THREADS=4 demo/scripts/spike-test.sh
+#   CLIENTS=30 DURATION=180 TARGET=pg19-master THREADS=4 demo/scripts/spike-test.sh
 set -euo pipefail
 
 CLIENTS="${1:-${CLIENTS:-30}}"
 DURATION="${2:-${DURATION:-180}}"
-TARGET="${3:-${TARGET:-pg18-master}}"
+TARGET="${3:-${TARGET:-pg19-master}}"
 THREADS="${THREADS:-4}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
