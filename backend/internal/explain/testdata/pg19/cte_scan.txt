@@ -1,0 +1,30 @@
+Query Text: WITH c AS MATERIALIZED (SELECT k, count(*) AS n FROM probe_i GROUP BY k)
+SELECT count(*) FROM c WHERE n > 100;
+Aggregate  (cost=6692.38..6692.39 rows=1 width=8) (actual time=24.088..24.592 rows=1.00 loops=1)
+  Buffers: shared hit=31 read=2795
+  WAL: records=19 bytes=3078
+  CTE c
+    ->  Finalize HashAggregate  (cost=6659.04..6669.04 rows=1000 width=12) (actual time=23.824..24.412 rows=1000.00 loops=1)
+          Group Key: probe_i.k
+          Batches: 1  Memory Usage: 121kB
+          Buffers: shared hit=31 read=2795
+          WAL: records=19 bytes=3078
+          ->  Gather  (cost=6470.54..6650.54 rows=1700 width=12) (actual time=23.425..24.105 rows=2000.00 loops=1)
+                Workers Planned: 1
+                Workers Launched: 1
+                Buffers: shared hit=31 read=2795
+                WAL: records=19 bytes=3078
+                ->  Partial HashAggregate  (cost=5470.54..5480.54 rows=1000 width=12) (actual time=22.292..22.367 rows=1000.00 loops=2)
+                      Group Key: probe_i.k
+                      Batches: 1  Memory Usage: 121kB
+                      Buffers: shared hit=31 read=2795
+                      WAL: records=19 bytes=3078
+                      Worker 0:  Batches: 1  Memory Usage: 121kB
+                      ->  Parallel Seq Scan on probe_i  (cost=0.00..4585.36 rows=177036 width=4) (actual time=0.053..7.796 rows=150000.00 loops=2)
+                            Buffers: shared hit=31 read=2795
+                            WAL: records=19 bytes=3078
+  ->  CTE Scan on c  (cost=0.00..22.50 rows=333 width=0) (actual time=23.826..24.043 rows=1000.00 loops=1)
+        Filter: (n > 100)
+        Storage: Memory  Maximum Storage: 56kB
+        Buffers: shared hit=31 read=2795
+        WAL: records=19 bytes=3078

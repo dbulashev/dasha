@@ -1,0 +1,14 @@
+Query Text: SELECT count(*) FROM (
+	SELECT id, row_number() OVER (ORDER BY id) AS rn FROM probe_i
+) s WHERE rn < 10;
+Aggregate  (cost=18917.31..18917.32 rows=1 width=8) (actual time=0.014..0.014 rows=1.00 loops=1)
+  Buffers: shared hit=5
+  ->  WindowAgg  (cost=0.47..15155.28 rows=300962 width=12) (actual time=0.010..0.013 rows=9.00 loops=1)
+        Window: w1 AS (ORDER BY probe_i.id ROWS UNBOUNDED PRECEDING)
+        Run Condition: (row_number() OVER w1 < 10)
+        Storage: Memory  Maximum Storage: 17kB
+        Buffers: shared hit=5
+        ->  Index Only Scan using probe_i_id on probe_i  (cost=0.42..10640.85 rows=300962 width=4) (actual time=0.008..0.008 rows=10.00 loops=1)
+              Heap Fetches: 10
+              Index Searches: 1
+              Buffers: shared hit=5

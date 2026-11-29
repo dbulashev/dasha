@@ -34,7 +34,12 @@ const unavailable = ref<FeatureUnavailableReason | null>(null)
 const error = ref<string | null>(null)
 
 // A failed version lookup leaves the decision to the endpoint's 501.
-const visible = computed(() => !serverVersion.pending.value && !serverVersion.below(PG19_VERSION_NUM))
+const visible = computed(
+  () =>
+    !serverVersion.pending.value &&
+    !serverVersion.below(PG19_VERSION_NUM) &&
+    unavailable.value !== 'unsupported_version',
+)
 
 let requestId = 0
 
@@ -117,9 +122,6 @@ const fmtScore = (v: number) => fmtDecimal(v, 2)
     <v-card-text>
       <v-alert v-if="unavailable === 'no_privilege'" type="info" variant="tonal" density="compact">
         {{ t('common.noPrivilege', { feature: 'pg_stat_autovacuum_scores' }) }}
-      </v-alert>
-      <v-alert v-else-if="unavailable" type="info" variant="tonal" density="compact">
-        {{ t('common.pg19Required', { feature: 'pg_stat_autovacuum_scores' }) }}
       </v-alert>
       <v-alert v-else-if="error" type="error" variant="tonal" density="compact">{{ error }}</v-alert>
       <template v-else>

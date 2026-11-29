@@ -1,0 +1,9 @@
+Query Text: SELECT count(*) FROM probe_i WHERE id < 5000;
+Aggregate  (cost=213.88..213.89 rows=1 width=8) (actual time=0.768..0.768 rows=1.00 loops=1)
+  Buffers: shared hit=1 read=29
+  ->  Index Only Scan using probe_i_id on probe_i  (cost=0.42..201.08 rows=5123 width=0) (actual time=0.027..0.540 rows=4999.00 loops=1)
+        Index Cond: (id < 5000)
+        Heap Fetches: 661
+        Index Searches: 1
+        Buffers: shared hit=1 read=29
+Settings: enable_seqscan = 'off', enable_bitmapscan = 'off'

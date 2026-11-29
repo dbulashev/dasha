@@ -1,0 +1,19 @@
+Query Text: SELECT id FROM probe_part ORDER BY k LIMIT 10;
+Limit  (cost=0.90..1.59 rows=10 width=8) (actual time=0.101..0.110 rows=10.00 loops=1)
+  Buffers: shared hit=11 read=8 dirtied=2 written=1
+  WAL: records=1 fpi=1 bytes=8257 fpi bytes=8192
+  ->  Merge Append  (cost=0.90..20616.25 rows=300000 width=8) (actual time=0.101..0.108 rows=10.00 loops=1)
+        Sort Key: probe_part.k
+        Buffers: shared hit=11 read=8 dirtied=2 written=1
+        WAL: records=1 fpi=1 bytes=8257 fpi bytes=8192
+        ->  Index Scan using probe_part_1_k_idx on probe_part_1  (cost=0.29..5579.38 rows=99999 width=8) (actual time=0.011..0.018 rows=10.00 loops=1)
+              Index Searches: 1
+              Buffers: shared hit=10 read=2
+        ->  Index Scan using probe_part_2_k_idx on probe_part_2  (cost=0.29..5580.21 rows=100000 width=8) (actual time=0.009..0.009 rows=1.00 loops=1)
+              Index Searches: 1
+              Buffers: shared hit=1 read=2
+        ->  Index Scan using probe_part_3_k_idx on probe_part_3  (cost=0.29..5579.20 rows=100001 width=8) (actual time=0.079..0.079 rows=1.00 loops=1)
+              Index Searches: 1
+              Buffers: shared read=4 dirtied=2 written=1
+              WAL: records=1 fpi=1 bytes=8257 fpi bytes=8192
+Settings: enable_seqscan = 'off'

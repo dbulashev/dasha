@@ -1,0 +1,12 @@
+Query Text: DELETE FROM probe_dml WHERE id > 2000;
+Delete on probe_dml  (cost=7.38..22.38 rows=0 width=0) (actual time=0.070..0.071 rows=0.00 loops=1)
+  Buffers: shared hit=207
+  WAL: records=200 bytes=10800
+  ->  Bitmap Heap Scan on probe_dml  (cost=7.38..22.38 rows=400 width=6) (actual time=0.015..0.031 rows=200.00 loops=1)
+        Recheck Cond: (id > 2000)
+        Heap Blocks: exact=3
+        Buffers: shared hit=7
+        ->  Bitmap Index Scan on probe_dml_pkey  (cost=0.00..7.28 rows=400 width=0) (actual time=0.007..0.007 rows=200.00 loops=1)
+              Index Cond: (id > 2000)
+              Index Searches: 1
+              Buffers: shared hit=3

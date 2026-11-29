@@ -1,0 +1,22 @@
+Query Text: SELECT count(*) FROM probe_t WHERE k = 42 AND payload LIKE '%abc%';
+Finalize Aggregate  (cost=6453.28..6453.29 rows=1 width=8) (actual time=19.246..20.491 rows=1.00 loops=1)
+  Output: count(*)
+  Buffers: shared hit=1759 read=1047 written=64
+  ->  Gather  (cost=6453.06..6453.27 rows=2 width=8) (actual time=19.157..20.487 rows=2.00 loops=1)
+        Output: (PARTIAL count(*))
+        Workers Planned: 1
+        Workers Launched: 1
+        Buffers: shared hit=1759 read=1047 written=64
+        ->  Partial Aggregate  (cost=5453.06..5453.07 rows=1 width=8) (actual time=17.881..17.882 rows=1.00 loops=2)
+              Output: PARTIAL count(*)
+              Buffers: shared hit=1759 read=1047 written=64
+              Worker 0:  actual time=16.686..16.686 rows=1.00 loops=1
+                Buffers: shared hit=864 read=476 written=32
+              ->  Parallel Seq Scan on public.probe_t  (cost=0.00..5453.06 rows=2 width=0) (actual time=13.323..17.878 rows=1.00 loops=2)
+                    Output: id, k, payload
+                    Filter: ((probe_t.payload ~~ '%abc%'::text) AND (probe_t.k = 42))
+                    Rows Removed by Filter: 149999
+                    Buffers: shared hit=1759 read=1047 written=64
+                    Worker 0:  actual time=7.571..16.680 rows=2.00 loops=1
+                      Buffers: shared hit=864 read=476 written=32
+Query Identifier: 6341805849365623254

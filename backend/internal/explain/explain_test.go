@@ -7,7 +7,7 @@ import (
 )
 
 // versions are the PostgreSQL releases the probe corpus covers.
-var versions = []string{"pg14", "pg15", "pg16", "pg17", "pg18"}
+var versions = []string{"pg14", "pg15", "pg16", "pg17", "pg18", "pg19"}
 
 func fixture(t *testing.T, name string) string {
 	t.Helper()

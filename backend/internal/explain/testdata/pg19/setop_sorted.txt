@@ -1,0 +1,12 @@
+Query Text: SELECT k FROM probe_i EXCEPT SELECT id FROM probe_small;
+SetOp Except  (cost=0.57..17554.25 rows=1000 width=4) (actual time=0.049..22.146 rows=800.00 loops=1)
+  Buffers: shared hit=597 read=1
+  ->  Index Only Scan using probe_i_k on probe_i  (cost=0.42..16786.70 rows=300962 width=4) (actual time=0.010..13.513 rows=300000.00 loops=1)
+        Heap Fetches: 1185
+        Index Searches: 1
+        Buffers: shared hit=595
+  ->  Index Only Scan using probe_small_id on probe_small  (cost=0.14..12.14 rows=200 width=4) (actual time=0.013..0.026 rows=200.00 loops=1)
+        Heap Fetches: 93
+        Index Searches: 1
+        Buffers: shared hit=2 read=1
+Settings: enable_hashagg = 'off'

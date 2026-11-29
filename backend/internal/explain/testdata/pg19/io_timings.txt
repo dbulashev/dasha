@@ -1,0 +1,13 @@
+Query Text: SELECT payload FROM probe_i ORDER BY payload OFFSET 299990;
+Limit  (cost=66888.97..66891.40 rows=972 width=33) (actual time=534.312..534.317 rows=10.00 loops=1)
+  Buffers: shared hit=37 read=2778 written=31, temp read=5440 written=5732
+  I/O Timings: shared read=10.381 write=0.072, temp read=11.248 write=10.636
+  ->  Sort  (cost=66138.99..66891.40 rows=300962 width=33) (actual time=458.953..525.539 rows=300000.00 loops=1)
+        Sort Key: payload
+        Sort Method: external merge  Disk: 10936kB
+        Buffers: shared hit=37 read=2778 written=31, temp read=5440 written=5732
+        I/O Timings: shared read=10.381 write=0.072, temp read=11.248 write=10.636
+        ->  Seq Scan on probe_i  (cost=0.00..5824.62 rows=300962 width=33) (actual time=0.019..31.339 rows=300000.00 loops=1)
+              Buffers: shared hit=37 read=2778 written=31
+              I/O Timings: shared read=10.381 write=0.072
+Settings: work_mem = '64kB'

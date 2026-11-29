@@ -1,0 +1,19 @@
+Query Text: SELECT count(*) FROM probe_i t JOIN probe_small s ON s.id = t.id;
+Aggregate  (cost=23.37..23.38 rows=1 width=8) (actual time=0.093..0.093 rows=1.00 loops=1)
+  Output: count(*)
+  Buffers: shared hit=10
+  ->  Merge Join  (cost=0.94..22.87 rows=200 width=0) (actual time=0.007..0.083 rows=200.00 loops=1)
+        Inner Unique: true
+        Merge Cond: (t.id = s.id)
+        Buffers: shared hit=10
+        ->  Index Only Scan using probe_i_id on public.probe_i t  (cost=0.42..10640.85 rows=300962 width=4) (actual time=0.003..0.043 rows=201.00 loops=1)
+              Output: t.id
+              Heap Fetches: 201
+              Index Searches: 1
+              Buffers: shared hit=7
+        ->  Index Only Scan using probe_small_id on public.probe_small s  (cost=0.14..12.14 rows=200 width=4) (actual time=0.002..0.015 rows=200.00 loops=1)
+              Output: s.id
+              Heap Fetches: 93
+              Index Searches: 1
+              Buffers: shared hit=3
+Query Identifier: -7127623462619671145

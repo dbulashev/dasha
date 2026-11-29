@@ -1,0 +1,5 @@
+Query Text: SELECT count(*) FROM probe_t WHERE 1 = 0;
+Aggregate  (cost=0.00..0.01 rows=1 width=8) (actual time=0.001..0.002 rows=1.00 loops=1)
+  ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1)
+        Replaces: Scan on probe_t
+        One-Time Filter: false

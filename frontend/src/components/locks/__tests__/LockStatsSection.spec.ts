@@ -80,11 +80,11 @@ describe('LockStatsSection', () => {
     vi.clearAllMocks()
   })
 
-  it('explains the missing version on PG 18 and never calls the API', async () => {
+  it('hides the section on PG 18 and never calls the API', async () => {
     setup(180004, true)
     const wrapper = await render()
 
-    expect(wrapper.text()).toContain('PostgreSQL 19')
+    expect(wrapper.find('.v-card').exists()).toBe(false)
     expect(getLockStatsHistory).not.toHaveBeenCalled()
   })
 
@@ -96,12 +96,12 @@ describe('LockStatsSection', () => {
     expect(getLockStatsHistory).not.toHaveBeenCalled()
   })
 
-  it('takes the reason from a 501', async () => {
+  it('hides the section on a 501 unsupported_version', async () => {
     setup(190000, true)
     getLockStatsHistory.mockResolvedValue({ status: 501, data: { reason: 'unsupported_version' } })
     const wrapper = await render()
 
-    expect(wrapper.text()).toContain('PostgreSQL 19')
+    expect(wrapper.find('.v-card').exists()).toBe(false)
     expect(onError).not.toHaveBeenCalled()
   })
 

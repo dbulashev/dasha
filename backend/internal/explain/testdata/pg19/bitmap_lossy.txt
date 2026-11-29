@@ -1,0 +1,20 @@
+Query Text: SELECT count(*) FROM probe_i WHERE k < 900;
+Finalize Aggregate  (cost=9383.20..9383.21 rows=1 width=8) (actual time=30.303..31.311 rows=1.00 loops=1)
+  Buffers: shared hit=324 read=2737
+  ->  Gather  (cost=9382.99..9383.20 rows=2 width=8) (actual time=30.142..31.305 rows=2.00 loops=1)
+        Workers Planned: 1
+        Workers Launched: 1
+        Buffers: shared hit=324 read=2737
+        ->  Partial Aggregate  (cost=8382.99..8383.00 rows=1 width=8) (actual time=29.220..29.221 rows=1.00 loops=2)
+              Buffers: shared hit=324 read=2737
+              ->  Parallel Bitmap Heap Scan on probe_i  (cost=2999.79..7986.14 rows=158738 width=0) (actual time=5.278..22.789 rows=135000.00 loops=2)
+                    Recheck Cond: (k < 900)
+                    Rows Removed by Index Recheck: 7850
+                    Heap Blocks: exact=374 lossy=1014
+                    Buffers: shared hit=324 read=2737
+                    Worker 0:  Heap Blocks: exact=370 lossy=1055
+                    ->  Bitmap Index Scan on probe_i_k  (cost=0.00..2932.33 rows=269854 width=0) (actual time=5.716..5.716 rows=270899.00 loops=1)
+                          Index Cond: (k < 900)
+                          Index Searches: 1
+                          Buffers: shared hit=3 read=225
+Settings: work_mem = '64kB', enable_seqscan = 'off', enable_indexscan = 'off'
