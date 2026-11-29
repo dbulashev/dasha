@@ -26,7 +26,7 @@ const (
 // Defines values for ActivityClass.
 const (
 	ActivityClassActivity     ActivityClass = "Activity"
-	ActivityClassBufferPin    ActivityClass = "BufferPin"
+	ActivityClassBuffer       ActivityClass = "Buffer"
 	ActivityClassCPU          ActivityClass = "CPU"
 	ActivityClassClient       ActivityClass = "Client"
 	ActivityClassClientIdleTx ActivityClass = "ClientIdleTx"
@@ -502,14 +502,14 @@ const (
 	GetSchemaLintParamsLevelWarning GetSchemaLintParamsLevel = "warning"
 )
 
-// ActivityClass What the session is doing. ClientIdleTx is a session idle inside an open transaction; CPU is an active session with no wait event. The order of the values is the stacking order of the chart, bottom first.
+// ActivityClass What the session is doing. ClientIdleTx is a session idle inside an open transaction; CPU is an active session with no wait event. The order of the values is the stacking order of the chart, bottom first. Buffer covers the BufferPin wait type before PostgreSQL 19 and the Buffer type (pins and buffer content locks) from 19.
 type ActivityClass string
 
 // ActivityClassShare defines model for ActivityClassShare.
 type ActivityClassShare struct {
 	Aas float64 `json:"aas"`
 
-	// Class What the session is doing. ClientIdleTx is a session idle inside an open transaction; CPU is an active session with no wait event. The order of the values is the stacking order of the chart, bottom first.
+	// Class What the session is doing. ClientIdleTx is a session idle inside an open transaction; CPU is an active session with no wait event. The order of the values is the stacking order of the chart, bottom first. Buffer covers the BufferPin wait type before PostgreSQL 19 and the Buffer type (pins and buffer content locks) from 19.
 	Class    ActivityClass `json:"class"`
 	SharePct float64       `json:"share_pct"`
 }
@@ -518,7 +518,7 @@ type ActivityClassShare struct {
 type ActivityEventShare struct {
 	Aas float64 `json:"aas"`
 
-	// Class What the session is doing. ClientIdleTx is a session idle inside an open transaction; CPU is an active session with no wait event. The order of the values is the stacking order of the chart, bottom first.
+	// Class What the session is doing. ClientIdleTx is a session idle inside an open transaction; CPU is an active session with no wait event. The order of the values is the stacking order of the chart, bottom first. Buffer covers the BufferPin wait type before PostgreSQL 19 and the Buffer type (pins and buffer content locks) from 19.
 	Class    ActivityClass `json:"class"`
 	SharePct float64       `json:"share_pct"`
 
@@ -603,7 +603,7 @@ type ActivitySession struct {
 	Application string `json:"application"`
 	BackendType string `json:"backend_type"`
 
-	// Class What the session is doing. ClientIdleTx is a session idle inside an open transaction; CPU is an active session with no wait event. The order of the values is the stacking order of the chart, bottom first.
+	// Class What the session is doing. ClientIdleTx is a session idle inside an open transaction; CPU is an active session with no wait event. The order of the values is the stacking order of the chart, bottom first. Buffer covers the BufferPin wait type before PostgreSQL 19 and the Buffer type (pins and buffer content locks) from 19.
 	Class      ActivityClass `json:"class"`
 	ClientAddr string        `json:"client_addr"`
 	Database   string        `json:"database"`

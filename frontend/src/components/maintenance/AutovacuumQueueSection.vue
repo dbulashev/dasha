@@ -33,7 +33,8 @@ const unavailable = ref<FeatureUnavailableReason | null>(null)
 // Kept in the card: the global error would replace the whole page.
 const error = ref<string | null>(null)
 
-const visible = computed(() => serverVersion.atLeast(PG19_VERSION_NUM))
+// A failed version lookup leaves the decision to the endpoint's 501.
+const visible = computed(() => !serverVersion.pending.value && !serverVersion.below(PG19_VERSION_NUM))
 
 let requestId = 0
 
@@ -52,6 +53,7 @@ async function load() {
     })
     if (id !== requestId) return
     queue.value = assertOk<MaintenanceAutovacuumQueue>(res)
+    unavailable.value = null
   } catch (err) {
     if (id !== requestId) return
     queue.value = null

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { computed } from 'vue'
+import { computed, type Component } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { createVuetify } from 'vuetify'
@@ -62,8 +62,13 @@ function setup(versionNum: number, storage: boolean) {
   getSnapshotsStatus.mockResolvedValue({ status: 200, data: { Available: storage } })
 }
 
-async function render() {
-  const wrapper = mount(LockStatsSection, { global: { plugins: [vuetify, i18n] } })
+// Renders the tooltip body inline: Vuetify draws it only on hover.
+const TooltipStub = {
+  template: '<div class="tooltip-stub"><slot name="activator" :props="{}" /><div class="tooltip-body"><slot /></div></div>',
+}
+
+async function render(stubs: Record<string, Component> = {}) {
+  const wrapper = mount(LockStatsSection, { global: { plugins: [vuetify, i18n], stubs } })
   await flushPromises()
   return wrapper
 }
@@ -130,11 +135,11 @@ describe('LockStatsSection', () => {
   it('loads the series and the window totals on PG 19', async () => {
     setup(190000, true)
     getLockStatsHistory.mockResolvedValue({ status: 200, data: emptyHistory })
-    const wrapper = await render()
+    const wrapper = await render({ VTooltip: TooltipStub })
 
     expect(getLockStatsHistory).toHaveBeenCalledTimes(2)
     expect(getLockStatsHistory.mock.calls.map((c) => (c[0] as { points: number }).points).sort()).toEqual([1, 200])
-    expect(wrapper.text()).toContain('deadlock_timeout')
+    expect(wrapper.find('.tooltip-body').text()).toContain('deadlock_timeout')
     expect(wrapper.text()).toContain('No snapshots in this period yet')
   })
 })

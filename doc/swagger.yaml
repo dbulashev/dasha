@@ -6397,8 +6397,10 @@ components:
       description: >-
         What the session is doing. ClientIdleTx is a session idle inside an open
         transaction; CPU is an active session with no wait event. The order of
-        the values is the stacking order of the chart, bottom first.
-      enum: [CPU, IO, Lock, LWLock, BufferPin, IPC, Client, Timeout, ClientIdleTx, Extension, Activity, Other]
+        the values is the stacking order of the chart, bottom first. Buffer
+        covers the BufferPin wait type before PostgreSQL 19 and the Buffer
+        type (pins and buffer content locks) from 19.
+      enum: [CPU, IO, Lock, LWLock, Buffer, IPC, Client, Timeout, ClientIdleTx, Extension, Activity, Other]
     ActivityQueryKeyKind:
       type: string
       enum: [query_id, fingerprint, text, none]

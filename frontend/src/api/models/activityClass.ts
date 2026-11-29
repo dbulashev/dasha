@@ -6,7 +6,7 @@
  */
 
 /**
- * What the session is doing. ClientIdleTx is a session idle inside an open transaction; CPU is an active session with no wait event. The order of the values is the stacking order of the chart, bottom first.
+ * What the session is doing. ClientIdleTx is a session idle inside an open transaction; CPU is an active session with no wait event. The order of the values is the stacking order of the chart, bottom first. Buffer covers the BufferPin wait type before PostgreSQL 19 and the Buffer type (pins and buffer content locks) from 19.
  */
 export type ActivityClass = typeof ActivityClass[keyof typeof ActivityClass];
 
@@ -16,7 +16,7 @@ export const ActivityClass = {
   IO: 'IO',
   Lock: 'Lock',
   LWLock: 'LWLock',
-  BufferPin: 'BufferPin',
+  Buffer: 'Buffer',
   IPC: 'IPC',
   Client: 'Client',
   Timeout: 'Timeout',

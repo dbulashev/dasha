@@ -60,6 +60,7 @@
 - Live only: the buffer lives in the browser while the page is open (`activity.window_minutes`); however many people view the page, each Dasha instance reads the host's `pg_stat_activity` at most once per second
 - MCP tool `sample_activity`: load profile over a 5–60 s window
 - Needs `pg_read_all_stats` (otherwise only the role's own sessions are visible) and `compute_query_id`: `on`, or `auto` with `pg_stat_statements` or `pgpro_stats` preloaded
+- Buffer waits form the Buffer class: the `BufferPin` wait type on PostgreSQL 14–18, and on PostgreSQL 19+ the `Buffer` type, which also covers buffer content locks that used to be `LWLock:BufferContent`
 
 ## I/O (pg_stat_io, PostgreSQL 16+)
 - Server I/O split by backend type, object and context (`normal` / `vacuum` / `bulkread` / `bulkwrite`)

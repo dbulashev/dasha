@@ -255,15 +255,18 @@ SQL
 ) &
 
 # --- Fast-path lock overflow (pg_stat_lock.fastpath_exceeded) ---
-# A scan of the parent locks all 100 partitions, more than the fast-path
-# slots a backend gets with max_locks_per_transaction = 64; the main loop runs it.
+# A scan of the parent locks all 200 partitions, more than the 128 fast-path
+# slots a backend gets with the PG 19 default max_locks_per_transaction = 128;
+# the main loop runs it. Recreated on start: a table left by an older run may
+# have a different modulus.
 psql -h pg19-master -U demo -d demo <<'SQL'
-CREATE TABLE IF NOT EXISTS fastpath_demo (id integer, k integer) PARTITION BY HASH (id);
+DROP TABLE IF EXISTS fastpath_demo;
+CREATE TABLE fastpath_demo (id integer, k integer) PARTITION BY HASH (id);
 DO $$
 BEGIN
-  FOR i IN 0..99 LOOP
-    EXECUTE format('CREATE TABLE IF NOT EXISTS fastpath_demo_%s PARTITION OF fastpath_demo
-                    FOR VALUES WITH (MODULUS 100, REMAINDER %s)', i, i);
+  FOR i IN 0..199 LOOP
+    EXECUTE format('CREATE TABLE fastpath_demo_%s PARTITION OF fastpath_demo
+                    FOR VALUES WITH (MODULUS 200, REMAINDER %s)', i, i);
   END LOOP;
 END
 $$;
@@ -271,13 +274,17 @@ SQL
 
 # --- Recovery pause on the replica (pg_stat_recovery.pause_state) ---
 # Every 2 minutes replay on pg19-replica is paused for 30 s. Replay is resumed
-# first thing, so a generator killed mid-pause does not leave the replica paused.
-# RECOVERY_PAUSE_GENERATOR=off disables it.
-if [ -n "$REPLICA_HOST" ] && [ "${RECOVERY_PAUSE_GENERATOR:-on}" != "off" ]; then
-  echo "=== Starting recovery pause generator on $REPLICA_HOST ==="
+# first thing, even with the generator off, so a generator killed mid-pause does
+# not leave the replica paused. RECOVERY_PAUSE_GENERATOR=off disables the pauses.
+if [ -n "$REPLICA_HOST" ]; then
   (
     until pg_isready -h "$REPLICA_HOST" -p 5432 -U demo -d demo; do sleep 2; done
     psql -h "$REPLICA_HOST" -U demo -d demo -c "SELECT pg_wal_replay_resume();" >/dev/null 2>&1 || true
+    if [ "${RECOVERY_PAUSE_GENERATOR:-on}" = "off" ]; then
+      echo "=== Recovery pause generator disabled ==="
+      exit 0
+    fi
+    echo "=== Starting recovery pause generator on $REPLICA_HOST ==="
     while true; do
       sleep 90
       echo "[$(date)] pausing WAL replay on $REPLICA_HOST for 30 s"
@@ -286,8 +293,6 @@ if [ -n "$REPLICA_HOST" ] && [ "${RECOVERY_PAUSE_GENERATOR:-on}" != "off" ]; the
       psql -h "$REPLICA_HOST" -U demo -d demo -c "SELECT pg_wal_replay_resume();" >/dev/null 2>&1 || true
     done
   ) &
-else
-  echo "=== Recovery pause generator disabled ==="
 fi
 
 echo "=== Starting workload loop ==="

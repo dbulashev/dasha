@@ -60,6 +60,7 @@
 - Истории нет: данные копятся в браузере, пока открыта страница (`activity.window_minutes`). Сколько бы человек ни смотрели страницу, каждый экземпляр Dasha обращается к `pg_stat_activity` хоста не чаще раза в секунду
 - MCP-инструмент `sample_activity`: профиль нагрузки за окно 5–60 с
 - Нужны роль `pg_read_all_stats` (без неё видны только собственные сессии) и `compute_query_id`: `on`, либо `auto` при загруженном `pg_stat_statements` или `pgpro_stats`
+- Ожидания на буферах собраны в класс Buffer: на PostgreSQL 14–18 это тип `BufferPin`, на PostgreSQL 19+ — тип `Buffer`, куда входят и блокировки содержимого буфера, раньше бывшие `LWLock:BufferContent`
 
 ## I/O (pg_stat_io, PostgreSQL 16+)
 - Ввод-вывод сервера в разрезе типа процесса, объекта и контекста (`normal` / `vacuum` / `bulkread` / `bulkwrite`)

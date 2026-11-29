@@ -537,7 +537,7 @@
     },
     "vacuumWarning": {
       "failsafe": "VACUUM ist in den Failsafe-Modus gewechselt: Die Tabelle ist nahe am Transaction-ID-Wraparound. Cost Delay und Indexbereinigung sind abgeschaltet, damit das Einfrieren so schnell wie möglich endet.",
-      "wraparound": "VACUUM wurde gegen Wraparound gestartet: Die Tabelle hat autovacuum_freeze_max_age erreicht. Ein solcher Prozess gibt Sperren nicht frei und wird nicht abgebrochen."
+      "wraparound": "VACUUM wurde gegen Wraparound gestartet: Die Tabelle hat autovacuum_freeze_max_age erreicht. Konkurrierende Sperranforderungen brechen einen solchen Prozess nicht automatisch ab, sie warten. Manuell lässt er sich abbrechen, Autovacuum startet ihn aber bald erneut."
     },
     "repack": {
       "inserted": "Eingefügte Tupel",
@@ -1112,7 +1112,7 @@
       "lastXactTime": "Zuletzt wiedergegebene Transaktion",
       "ago": "vor {age}",
       "chunkStart": "Beginn des aktuellen WAL-Blocks",
-      "chunkStartHint": "Wann der Startup-Prozess begonnen hat, den aktuellen WAL-Block anzuwenden. Bleibt diese Zeit stehen und die LSN bewegt sich nicht, hängt die Wiedergabe."
+      "chunkStartHint": "Wann der Startup-Prozess, nachdem er den empfangenen WAL eingeholt hatte, begonnen hat, einen neu eingetroffenen Block anzuwenden. Ist der Primärserver untätig, bleiben Zeit und LSN lange stehen – das ist normal. Die Wiedergabe hängt nur, wenn weiter WAL eintrifft, die Replay-LSN sich aber nicht bewegt."
     },
     "slotSync": {
       "column": "Synchronisierung",
@@ -1466,7 +1466,7 @@
       "flags": "Flags",
       "doVacuum": "Autovacuum führt VACUUM aus",
       "doAnalyze": "Autovacuum führt ANALYZE aus",
-      "forWraparound": "VACUUM gegen Transaction-ID-Wraparound: Er lässt sich nicht abbrechen und läuft auch bei ausgeschaltetem Autovacuum."
+      "forWraparound": "VACUUM gegen Transaction-ID-Wraparound: Konkurrierende Sperranforderungen brechen ihn nicht automatisch ab, und er läuft auch bei ausgeschaltetem Autovacuum. Ein manueller Abbruch hilft nicht: Er startet bald erneut."
     }
   },
   "fleetHealth": {

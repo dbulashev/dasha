@@ -713,7 +713,7 @@
     },
     "vacuumWarning": {
       "failsafe": "VACUUM switched to failsafe: the table is close to transaction ID wraparound. The cost delay and index cleanup are off so that freezing finishes as fast as possible.",
-      "wraparound": "VACUUM was started to prevent wraparound: the table reached autovacuum_freeze_max_age. Such a worker does not give way on locks and is not cancelled."
+      "wraparound": "VACUUM was started to prevent wraparound: the table reached autovacuum_freeze_max_age. A conflicting lock request does not interrupt such a worker; it waits instead. The worker can still be cancelled by hand, but autovacuum soon starts it again."
     },
     "repack": {
       "inserted": "Tuples inserted",
@@ -1150,7 +1150,7 @@
       "lastXactTime": "Last replayed transaction",
       "ago": "{age} ago",
       "chunkStart": "Current WAL chunk started",
-      "chunkStartHint": "When the startup process began applying the current chunk of WAL. If this time stays put while the LSN does not move, replay is stuck."
+      "chunkStartHint": "When the startup process, having caught up with the received WAL, began applying a newly arrived chunk. With an idle primary the time and the LSN stay put for a long time, which is normal. Replay is stuck only when WAL keeps arriving while the replay LSN does not move."
     },
     "slotSync": {
       "column": "Synchronization",
@@ -1504,7 +1504,7 @@
       "flags": "Flags",
       "doVacuum": "Autovacuum will run VACUUM",
       "doAnalyze": "Autovacuum will run ANALYZE",
-      "forWraparound": "VACUUM to prevent transaction ID wraparound: it cannot be cancelled and runs even with autovacuum turned off."
+      "forWraparound": "VACUUM to prevent transaction ID wraparound: conflicting lock requests do not interrupt it, and it runs even with autovacuum turned off. Cancelling it by hand does not help: it soon starts again."
     }
   },
   "fleetHealth": {

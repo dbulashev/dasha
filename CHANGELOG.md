@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Features
-- **PostgreSQL 19 support.** Lock wait statistics from `pg_stat_lock` on the Locks page, collected with the I/O snapshots; recovery state from `pg_stat_recovery` on a replica's Replication page; the autovacuum queue from `pg_stat_autovacuum_scores` on the Maintenance page, and the autovacuum summary counts due tables from it. VACUUM / ANALYZE progress shows `started_by` and the VACUUM mode with a warning for failsafe and anti-wraparound runs; CLUSTER / VACUUM FULL progress reads `pg_stat_progress_repack`; replication slots show `failover`, `synced` and why a synced slot is skipped; base backup progress shows full or incremental. On PostgreSQL 14–18 everything works as before. See [features](doc/en/features.md).
+- **PostgreSQL 19 support.** Lock wait statistics from `pg_stat_lock` on the Locks page, collected with the I/O snapshots; recovery state from `pg_stat_recovery` on a replica's Replication page; the autovacuum queue from `pg_stat_autovacuum_scores` on the Maintenance page, and the autovacuum summary counts due tables from it. VACUUM / ANALYZE progress shows `started_by` and the VACUUM mode with a warning for failsafe and anti-wraparound runs; CLUSTER / VACUUM FULL progress reads `pg_stat_progress_repack`; replication slots show `failover`, `synced` and why a synced slot is skipped; base backup progress shows full or incremental. On the Load profile page buffer waits form the `Buffer` class, named after the PostgreSQL wait type; on PostgreSQL 19 it also covers buffer content locks, on older versions the former `BufferPin` waits. On PostgreSQL 14–18 everything works as before. See [features](doc/en/features.md).
 - **Demo labs run PostgreSQL 19**; clusters and hosts are now named `pg19-*`.
 
 ### UX
