@@ -1,0 +1,15 @@
+Query Text: SELECT payload FROM probe_t ORDER BY payload LIMIT 10;
+Limit  (cost=9384.19..9385.33 rows=10 width=33) (actual time=26.575..27.721 rows=10.00 loops=1)
+  Buffers: shared hit=1924 read=920 written=66
+  ->  Gather Merge  (cost=9384.19..43575.48 rows=300001 width=33) (actual time=26.574..27.719 rows=10.00 loops=1)
+        Workers Planned: 1
+        Workers Launched: 1
+        Buffers: shared hit=1924 read=920 written=66
+        ->  Sort  (cost=8384.18..8825.36 rows=176471 width=33) (actual time=25.319..25.320 rows=8.50 loops=2)
+              Sort Key: payload
+              Sort Method: top-N heapsort  Memory: 26kB
+              Buffers: shared hit=1924 read=920 written=66
+              Worker 0:  Sort Method: top-N heapsort  Memory: 26kB
+              ->  Parallel Seq Scan on probe_t  (cost=0.00..4570.71 rows=176471 width=33) (actual time=0.083..10.498 rows=150000.00 loops=2)
+                    Buffers: shared hit=1888 read=918 written=64
+Settings: work_mem = '64kB'

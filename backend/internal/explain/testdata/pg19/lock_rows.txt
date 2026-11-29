@@ -1,0 +1,10 @@
+Query Text: SELECT id FROM probe_small ORDER BY id LIMIT 5 FOR UPDATE;
+Limit  (cost=0.14..0.49 rows=5 width=10) (actual time=0.021..0.024 rows=5.00 loops=1)
+  Buffers: shared hit=9 read=3 dirtied=1
+  WAL: records=5 bytes=270
+  ->  LockRows  (cost=0.14..14.14 rows=200 width=10) (actual time=0.021..0.023 rows=5.00 loops=1)
+        Buffers: shared hit=9 read=3 dirtied=1
+        WAL: records=5 bytes=270
+        ->  Index Scan using probe_small_id on probe_small  (cost=0.14..12.14 rows=200 width=10) (actual time=0.011..0.012 rows=5.00 loops=1)
+              Index Searches: 1
+              Buffers: shared read=2

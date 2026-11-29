@@ -1,0 +1,13 @@
+Query Text: SELECT count(*) FROM probe_t WHERE k = 5;
+Finalize Aggregate  (cost=6012.54..6012.55 rows=1 width=8) (actual time=10.004..11.199 rows=1.00 loops=1)
+  Buffers: shared hit=1902 read=904 written=33
+  ->  Gather  (cost=6012.32..6012.53 rows=2 width=8) (actual time=9.892..11.173 rows=2.00 loops=1)
+        Workers Planned: 1
+        Workers Launched: 1
+        Buffers: shared hit=1902 read=904 written=33
+        ->  Partial Aggregate  (cost=5012.32..5012.33 rows=1 width=8) (actual time=7.811..7.812 rows=1.00 loops=2)
+              Buffers: shared hit=1902 read=904 written=33
+              ->  Parallel Seq Scan on probe_t  (cost=0.00..5011.88 rows=176 width=0) (actual time=0.191..7.790 rows=150.00 loops=2)
+                    Filter: (k = 5)
+                    Rows Removed by Filter: 149850
+                    Buffers: shared hit=1902 read=904 written=33

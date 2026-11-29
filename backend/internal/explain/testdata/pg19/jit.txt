@@ -1,0 +1,18 @@
+Query Text: SELECT count(*) FROM probe_i WHERE payload LIKE '%zz%';
+Finalize Aggregate  (cost=6028.22..6028.23 rows=1 width=8) (actual time=127.574..152.649 rows=1.00 loops=1)
+  Buffers: shared hit=101 read=2714
+  ->  Gather  (cost=6028.00..6028.21 rows=2 width=8) (actual time=127.448..152.628 rows=2.00 loops=1)
+        Workers Planned: 1
+        Workers Launched: 1
+        Buffers: shared hit=101 read=2714
+        ->  Partial Aggregate  (cost=5028.00..5028.01 rows=1 width=8) (actual time=121.025..121.025 rows=1.00 loops=2)
+              Buffers: shared hit=101 read=2714
+              ->  Parallel Seq Scan on probe_i  (cost=0.00..5027.96 rows=18 width=0) (actual time=120.986..120.986 rows=0.00 loops=2)
+                    Filter: (payload ~~ '%zz%'::text)
+                    Rows Removed by Filter: 150000
+                    Buffers: shared hit=101 read=2714
+Settings: jit = 'on', jit_above_cost = '0', jit_inline_above_cost = '0', jit_optimize_above_cost = '0'
+JIT:
+  Functions: 10
+  Options: Inlining true, Optimization true, Expressions true, Deforming true
+  Timing: Generation 0.321 ms (Deform 0.076 ms), Inlining 117.338 ms, Optimization 27.986 ms, Emission 65.892 ms, Total 211.537 ms

@@ -10,7 +10,7 @@
 - **The VACUUM progress table is gone from the Maintenance page.**
 
 ### CI
-- PostgreSQL 19 joins the blocking integration test matrix (14–19).
+- PostgreSQL 19 test matrix (14–19).
 
 ## v1.11.1
 

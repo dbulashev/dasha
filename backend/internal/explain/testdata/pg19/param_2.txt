@@ -1,0 +1,11 @@
+Query Text: SELECT count(*) FROM probe_t WHERE id = 2;
+Aggregate  (cost=6011.98..6011.99 rows=1 width=8) (actual time=10.669..14.342 rows=1.00 loops=1)
+  Buffers: shared hit=1909 read=897 written=53
+  ->  Gather  (cost=1000.00..6011.98 rows=1 width=0) (actual time=0.200..14.337 rows=1.00 loops=1)
+        Workers Planned: 1
+        Workers Launched: 1
+        Buffers: shared hit=1909 read=897 written=53
+        ->  Parallel Seq Scan on probe_t  (cost=0.00..5011.88 rows=1 width=0) (actual time=4.356..9.536 rows=0.50 loops=2)
+              Filter: (id = 2)
+              Rows Removed by Filter: 150000
+              Buffers: shared hit=1909 read=897 written=53

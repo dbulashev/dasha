@@ -162,7 +162,7 @@ const chartOptions = computed(() => ({
 </script>
 
 <template>
-  <v-card class="mb-4">
+  <v-card v-if="reason !== 'unsupported_version'" class="mb-4">
     <v-card-title class="d-flex align-center ga-2 flex-wrap">
       <span class="d-flex align-center ga-1">
         <v-icon start icon="mdi-timer-lock-outline" class="flex-shrink-0" />
@@ -190,10 +190,7 @@ const chartOptions = computed(() => ({
     </v-card-title>
 
     <v-card-text>
-      <v-alert v-if="reason === 'unsupported_version'" type="info" variant="tonal" density="compact">
-        {{ t('common.pg19Required', { feature: 'pg_stat_lock' }) }}
-      </v-alert>
-      <v-alert v-else-if="reason === 'no_storage'" type="info" variant="tonal" density="compact">
+      <v-alert v-if="reason === 'no_storage'" type="info" variant="tonal" density="compact">
         {{ t('common.noSnapshotStorage') }}
       </v-alert>
       <v-alert v-else-if="reason === 'no_privilege'" type="info" variant="tonal" density="compact">

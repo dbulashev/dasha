@@ -1,0 +1,14 @@
+Query Text: SELECT DISTINCT k FROM probe_i ORDER BY k;
+Unique  (cost=1000.45..16627.63 rows=1000 width=4) (actual time=12.292..15.528 rows=1000.00 loops=1)
+  Buffers: shared hit=607
+  ->  Gather Merge  (cost=1000.45..16621.63 rows=2400 width=4) (actual time=12.291..15.426 rows=1248.00 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=607
+        ->  Unique  (cost=0.42..15344.59 rows=1000 width=4) (actual time=0.013..8.438 rows=416.00 loops=3)
+              Buffers: shared hit=607
+              ->  Parallel Index Only Scan using probe_i_k on probe_i  (cost=0.42..15031.09 rows=125401 width=4) (actual time=0.012..4.895 rows=100000.00 loops=3)
+                    Heap Fetches: 1185
+                    Index Searches: 1
+                    Buffers: shared hit=607
+Settings: enable_hashagg = 'off'

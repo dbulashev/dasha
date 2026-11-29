@@ -1,0 +1,33 @@
+Query Text: SELECT count(*) FROM probe_i a JOIN probe_i b ON b.id = a.id WHERE a.k < 5;
+Finalize Aggregate  (cost=12755.90..12755.91 rows=1 width=8) (actual time=25.328..26.041 rows=1.00 loops=1)
+  Buffers: shared hit=818 read=1097 written=427
+  ->  Gather  (cost=12755.68..12755.89 rows=2 width=8) (actual time=24.179..26.037 rows=3.00 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=818 read=1097 written=427
+        ->  Partial Aggregate  (cost=11755.68..11755.69 rows=1 width=8) (actual time=23.091..23.093 rows=1.00 loops=3)
+              Buffers: shared hit=818 read=1097 written=427
+              ->  Merge Join  (cost=2542.17..11754.13 rows=620 width=0) (actual time=3.879..23.058 rows=500.00 loops=3)
+                    Merge Cond: (b.id = a.id)
+                    Buffers: shared hit=818 read=1097 written=427
+                    ->  Parallel Index Only Scan using probe_i_id on probe_i b  (cost=0.42..8885.24 rows=125401 width=4) (actual time=0.017..14.970 rows=100000.00 loops=3)
+                          Heap Fetches: 1073
+                          Index Searches: 1
+                          Buffers: shared hit=99 read=815 written=427
+                    ->  Sort  (cost=2541.75..2545.47 rows=1488 width=4) (actual time=3.749..3.828 rows=1498.33 loops=3)
+                          Sort Key: a.id
+                          Sort Method: quicksort  Memory: 49kB
+                          Buffers: shared hit=719 read=282
+                          Worker 0:  Sort Method: quicksort  Memory: 49kB
+                          Worker 1:  Sort Method: quicksort  Memory: 49kB
+                          ->  Bitmap Heap Scan on probe_i a  (cost=19.95..2463.34 rows=1488 width=4) (actual time=0.094..3.628 rows=1500.00 loops=3)
+                                Recheck Cond: (k < 5)
+                                Heap Blocks: exact=313
+                                Buffers: shared hit=711 read=282
+                                Worker 0:  Heap Blocks: exact=313
+                                Worker 1:  Heap Blocks: exact=313
+                                ->  Bitmap Index Scan on probe_i_k  (cost=0.00..19.58 rows=1488 width=0) (actual time=0.043..0.043 rows=1504.00 loops=3)
+                                      Index Cond: (k < 5)
+                                      Index Searches: 3
+                                      Buffers: shared hit=13 read=1
+Settings: enable_hashjoin = 'off', enable_nestloop = 'off'

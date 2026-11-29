@@ -1,0 +1,24 @@
+Query Text: SELECT count(*) FROM probe_part WHERE id < 150000;
+Finalize Aggregate  (cost=4809.66..4809.67 rows=1 width=8) (actual time=15.044..16.285 rows=1.00 loops=1)
+  Buffers: shared hit=1870 read=1871 dirtied=1870 written=2
+  WAL: records=1868 fpi=2 bytes=128474 fpi bytes=16384
+  ->  Gather  (cost=4809.44..4809.65 rows=2 width=8) (actual time=14.979..16.281 rows=3.00 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=1870 read=1871 dirtied=1870 written=2
+        WAL: records=1868 fpi=2 bytes=128474 fpi bytes=16384
+        ->  Partial Aggregate  (cost=3809.44..3809.45 rows=1 width=8) (actual time=13.754..13.754 rows=1.00 loops=3)
+              Buffers: shared hit=1870 read=1871 dirtied=1870 written=2
+              WAL: records=1868 fpi=2 bytes=128474 fpi bytes=16384
+              ->  Parallel Append  (cost=0.00..3653.16 rows=62515 width=0) (actual time=0.098..11.365 rows=49999.67 loops=3)
+                    Buffers: shared hit=1870 read=1871 dirtied=1870 written=2
+                    WAL: records=1868 fpi=2 bytes=128474 fpi bytes=16384
+                    ->  Parallel Seq Scan on probe_part_2  (cost=0.00..1670.29 rows=29434 width=0) (actual time=0.062..4.127 rows=16666.67 loops=3)
+                          Filter: (id < 150000)
+                          Rows Removed by Filter: 16667
+                          Buffers: shared hit=935 read=936 dirtied=935 written=1
+                          WAL: records=934 fpi=1 bytes=64237 fpi bytes=8192
+                    ->  Parallel Seq Scan on probe_part_1  (cost=0.00..1670.29 rows=58823 width=0) (actual time=0.087..6.795 rows=49999.50 loops=2)
+                          Filter: (id < 150000)
+                          Buffers: shared hit=935 read=935 dirtied=935 written=1
+                          WAL: records=934 fpi=1 bytes=64237 fpi bytes=8192

@@ -1,0 +1,26 @@
+Query Text: SELECT s.id, (SELECT count(*) FROM probe_i i WHERE i.k = s.k)
+FROM probe_small s
+WHERE s.k > (SELECT max(k) FROM probe_i);
+Seq Scan on probe_small s  (cost=0.49..59085.37 rows=67 width=12) (actual time=0.040..0.041 rows=0.00 loops=1)
+  Filter: (k > (InitPlan expr_2).col1)
+  Rows Removed by Filter: 200
+  Buffers: shared hit=3 read=4
+  InitPlan expr_2
+    ->  Result  (cost=0.48..0.49 rows=1 width=4) (actual time=0.020..0.020 rows=1.00 loops=1)
+          Replaces: MinMaxAggregate
+          Buffers: shared hit=2 read=3
+          InitPlan minmax_1
+            ->  Limit  (cost=0.42..0.48 rows=1 width=4) (actual time=0.018..0.018 rows=1.00 loops=1)
+                  Buffers: shared hit=2 read=3
+                  ->  Index Only Scan Backward using probe_i_k on probe_i  (cost=0.42..17539.10 rows=300962 width=4) (actual time=0.017..0.018 rows=1.00 loops=1)
+                        Index Cond: (k IS NOT NULL)
+                        Heap Fetches: 1
+                        Index Searches: 1
+                        Buffers: shared hit=2 read=3
+  SubPlan expr_1
+    ->  Aggregate  (cost=881.79..881.80 rows=1 width=8) (never executed)
+          ->  Bitmap Heap Scan on probe_i i  (cost=6.76..881.03 rows=301 width=0) (never executed)
+                Recheck Cond: (k = s.k)
+                ->  Bitmap Index Scan on probe_i_k  (cost=0.00..6.68 rows=301 width=0) (never executed)
+                      Index Cond: (k = s.k)
+                      Index Searches: 0

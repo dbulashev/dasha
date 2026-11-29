@@ -1,0 +1,18 @@
+Query Text: SELECT count(*) FROM probe_i WHERE k = 1 AND j = 1;
+Aggregate  (cost=17.61..17.62 rows=1 width=8) (actual time=0.087..0.087 rows=1.00 loops=1)
+  Buffers: shared hit=1 read=7
+  ->  Bitmap Heap Scan on probe_i  (cost=13.60..17.61 rows=1 width=0) (actual time=0.084..0.084 rows=1.00 loops=1)
+        Recheck Cond: ((k = 1) AND (j = 1))
+        Heap Blocks: exact=2
+        Buffers: shared hit=1 read=7
+        ->  BitmapAnd  (cost=13.60..13.60 rows=1 width=0) (actual time=0.064..0.065 rows=0.00 loops=1)
+              Buffers: shared read=6
+              ->  Bitmap Index Scan on probe_i_k  (cost=0.00..6.67 rows=300 width=0) (actual time=0.029..0.029 rows=301.00 loops=1)
+                    Index Cond: (k = 1)
+                    Index Searches: 1
+                    Buffers: shared read=3
+              ->  Bitmap Index Scan on probe_i_j  (cost=0.00..6.67 rows=300 width=0) (actual time=0.026..0.026 rows=303.00 loops=1)
+                    Index Cond: (j = 1)
+                    Index Searches: 1
+                    Buffers: shared read=3
+Settings: enable_seqscan = 'off', enable_indexscan = 'off'

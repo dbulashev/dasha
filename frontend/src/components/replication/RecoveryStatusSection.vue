@@ -50,6 +50,9 @@ async function load() {
 
 watch([clusterName, hostName, visible], load, { immediate: true })
 
+// Not folded into `visible`: load() clears the state, which would show the card again and loop.
+const shown = computed(() => visible.value && recovery.value?.state !== 'unsupported_version')
+
 const ok = computed(() => recovery.value?.state === 'ok')
 const attention = computed(() => recoveryAttention(recovery.value))
 
@@ -65,7 +68,7 @@ const lastXactAge = computed(() => {
 </script>
 
 <template>
-  <v-card v-if="visible" class="mb-4" :color="attention ? 'warning' : undefined" :variant="attention ? 'tonal' : 'elevated'">
+  <v-card v-if="shown" class="mb-4" :color="attention ? 'warning' : undefined" :variant="attention ? 'tonal' : 'elevated'">
     <v-card-title class="d-flex align-center ga-2 flex-wrap">
       <v-icon start icon="mdi-backup-restore" />
       <span>{{ t('replication.recovery.title') }}</span>
@@ -91,9 +94,6 @@ const lastXactAge = computed(() => {
       </v-alert>
       <v-alert v-else-if="recovery?.state === 'no_privilege'" type="info" variant="tonal" density="compact">
         {{ t('replication.recovery.noPrivilege') }}
-      </v-alert>
-      <v-alert v-else-if="recovery?.state === 'unsupported_version'" type="info" variant="tonal" density="compact">
-        {{ t('common.pg19Required', { feature: 'pg_stat_recovery' }) }}
       </v-alert>
       <v-row v-else-if="ok" dense>
         <v-col cols="12" sm="6" md="4">

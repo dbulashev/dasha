@@ -1,0 +1,7 @@
+Query Text: SELECT k FROM probe_i EXCEPT SELECT id FROM probe_small;
+HashSetOp Except  (cost=6581.52..6584.02 rows=1000 width=4) (actual time=47.329..47.367 rows=800.00 loops=1)
+  Buffers: shared hit=214 read=2603
+  ->  Seq Scan on probe_i  (cost=0.00..5824.62 rows=300962 width=4) (actual time=0.022..26.176 rows=300000.00 loops=1)
+        Buffers: shared hit=212 read=2603
+  ->  Seq Scan on probe_small  (cost=0.00..4.00 rows=200 width=4) (actual time=0.007..0.016 rows=200.00 loops=1)
+        Buffers: shared hit=2
