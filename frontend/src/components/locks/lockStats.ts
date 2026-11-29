@@ -83,3 +83,13 @@ export function pointValue(p: LockStatsPoint, metric: LockMetric): number | null
 export function fastpathExceeded(rows: LockStatsRow[]): boolean {
   return rows.some((r) => r.fastpathExceeded > 0)
 }
+
+// Nothing happened to this lock type in the window: no waits and no fast-path overflow.
+export function isQuietRow(r: LockStatsRow): boolean {
+  return r.waits === 0 && r.waitTimeMs === 0 && r.fastpathExceeded === 0
+}
+
+// A series that would be a flat zero on the chart in either metric.
+export function isQuietSeries(points: LockStatsPoint[]): boolean {
+  return points.every((p) => p.waits === 0 && p.wait_time_ms === 0)
+}

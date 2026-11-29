@@ -124,7 +124,6 @@ type Repository interface {
 		instanceName,
 		databaseName string,
 	) ([]dto.MaintenanceTransactionIdDanger, error)
-	GetMaintenanceVacuumProgress(ctx context.Context, clusterName, instanceName, databaseName string) ([]dto.MaintenanceVacuumProgress, error)
 	GetMaintenanceAutovacuumSummary(ctx context.Context, clusterName, instanceName, databaseName string) (*dto.MaintenanceAutovacuumSummary, error)
 	GetMaintenanceAutovacuumQueue(
 		ctx context.Context,

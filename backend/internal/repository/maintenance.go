@@ -90,30 +90,6 @@ func (p *PgxPool) GetMaintenanceTransactionIdDanger(
 	return ret, nil
 }
 
-func (p *PgxPool) GetMaintenanceVacuumProgress(
-	ctx context.Context,
-	clusterName,
-	instanceName,
-	databaseName string,
-) ([]dto.MaintenanceVacuumProgress, error) {
-	pool, err := p.getPoolByClusterNameAndInstance(ctx, clusterName, instanceName, databaseName)
-	if err != nil {
-		return nil, fmt.Errorf("GetMaintenanceVacuumProgress | %w", err)
-	}
-
-	vNum, err := p.getServerVersionNum(ctx, pool)
-	if err != nil {
-		return nil, fmt.Errorf("get server version | %w", err)
-	}
-
-	ret, err := p.getMaintenanceVacuumProgress(ctx, vNum, pool)
-	if err != nil {
-		return nil, fmt.Errorf("getMaintenanceVacuumProgress | %w", err)
-	}
-
-	return ret, nil
-}
-
 func (p *PgxPool) GetMaintenanceAutovacuumSummary(
 	ctx context.Context,
 	clusterName,
@@ -299,48 +275,6 @@ func (p *PgxPool) getMaintenanceTransactionIdDanger(
 	return ret, nil
 }
 
-func (p *PgxPool) getMaintenanceVacuumProgress(
-	ctx context.Context,
-	serverVersion int,
-	pool *pgxpool.Pool,
-) ([]dto.MaintenanceVacuumProgress, error) {
-	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
-	defer cancel()
-
-	qStr, err := query.Get(serverVersion, enums.QueryMaintenanceVacuumProgress, nil)
-	if err != nil {
-		return nil, fmt.Errorf("getMaintenanceVacuumProgress | %w", err)
-	}
-
-	rows, err := pool.Query(ctx, qStr)
-	if err != nil {
-		return nil, fmt.Errorf("getMaintenanceVacuumProgress | %w", err)
-	}
-
-	ret := make([]dto.MaintenanceVacuumProgress, 0, 10) //nolint:mnd
-
-	for rows.Next() {
-		var (
-			row   dto.MaintenanceVacuumProgress
-			phase pgtype.Text
-		)
-
-		err = rows.Scan(&row.Pid, &phase, &row.StartedBy, &row.Mode)
-		if err != nil {
-			return nil, fmt.Errorf("getMaintenanceVacuumProgress | %w", err)
-		}
-
-		row.Phase = phase.String
-		ret = append(ret, row)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("getMaintenanceVacuumProgress | %w", err)
-	}
-
-	return ret, nil
-}
-
 func (p *PgxPool) getMaintenanceAutovacuumSummary(
 	ctx context.Context,
 	serverVersion int,
@@ -443,7 +377,7 @@ func (p *PgxPool) getMaintenanceAutovacuumQueue(
 			doVacuum, doAnalyze, forWraparound    pgtype.Bool
 		)
 
-		err = rows.Scan(&ret.Total, &schema, &table,
+		err = rows.Scan(&ret.Total, &ret.MaxScore, &schema, &table,
 			&score, &xid, &mxid, &vac, &vacIns, &analyz,
 			&doVacuum, &doAnalyze, &forWraparound)
 		if err != nil {

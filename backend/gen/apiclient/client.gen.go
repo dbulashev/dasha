@@ -2187,7 +2187,9 @@ type MaintenanceAutovacuumFreezeMaxAge struct {
 
 // MaintenanceAutovacuumQueue defines model for MaintenanceAutovacuumQueue.
 type MaintenanceAutovacuumQueue struct {
-	Rows []MaintenanceAutovacuumQueueRow `json:"rows"`
+	// MaxScore Highest score in the whole queue, regardless of limit and offset; 0 when the queue is empty.
+	MaxScore float64                         `json:"max_score"`
+	Rows     []MaintenanceAutovacuumQueueRow `json:"rows"`
 
 	// Total Tables in pg_stat_autovacuum_scores, regardless of limit and offset.
 	Total int32 `json:"total"`
@@ -2273,17 +2275,6 @@ type MaintenanceTransactionIdDanger struct {
 	Schema           string `json:"Schema"`
 	Table            string `json:"Table"`
 	TransactionsLeft int64  `json:"TransactionsLeft"`
-}
-
-// MaintenanceVacuumProgress defines model for MaintenanceVacuumProgress.
-type MaintenanceVacuumProgress struct {
-	// Mode normal | aggressive | failsafe. PG 19+; null before. Can switch to failsafe while the vacuum runs.
-	Mode  *string `json:"Mode"`
-	Phase string  `json:"Phase"`
-	Pid   int32   `json:"Pid"`
-
-	// StartedBy manual | autovacuum | autovacuum_wraparound. PG 19+; null before.
-	StartedBy *string `json:"StartedBy"`
 }
 
 // PersonalAccessToken defines model for PersonalAccessToken.
@@ -4142,13 +4133,6 @@ type GetMaintenanceTransactionIdDangerParams struct {
 	Database    Database    `form:"database" json:"database"`
 }
 
-// GetMaintenanceVacuumProgressParams defines parameters for GetMaintenanceVacuumProgress.
-type GetMaintenanceVacuumProgressParams struct {
-	ClusterName ClusterName `form:"cluster_name" json:"cluster_name"`
-	Instance    Instance    `form:"instance" json:"instance"`
-	Database    Database    `form:"database" json:"database"`
-}
-
 // GetPiiCatalogColumnsParams defines parameters for GetPiiCatalogColumns.
 type GetPiiCatalogColumnsParams struct {
 	ClusterName ClusterName `form:"cluster_name" json:"cluster_name"`
@@ -4873,9 +4857,6 @@ type ClientInterface interface {
 
 	// GetMaintenanceTransactionIdDanger request
 	GetMaintenanceTransactionIdDanger(ctx context.Context, params *GetMaintenanceTransactionIdDangerParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetMaintenanceVacuumProgress request
-	GetMaintenanceVacuumProgress(ctx context.Context, params *GetMaintenanceVacuumProgressParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPiiCatalogColumns request
 	GetPiiCatalogColumns(ctx context.Context, params *GetPiiCatalogColumnsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -6035,18 +6016,6 @@ func (c *Client) GetMaintenanceInfo(ctx context.Context, params *GetMaintenanceI
 
 func (c *Client) GetMaintenanceTransactionIdDanger(ctx context.Context, params *GetMaintenanceTransactionIdDangerParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetMaintenanceTransactionIdDangerRequest(c.Server, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GetMaintenanceVacuumProgress(ctx context.Context, params *GetMaintenanceVacuumProgressParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetMaintenanceVacuumProgressRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -13041,75 +13010,6 @@ func NewGetMaintenanceTransactionIdDangerRequest(server string, params *GetMaint
 	return req, nil
 }
 
-// NewGetMaintenanceVacuumProgressRequest generates requests for GetMaintenanceVacuumProgress
-func NewGetMaintenanceVacuumProgressRequest(server string, params *GetMaintenanceVacuumProgressParams) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/maintenance/vacuum-progress")
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithLocation("form", true, "cluster_name", runtime.ParamLocationQuery, params.ClusterName); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		if queryFrag, err := runtime.StyleParamWithLocation("form", true, "instance", runtime.ParamLocationQuery, params.Instance); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		if queryFrag, err := runtime.StyleParamWithLocation("form", true, "database", runtime.ParamLocationQuery, params.Database); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewGetPiiCatalogColumnsRequest generates requests for GetPiiCatalogColumns
 func NewGetPiiCatalogColumnsRequest(server string, params *GetPiiCatalogColumnsParams) (*http.Request, error) {
 	var err error
@@ -16882,9 +16782,6 @@ type ClientWithResponsesInterface interface {
 	// GetMaintenanceTransactionIdDangerWithResponse request
 	GetMaintenanceTransactionIdDangerWithResponse(ctx context.Context, params *GetMaintenanceTransactionIdDangerParams, reqEditors ...RequestEditorFn) (*GetMaintenanceTransactionIdDangerResponse, error)
 
-	// GetMaintenanceVacuumProgressWithResponse request
-	GetMaintenanceVacuumProgressWithResponse(ctx context.Context, params *GetMaintenanceVacuumProgressParams, reqEditors ...RequestEditorFn) (*GetMaintenanceVacuumProgressResponse, error)
-
 	// GetPiiCatalogColumnsWithResponse request
 	GetPiiCatalogColumnsWithResponse(ctx context.Context, params *GetPiiCatalogColumnsParams, reqEditors ...RequestEditorFn) (*GetPiiCatalogColumnsResponse, error)
 
@@ -18833,28 +18730,6 @@ func (r GetMaintenanceTransactionIdDangerResponse) StatusCode() int {
 	return 0
 }
 
-type GetMaintenanceVacuumProgressResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *[]MaintenanceVacuumProgress
-}
-
-// Status returns HTTPResponse.Status
-func (r GetMaintenanceVacuumProgressResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetMaintenanceVacuumProgressResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
 type GetPiiCatalogColumnsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -20631,15 +20506,6 @@ func (c *ClientWithResponses) GetMaintenanceTransactionIdDangerWithResponse(ctx 
 		return nil, err
 	}
 	return ParseGetMaintenanceTransactionIdDangerResponse(rsp)
-}
-
-// GetMaintenanceVacuumProgressWithResponse request returning *GetMaintenanceVacuumProgressResponse
-func (c *ClientWithResponses) GetMaintenanceVacuumProgressWithResponse(ctx context.Context, params *GetMaintenanceVacuumProgressParams, reqEditors ...RequestEditorFn) (*GetMaintenanceVacuumProgressResponse, error) {
-	rsp, err := c.GetMaintenanceVacuumProgress(ctx, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetMaintenanceVacuumProgressResponse(rsp)
 }
 
 // GetPiiCatalogColumnsWithResponse request returning *GetPiiCatalogColumnsResponse
@@ -23213,32 +23079,6 @@ func ParseGetMaintenanceTransactionIdDangerResponse(rsp *http.Response) (*GetMai
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest []MaintenanceTransactionIdDanger
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetMaintenanceVacuumProgressResponse parses an HTTP response from a GetMaintenanceVacuumProgressWithResponse call
-func ParseGetMaintenanceVacuumProgressResponse(rsp *http.Response) (*GetMaintenanceVacuumProgressResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetMaintenanceVacuumProgressResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest []MaintenanceVacuumProgress
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

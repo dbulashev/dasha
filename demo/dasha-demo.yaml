@@ -28,14 +28,14 @@ auth:
       role: admin
 
 clusters:
-  - name: pg18-cluster
+  - name: pg19-cluster
     username: demo
     password: demo
     databases:
       - demo
     hosts:
-      - pg18-master
-      - pg18-replica
+      - pg19-master
+      - pg19-replica
 
   - name: pg17-cluster
     username: demo
@@ -47,16 +47,16 @@ clusters:
       - pg17-replica-1
       - pg17-replica-2
 
-# pg18-standalone is the demo case for in-cluster database discovery: no
+# pg19-standalone is the demo case for in-cluster database discovery: no
 # databases are listed, Dasha asks the cluster itself (demo, analytics, billing,
-# archive — see sql/pg18-standalone-init.sh) and refreshes the list without a
+# archive — see sql/pg19-standalone-init.sh) and refreshes the list without a
 # restart, so a CREATE/DROP DATABASE shows up in the UI within a minute.
 discovery:
-  pg18-standalone:               # entry name = cluster name
+  pg19-standalone:               # entry name = cluster name
     type: postgres
     config:
       hosts:
-        - pg18-standalone
+        - pg19-standalone
       port: 5432
       user: demo
       password: demo
@@ -66,7 +66,7 @@ discovery:
 # Log search source: the demo lab's VictoriaLogs (demo/docker-compose.logs.yaml).
 # Fluent Bit ships the jsonlog of every PostgreSQL host into the log stream
 # {cluster, host, app} and fills `host` with the container name.
-# Probe the binding at: GET /api/logs/check?cluster_name=pg18-cluster&service_type=postgresql
+# Probe the binding at: GET /api/logs/check?cluster_name=pg19-cluster&service_type=postgresql
 log_search:
   default_source: demo-victorialogs
   rate_limit:
@@ -92,7 +92,7 @@ log_search:
             timestamp: _time
             text: _msg
             host: host
-        # Only pg18-cluster runs a pooler; for the other clusters the selector
+        # Only pg19-cluster runs a pooler; for the other clusters the selector
         # matches no stream and the result comes back empty.
         pooler:
           stream_selector:
@@ -155,27 +155,27 @@ health_score:
       pgbouncer: 'service_id="pgbouncer:6432",job="pgscv"'
       pgscv_system: 'service_id="system:0",job="pgscv"'
     targets:
-      - cluster: pg18-cluster
-        instance: pg18-master
+      - cluster: pg19-cluster
+        instance: pg19-master
         env: demo
-        service: pg18-master
-        host: pg18-master
-        container: pg18-master
-      - cluster: pg18-cluster
-        instance: pg18-replica
+        service: pg19-master
+        host: pg19-master
+        container: pg19-master
+      - cluster: pg19-cluster
+        instance: pg19-replica
         env: demo
-        service: pg18-replica
-        host: pg18-replica
-        container: pg18-replica
+        service: pg19-replica
+        host: pg19-replica
+        container: pg19-replica
       - cluster: pg17-cluster
         instance: pg17-master
         env: demo
         service: pg17-master
         host: pg17-master
         container: pg17-master
-      - cluster: pg18-standalone
-        instance: pg18-standalone
+      - cluster: pg19-standalone
+        instance: pg19-standalone
         env: demo
-        service: pg18-standalone
-        host: pg18-standalone
-        container: pg18-standalone
+        service: pg19-standalone
+        host: pg19-standalone
+        container: pg19-standalone

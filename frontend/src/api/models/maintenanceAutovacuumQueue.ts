@@ -9,5 +9,7 @@ import type { MaintenanceAutovacuumQueueRow } from './maintenanceAutovacuumQueue
 export interface MaintenanceAutovacuumQueue {
   /** Tables in pg_stat_autovacuum_scores, regardless of limit and offset. */
   total: number;
+  /** Highest score in the whole queue, regardless of limit and offset; 0 when the queue is empty. */
+  max_score: number;
   rows: MaintenanceAutovacuumQueueRow[];
 }

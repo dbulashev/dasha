@@ -181,7 +181,8 @@ func (s *Handlers) GetMaintenanceAutovacuumQueue(
 	}
 
 	return serverhttp.GetMaintenanceAutovacuumQueue200JSONResponse{
-		Total: data.Total,
+		Total:    data.Total,
+		MaxScore: data.MaxScore,
 		Rows: mapstruct.SliceMap(data.Rows, func(t dto.MaintenanceAutovacuumQueueRow) serverhttp.MaintenanceAutovacuumQueueRow {
 			return serverhttp.MaintenanceAutovacuumQueueRow{
 				Schema:            t.Schema,
@@ -199,31 +200,4 @@ func (s *Handlers) GetMaintenanceAutovacuumQueue(
 			}
 		}),
 	}, nil
-}
-
-func (s *Handlers) GetMaintenanceVacuumProgress(
-	ctx context.Context,
-	req serverhttp.GetMaintenanceVacuumProgressRequestObject,
-) (serverhttp.GetMaintenanceVacuumProgressResponseObject, error) {
-	data, err := s.repo.GetMaintenanceVacuumProgress(ctx, req.Params.ClusterName, req.Params.Instance, req.Params.Database)
-	if errors.Is(err, repository.ErrNotFound) {
-		return serverhttp.GetMaintenanceVacuumProgress404Response{}, nil
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("GetMaintenanceVacuumProgress | %w", err)
-	}
-
-	var ret serverhttp.GetMaintenanceVacuumProgress200JSONResponse = mapstruct.SliceMap(
-		data,
-		func(t dto.MaintenanceVacuumProgress) serverhttp.MaintenanceVacuumProgress {
-			return serverhttp.MaintenanceVacuumProgress{
-				Pid:       t.Pid,
-				Phase:     t.Phase,
-				StartedBy: t.StartedBy,
-				Mode:      t.Mode,
-			}
-		})
-
-	return ret, nil
 }

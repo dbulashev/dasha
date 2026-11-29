@@ -22,6 +22,8 @@ import { fmtChartTime, fmtCompactFloat, fmtInt, fmtMs, fmtPct } from '@/utils/fo
 import {
   fastpathExceeded,
   hasFastpath,
+  isQuietRow,
+  isQuietSeries,
   lockTypeColor,
   pointValue,
   windowPartial,
@@ -33,7 +35,7 @@ import { LOCK_STATS_RANGES, useLockStatsHistory } from './useLockStatsHistory'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend)
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const { clusterName, hostName } = useClusterInfo()
 const serverVersion = useServerVersion()
 const snapshotsStatus = useSnapshotsStatusStore()
@@ -85,11 +87,16 @@ watch(
 )
 
 const meta = computed(() => totals.value?.meta ?? history.value?.meta ?? null)
-const rows = computed(() => windowRows(totals.value))
+const rows = computed(() => windowRows(totals.value).filter((r) => !isQuietRow(r)))
 const measuredSeconds = computed(() => windowSeconds(totals.value))
 const partial = computed(() => windowPartial(totals.value) || windowPartial(history.value))
 const showFastpathAdvice = computed(() => fastpathExceeded(rows.value))
 const empty = computed(() => !loading.value && (history.value?.series ?? []).length === 0)
+
+function lockTypeHint(locktype: string): string {
+  const key = `locks.stats.locktype.${locktype}`
+  return te(key) ? t(key) : ''
+}
 
 const deadlockTimeout = computed(() =>
   meta.value?.deadlock_timeout_ms != null ? fmtMs(meta.value.deadlock_timeout_ms, t) : '—',
@@ -98,9 +105,10 @@ const deadlockTimeout = computed(() =>
 const spansDays = computed(() => LOCK_STATS_RANGES[range.value] > 24 * 3600)
 
 const chartData = computed(() => {
-  const series = history.value?.series ?? []
-  const reference = series[0]?.points ?? []
-  if (!reference.length) return null
+  const all = history.value?.series ?? []
+  const reference = all[0]?.points ?? []
+  const series = all.filter((s) => !isQuietSeries(s.points))
+  if (!reference.length || !series.length) return null
 
   return {
     labels: reference.map((p) => fmtChartTime(p.to, spansDays.value)),
@@ -160,7 +168,13 @@ const chartOptions = computed(() => ({
         <v-icon start icon="mdi-timer-lock-outline" class="flex-shrink-0" />
         <span class="text-wrap">{{ t('locks.stats.title') }}</span>
       </span>
-      <v-chip size="small" variant="tonal">{{ t('locks.stats.hostWide') }}</v-chip>
+      <v-tooltip location="bottom" max-width="420">
+        <template #activator="{ props }">
+          <v-icon v-bind="props" size="small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
+        </template>
+        <p class="mb-2">{{ t('locks.stats.deadlockTimeoutHint', { value: deadlockTimeout }) }}</p>
+        <p>{{ t('locks.stats.hostWideHint') }}</p>
+      </v-tooltip>
       <v-spacer />
       <template v-if="ready">
         <v-btn-toggle v-model="range" density="compact" variant="outlined" mandatory>
@@ -172,7 +186,6 @@ const chartOptions = computed(() => ({
           <v-btn value="waits" size="small">{{ t('locks.stats.metric.waits') }}</v-btn>
           <v-btn value="wait_time" size="small">{{ t('locks.stats.metric.waitTime') }}</v-btn>
         </v-btn-toggle>
-        <v-btn icon="mdi-refresh" size="small" variant="text" :loading="loading" @click="reload" />
       </template>
     </v-card-title>
 
@@ -190,9 +203,6 @@ const chartOptions = computed(() => ({
       <v-alert v-else-if="error" type="error" variant="tonal" density="compact">{{ error }}</v-alert>
 
       <template v-else>
-        <v-alert type="info" variant="tonal" density="compact" class="mb-3" icon="mdi-information-outline">
-          {{ t('locks.stats.deadlockTimeoutHint', { value: deadlockTimeout }) }}
-        </v-alert>
         <v-alert
           v-if="meta?.deadlock_timeout_changed"
           type="warning"
@@ -226,7 +236,16 @@ const chartOptions = computed(() => ({
                 <th class="text-end">{{ t('locks.stats.col.waitTime') }}</th>
                 <th class="text-end">{{ t('locks.stats.col.avgWait') }}</th>
                 <th class="text-end">{{ t('locks.stats.col.share') }}</th>
-                <th class="text-end">fastpath_exceeded</th>
+                <th class="text-end">
+                  <span class="d-inline-flex align-center ga-1">
+                    fastpath_exceeded
+                    <v-tooltip :text="t('locks.stats.fastpathHint')" location="bottom" max-width="420">
+                      <template #activator="{ props }">
+                        <v-icon v-bind="props" size="x-small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
+                      </template>
+                    </v-tooltip>
+                  </span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -235,8 +254,15 @@ const chartOptions = computed(() => ({
               </tr>
               <tr v-for="r in rows" :key="r.locktype">
                 <td>
-                  <span class="legend-dot me-2" :style="{ backgroundColor: lockTypeColor(r.locktype, isDark) }" />
-                  <code>{{ r.locktype }}</code>
+                  <span class="d-inline-flex align-center ga-1">
+                    <span class="legend-dot me-1" :style="{ backgroundColor: lockTypeColor(r.locktype, isDark) }" />
+                    <code>{{ r.locktype }}</code>
+                    <v-tooltip v-if="lockTypeHint(r.locktype)" :text="lockTypeHint(r.locktype)" location="bottom" max-width="420">
+                      <template #activator="{ props }">
+                        <v-icon v-bind="props" size="x-small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
+                      </template>
+                    </v-tooltip>
+                  </span>
                 </td>
                 <td class="text-end">{{ fmtInt(r.waits) }}</td>
                 <td class="text-end">{{ fmtIoTime(r.waitTimeMs) }}</td>

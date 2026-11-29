@@ -21,7 +21,8 @@ export function dominantColor(key: ScoreComponent): string {
   return key === 'xid' || key === 'mxid' ? 'error' : key === 'analyze' ? 'info' : 'warning'
 }
 
-// The bar is relative to the page's top score, never shorter than the 1.0 mark.
+// The bar is relative to the top score of the whole queue, so pages compare;
+// the scale never drops below the 1.0 mark.
 export function scoreBar(score: number, top: number): number {
   const scale = Math.max(1, top)
   return Math.min(100, Math.max(0, (score / scale) * 100))

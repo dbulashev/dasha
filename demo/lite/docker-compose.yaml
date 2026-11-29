@@ -1,4 +1,4 @@
-# Lite demo lab: one PostgreSQL 18 cluster (primary + streaming replica), snapshot
+# Lite demo lab: one PostgreSQL 19 cluster (primary + streaming replica), snapshot
 # storage, a workload generator and Dasha with MCP. No login, no Keycloak, no
 # metrics or log stores. Start with `make demo-lab`; the full lab is `make demo-lab-full`.
 name: dasha-demo-lite
@@ -10,8 +10,8 @@ x-pg-health: &pg-health
   retries: 30
 
 services:
-  pg18-master:
-    image: postgres:18-alpine
+  pg19-master:
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: demo
       POSTGRES_PASSWORD: demo
@@ -37,30 +37,31 @@ services:
     volumes:
       - ../pg_hba.conf:/etc/pg_hba.conf:ro
       - ../sql/fixture.sql:/docker-entrypoint-initdb.d/01-fixture.sql:ro
-      - ../sql/pg18-master-init.sh:/docker-entrypoint-initdb.d/02-init.sh:ro
+      - ../sql/pg19-master-init.sh:/docker-entrypoint-initdb.d/02-init.sh:ro
     healthcheck: *pg-health
     networks:
       - dasha-demo
 
-  pg18-replica:
-    image: postgres:18-alpine
+  pg19-replica:
+    image: postgres:19-alpine
     environment:
-      PRIMARY_HOST: pg18-master
-      REPLICATION_SLOT: pg18_replica_slot
+      PRIMARY_HOST: pg19-master
+      REPLICATION_SLOT: pg19_replica_slot
+      SLOT_SYNC: "on"
       POSTGRES_USER: demo
       POSTGRES_PASSWORD: demo
     entrypoint: ["/replica-entrypoint.sh"]
     volumes:
       - ../scripts/replica-entrypoint.sh:/replica-entrypoint.sh:ro
     depends_on:
-      pg18-master:
+      pg19-master:
         condition: service_healthy
     healthcheck: *pg-health
     networks:
       - dasha-demo
 
   storage-db:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: dasha
       POSTGRES_PASSWORD: dasha
@@ -79,7 +80,7 @@ services:
     volumes:
       - ./dasha.yaml:/etc/dasha/dasha.yaml:ro
     depends_on:
-      pg18-master:
+      pg19-master:
         condition: service_healthy
       storage-db:
         condition: service_healthy
@@ -111,7 +112,7 @@ services:
       - dasha-demo
 
   autosnapshot-seed:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     entrypoint:
       - sh
       - -c
@@ -147,14 +148,14 @@ services:
         condition: service_healthy
       autosnapshot-seed:
         condition: service_completed_successfully
-      pg18-master:
+      pg19-master:
         condition: service_healthy
     restart: unless-stopped
     networks:
       - dasha-demo
 
   workload-generator:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     entrypoint: ["/workload-generator.sh"]
     environment:
       PG17_HOST: ""
@@ -163,10 +164,11 @@ services:
       LOCK_TABLE_GENERATOR: "${LOCK_TABLE_GENERATOR:-on}"
       COPY_GENERATOR: "${COPY_GENERATOR:-on}"
       COPY_DEMO_ROWS: "${COPY_DEMO_ROWS:-300000}"
+      RECOVERY_PAUSE_GENERATOR: "${RECOVERY_PAUSE_GENERATOR:-on}"
     volumes:
       - ../scripts/workload-generator.sh:/workload-generator.sh:ro
     depends_on:
-      pg18-master:
+      pg19-master:
         condition: service_healthy
     restart: on-failure
     networks:

@@ -29,7 +29,7 @@ services:
     container_name: dasha-pgbouncer
     environment:
       LISTEN_PORT: "6432" # edoburu defaults to 5432; pgSCV expects pgbouncer on 6432
-      DB_HOST: pg18-master
+      DB_HOST: pg19-master
       DB_PORT: "5432"
       DB_USER: demo
       DB_PASSWORD: demo
@@ -38,7 +38,7 @@ services:
       ADMIN_USERS: demo
       STATS_USERS: demo
     depends_on:
-      - pg18-master
+      - pg19-master
     networks:
       - dasha-demo
     restart: unless-stopped
@@ -50,7 +50,7 @@ services:
       options:
         fluentd-address: localhost:24224
         fluentd-async: "true"
-        tag: pooler.pg18-cluster.pgbouncer
+        tag: pooler.pg19-cluster.pgbouncer
 
   pgscv:
     image: cherts/pgscv:v0.15.3
@@ -61,7 +61,7 @@ services:
     volumes:
       - ./metrics/pgscv.yaml:/etc/pgscv/pgscv.yaml:ro
     depends_on:
-      - pg18-master
+      - pg19-master
       - pg17-master
       - pgbouncer
     networks:

@@ -6,6 +6,7 @@ WITH scores AS MATERIALIZED (
 )
 SELECT
     t.total,
+    t.max_score,
     p.schema_name,
     p.table_name,
     p.score,
@@ -17,7 +18,7 @@ SELECT
     p.do_vacuum,
     p.do_analyze,
     p.for_wraparound
-FROM (SELECT count(*)::int AS total FROM scores) t
+FROM (SELECT count(*)::int AS total, COALESCE(max(score), 0)::float8 AS max_score FROM scores) t
 LEFT JOIN LATERAL (
     SELECT
         n.nspname                     AS schema_name,

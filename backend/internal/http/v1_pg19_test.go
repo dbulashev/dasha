@@ -98,7 +98,8 @@ func TestGetMaintenanceAutovacuumQueue_Rows(t *testing.T) {
 
 	xid := dto.AutovacuumScoreXid
 	repo := &pg19Repo{queue: &dto.MaintenanceAutovacuumQueue{
-		Total: 1312,
+		Total:    1312,
+		MaxScore: 3,
 		Rows: []dto.MaintenanceAutovacuumQueueRow{
 			{Schema: "public", Table: "t", Score: 3, XidScore: 3, ForWraparound: true, Dominant: &xid},
 			{Schema: "public", Table: "idle"},
@@ -112,6 +113,7 @@ func TestGetMaintenanceAutovacuumQueue_Rows(t *testing.T) {
 	got, ok := resp.(serverhttp.GetMaintenanceAutovacuumQueue200JSONResponse)
 	require.True(t, ok, "got %T", resp)
 	assert.EqualValues(t, 1312, got.Total)
+	assert.InDelta(t, 3.0, got.MaxScore, 0)
 	require.Len(t, got.Rows, 2)
 	require.NotNil(t, got.Rows[0].Dominant)
 	assert.Equal(t, "xid", *got.Rows[0].Dominant)

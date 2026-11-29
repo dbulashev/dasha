@@ -56,7 +56,6 @@ func TestVersionedQueries_ColumnShape(t *testing.T) {
 			"pid", "phase", "backup_total", "backup_streamed", "progress_percentage",
 			"tablespaces_total", "tablespaces_streamed", "backup_type",
 		}},
-		{enums.QueryMaintenanceVacuumProgress, []string{"pid", "phase", "started_by", "mode"}},
 		{enums.QueryMaintenanceAutovacuumSummary, []string{
 			"tables_due_vacuum_only", "tables_due_analyze_only", "tables_due_both", "tables_total",
 			"running_vacuums", "running_analyzes",
@@ -121,25 +120,17 @@ func TestProgressVacuum_StartedByMode(t *testing.T) {
 		return p.getProgressVacuum(ctx, vNum, pool)
 	}, func(r dto.ProgressVacuum) bool { return r.Pid == pid })
 
-	mvac := waitForRow(t, func() ([]dto.MaintenanceVacuumProgress, error) {
-		return p.getMaintenanceVacuumProgress(ctx, vNum, pool)
-	}, func(r dto.MaintenanceVacuumProgress) bool { return r.Pid == pid })
-
 	if vNum >= pg19VersionNum {
-		for _, got := range [][2]*string{{vac.StartedBy, vac.Mode}, {mvac.StartedBy, mvac.Mode}} {
-			require.NotNil(t, got[0])
-			require.NotNil(t, got[1])
-			assert.Equal(t, "manual", *got[0])
-			assert.Equal(t, "normal", *got[1])
-		}
+		require.NotNil(t, vac.StartedBy)
+		require.NotNil(t, vac.Mode)
+		assert.Equal(t, "manual", *vac.StartedBy)
+		assert.Equal(t, "normal", *vac.Mode)
 
 		return
 	}
 
 	assert.Nil(t, vac.StartedBy)
 	assert.Nil(t, vac.Mode)
-	assert.Nil(t, mvac.StartedBy)
-	assert.Nil(t, mvac.Mode)
 }
 
 func TestProgressAnalyze_StartedBy(t *testing.T) {

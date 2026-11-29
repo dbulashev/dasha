@@ -58,7 +58,6 @@ through the registry rather than being reimplemented there.
 | `tables/hit_rate` | `table_hit_rate` |
 | `maintenance/info` | `maintenance_info` |
 | `maintenance/transaction_id_danger` | `transaction_id_danger` |
-| `maintenance/vacuum_progress` | `vacuum_progress` |
 | `database/stats_reset_time` | `last_stats_reset_time` |
 | `queries/running` | `running_queries` |
 | `queries/blocked` | `blocked_queries` |

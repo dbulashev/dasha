@@ -70,21 +70,6 @@ func TestGetMaintenanceTransactionIdDanger(t *testing.T) {
 	assert.NotNil(t, result)
 }
 
-func TestGetMaintenanceVacuumProgress(t *testing.T) {
-	t.Parallel()
-	pool := testinfra.IsolatePool(t)
-	p := NewTestPgxPool(pool, zap.NewNop())
-	ctx := t.Context()
-
-	vNum, err := p.getServerVersionNum(ctx, pool)
-	require.NoError(t, err)
-
-	result, err := p.getMaintenanceVacuumProgress(ctx, vNum, pool)
-	require.NoError(t, err)
-	// No vacuum in progress expected — just verify SQL executes
-	assert.NotNil(t, result)
-}
-
 func TestGetMaintenanceAutovacuumSummary(t *testing.T) {
 	t.Parallel()
 	pool := testinfra.IsolatePool(t)
@@ -186,6 +171,10 @@ func TestGetMaintenanceAutovacuumQueue(t *testing.T) {
 	assert.True(t, slices.IsSortedFunc(got.Rows, func(a, b dto.MaintenanceAutovacuumQueueRow) int {
 		return cmp.Compare(b.Score, a.Score)
 	}), "rows must be ordered by score, highest first")
+
+	if len(got.Rows) > 0 {
+		assert.InDelta(t, got.Rows[0].Score, got.MaxScore, 0, "max_score is the top of the whole queue")
+	}
 
 	for _, r := range got.Rows {
 		assert.NotEmpty(t, r.Schema)

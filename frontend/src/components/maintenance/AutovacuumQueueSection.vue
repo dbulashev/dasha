@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import PaginationControls from '@/components/PaginationControls.vue'
+
 import { getMaintenanceAutovacuumQueue } from '@/api/gen/default/default'
 import type {
   FeatureUnavailableReason,
@@ -11,6 +13,7 @@ import type {
 import { PG19_VERSION_NUM } from '@/constants/pg'
 import { useClusterInfo } from '@/composables/useClusterInfo'
 import { useServerVersion } from '@/composables/useServerVersion'
+import { usePrefsStore } from '@/stores/prefs'
 import { assertOk, featureUnavailableReason } from '@/utils/api'
 import { getErrorMessage } from '@/utils/error'
 import { fmtDecimal } from '@/utils/format'
@@ -19,11 +22,9 @@ import { SCORE_COMPONENTS, dominantColor, isDominant, scoreBar } from './autovac
 const { clusterName, databaseName, hostName } = useClusterInfo()
 const { t } = useI18n()
 const serverVersion = useServerVersion()
-
-const PAGE_SIZES = [25, 50, 100, 500]
+const prefs = usePrefsStore()
 
 const page = ref(1)
-const itemsPerPage = ref(50)
 const queue = ref<MaintenanceAutovacuumQueue | null>(null)
 const loading = ref(false)
 // A 501 is explained in the card rather than hiding it: the version check
@@ -46,8 +47,8 @@ async function load() {
       cluster_name: clusterName.value,
       instance: hostName.value,
       database: databaseName.value,
-      limit: itemsPerPage.value,
-      offset: (page.value - 1) * itemsPerPage.value,
+      limit: prefs.pageSize,
+      offset: (page.value - 1) * prefs.pageSize,
     })
     if (id !== requestId) return
     queue.value = assertOk<MaintenanceAutovacuumQueue>(res)
@@ -70,11 +71,16 @@ watch([clusterName, hostName, databaseName], () => {
   page.value = 1
 })
 
-watch([clusterName, hostName, databaseName, page, itemsPerPage, visible], load, { immediate: true })
+// A new page size invalidates the current offset.
+watch(() => prefs.pageSize, () => {
+  page.value = 1
+})
+
+watch([clusterName, hostName, databaseName, page, () => prefs.pageSize, visible], load, { immediate: true })
 
 const rows = computed<MaintenanceAutovacuumQueueRow[]>(() => queue.value?.rows ?? [])
-const total = computed(() => queue.value?.total ?? 0)
-const topScore = computed(() => rows.value.reduce((m, r) => Math.max(m, r.score), 0))
+const hasMore = computed(() => (page.value - 1) * prefs.pageSize + rows.value.length < (queue.value?.total ?? 0))
+const topScore = computed(() => queue.value?.max_score ?? 0)
 
 const headers = computed(() => [
   { title: t('header.table'), key: 'table', sortable: false },
@@ -105,9 +111,6 @@ const fmtScore = (v: number) => fmtDecimal(v, 2)
           <v-icon v-bind="props" size="small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
         </template>
       </v-tooltip>
-      <v-chip v-if="queue" size="small" variant="tonal">
-        {{ t('maintenance.queue.shown', { shown: rows.length, total }) }}
-      </v-chip>
     </v-card-title>
     <v-card-text>
       <v-alert v-if="unavailable === 'no_privilege'" type="info" variant="tonal" density="compact">
@@ -117,64 +120,61 @@ const fmtScore = (v: number) => fmtDecimal(v, 2)
         {{ t('common.pg19Required', { feature: 'pg_stat_autovacuum_scores' }) }}
       </v-alert>
       <v-alert v-else-if="error" type="error" variant="tonal" density="compact">{{ error }}</v-alert>
-      <v-data-table-server
-        v-else
-        v-model:page="page"
-        v-model:items-per-page="itemsPerPage"
-        :items-per-page-options="PAGE_SIZES"
-        :headers="headers"
-        :items="rows"
-        :items-length="total"
-        :loading="loading"
-        :row-props="rowProps"
-        density="compact"
-      >
-        <template #item.table="{ item }">
-          <span class="text-mono">{{ item.schema }}.{{ item.table }}</span>
-        </template>
-        <template #item.score="{ item }">
-          <div class="d-flex align-center ga-2">
-            <v-progress-linear
-              :model-value="scoreBar(item.score, topScore)"
-              :color="item.for_wraparound ? 'error' : item.score >= 1 ? 'warning' : 'primary'"
-              height="6"
-              rounded
-              style="min-width: 60px"
-            />
-            <span class="text-body-2 font-weight-medium">{{ fmtScore(item.score) }}</span>
-          </div>
-        </template>
-        <template
-          v-for="c in SCORE_COMPONENTS"
-          :key="c.key"
-          #[`item.${c.field}`]="{ item }"
+      <template v-else>
+        <v-data-table
+          :headers="headers"
+          :items="rows"
+          :loading="loading"
+          :row-props="rowProps"
         >
-          <span
-            :class="isDominant(item, c.key) ? `font-weight-bold text-${dominantColor(c.key)}` : 'text-medium-emphasis'"
+          <template #item.table="{ item }">
+            <span class="text-mono">{{ item.schema }}.{{ item.table }}</span>
+          </template>
+          <template #item.score="{ item }">
+            <div class="d-flex align-center ga-2">
+              <v-progress-linear
+                :model-value="scoreBar(item.score, topScore)"
+                :color="item.for_wraparound ? 'error' : item.score >= 1 ? 'warning' : 'primary'"
+                height="6"
+                rounded
+                style="min-width: 60px"
+              />
+              <span class="text-body-2 font-weight-medium">{{ fmtScore(item.score) }}</span>
+            </div>
+          </template>
+          <template
+            v-for="c in SCORE_COMPONENTS"
+            :key="c.key"
+            #[`item.${c.field}`]="{ item }"
           >
-            {{ fmtScore(item[c.field]) }}
-          </span>
-        </template>
-        <template #item.flags="{ item }">
-          <div class="d-flex ga-1">
-            <v-tooltip v-if="item.do_vacuum" :text="t('maintenance.queue.doVacuum')" location="top">
-              <template #activator="{ props }">
-                <v-icon v-bind="props" size="small" color="warning">mdi-broom</v-icon>
-              </template>
-            </v-tooltip>
-            <v-tooltip v-if="item.do_analyze" :text="t('maintenance.queue.doAnalyze')" location="top">
-              <template #activator="{ props }">
-                <v-icon v-bind="props" size="small" color="info">mdi-chart-box-outline</v-icon>
-              </template>
-            </v-tooltip>
-            <v-tooltip v-if="item.for_wraparound" :text="t('maintenance.queue.forWraparound')" location="top" max-width="420">
-              <template #activator="{ props }">
-                <v-icon v-bind="props" size="small" color="error">mdi-alert-octagon</v-icon>
-              </template>
-            </v-tooltip>
-          </div>
-        </template>
-      </v-data-table-server>
+            <span
+              :class="isDominant(item, c.key) ? `font-weight-bold text-${dominantColor(c.key)}` : 'text-medium-emphasis'"
+            >
+              {{ fmtScore(item[c.field]) }}
+            </span>
+          </template>
+          <template #item.flags="{ item }">
+            <div class="d-flex ga-1">
+              <v-tooltip v-if="item.do_vacuum" :text="t('maintenance.queue.doVacuum')" location="top">
+                <template #activator="{ props }">
+                  <v-icon v-bind="props" size="small" color="warning">mdi-broom</v-icon>
+                </template>
+              </v-tooltip>
+              <v-tooltip v-if="item.do_analyze" :text="t('maintenance.queue.doAnalyze')" location="top">
+                <template #activator="{ props }">
+                  <v-icon v-bind="props" size="small" color="info">mdi-chart-box-outline</v-icon>
+                </template>
+              </v-tooltip>
+              <v-tooltip v-if="item.for_wraparound" :text="t('maintenance.queue.forWraparound')" location="top" max-width="420">
+                <template #activator="{ props }">
+                  <v-icon v-bind="props" size="small" color="error">mdi-alert-octagon</v-icon>
+                </template>
+              </v-tooltip>
+            </div>
+          </template>
+        </v-data-table>
+        <PaginationControls :page="page" :has-more="hasMore" @update:page="page = $event" />
+      </template>
     </v-card-text>
   </v-card>
 </template>

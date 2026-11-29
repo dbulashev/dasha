@@ -37,15 +37,20 @@
 
 ## Maintenance & Vacuum
 - Autovacuum freeze max age, transaction ID wraparound danger
-- Vacuum progress monitoring (PG 9.6+, extended in PG 17+)
 - Per-table vacuum/analyze statistics with custom parameter awareness
 - **Autovacuum summary**: how many tables are currently past their autovacuum/autoanalyze trigger thresholds (pie chart, reloption-aware formula) plus the maintenance processes running right now
+- Autovacuum queue (`pg_stat_autovacuum_scores`, PostgreSQL 19+): tables of the current database by score, the five components with the dominant one highlighted, `do_vacuum` / `do_analyze` / `for_wraparound` flags
+- On PostgreSQL 19+ the autovacuum summary counts due tables from `pg_stat_autovacuum_scores` and splits running processes into manual, autovacuum and anti-wraparound
 
 ## Connections & Locks
 - Connection states and sources breakdown
 - Active session details (`pg_stat_activity`)
 - Wait events grouped by type/event
 - Lock tree visualization
+- Long lock wait statistics (`pg_stat_lock`, PostgreSQL 19+): a chart of waits and wait time by lock type, and a table for the window with the wait count, total and average wait time and `fastpath_exceeded`
+  - Collected in snapshots taken together with the I/O ones: same switch, schedule and retention
+  - Only waits longer than `deadlock_timeout` are counted; the threshold in effect is shown, with a warning if it changed within the window
+  - A statistics reset, restart or major upgrade breaks the series instead of drawing a zero
 
 ## Activity & Waits (PostgreSQL 14+)
 - Live chart of active sessions by class: CPU, wait event type (`IO`, `Lock`, `LWLock`, …) and idle in transaction; `pg_stat_activity` sampled every 1–10 s
@@ -65,9 +70,16 @@
 - Write-ahead log I/O (PostgreSQL 18) in both the chart and the breakdown
 
 ## Progress Tracking
-- ANALYZE, VACUUM, CLUSTER / VACUUM FULL, CREATE INDEX, BASE BACKUP, COPY
+- ANALYZE, VACUUM, CLUSTER / VACUUM FULL, REPACK, CREATE INDEX, BASE BACKUP, COPY
 - COPY (PostgreSQL 14+): table, source type, bytes and rows processed, rows excluded and skipped; a percentage with ETA when the total is known (the file size for `COPY FROM` a server-side file, the row estimate for `COPY TO`)
+- VACUUM / ANALYZE (PostgreSQL 19+): who started it (`started_by`) and the VACUUM mode (`normal` / `aggressive` / `failsafe`); failsafe and anti-wraparound runs are flagged with a warning
+- REPACK (PostgreSQL 19+): CLUSTER / VACUUM FULL progress comes from `pg_stat_progress_repack` with the command (`REPACK` / `CLUSTER` / `VACUUM FULL`), the ordering index or none, inserted / updated / deleted tuples, and the `catch-up` phase of `REPACK CONCURRENTLY`
+- BASE BACKUP (PostgreSQL 19+): full or incremental
+
+## Replication
 - Replication slot invalidation forecast: the WAL rate over a chosen window (30 s – 5 min), and for every slot the WAL it retains, the remaining `max_slot_wal_keep_size` reserve and the time until it is lost
+- Replication slots: `failover` and `synced` (PostgreSQL 17+), and on a PostgreSQL 19+ replica the reason a synced slot is not being synchronized (`slotsync_skip_reason`)
+- Recovery state of a replica (`pg_stat_recovery`, PostgreSQL 19+): pause state, requested promotion, last replayed and current replay LSN with timeline, time since the last replayed transaction. Tells a host that is no longer in recovery from a role without `pg_read_all_stats`
 
 ## Settings Analysis
 - Excessive logging detection

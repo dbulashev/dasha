@@ -151,7 +151,6 @@ function cell(metric: string, value: number): string {
         :items="items"
         :loading="loading"
         density="compact"
-        :items-per-page="25"
         multi-sort
       >
         <template #item.row="{ item }">

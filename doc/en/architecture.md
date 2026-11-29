@@ -9,7 +9,7 @@ flowchart LR
     MCP["dasha-mcp<br/>MCP server<br/>(HTTP/SSE :8765)"]
     BE["Go backend (Echo)<br/>:8000"]
     AS["dasha autosnapshot<br/>daemon"]
-    PG[("PostgreSQL clusters<br/>14 – 18")]
+    PG[("PostgreSQL clusters<br/>14 – 19")]
     ST[("Snapshot storage<br/>pgss, PAT, HS weights")]
     TS[("Prometheus /<br/>VictoriaMetrics")]
     YC["Yandex Cloud API<br/>MDB discovery · logs"]
@@ -32,5 +32,5 @@ flowchart LR
 | Frontend | Vue 3, Vuetify 3, Pinia, TanStack Vue Query, vue-i18n, Vite |
 | Backend | Go 1.27, Echo v4, pgx v5, Casbin, gorilla/securecookie, coreos/go-oidc, Viper, Cobra, Zap, samber/do |
 | Code generation | oapi-codegen (Go server), orval (TypeScript client) |
-| Testing | Vitest, Playwright, testcontainers-go (PG 14-18 matrix) |
+| Testing | Vitest, Playwright, testcontainers-go (PG 14-19 matrix) |
 

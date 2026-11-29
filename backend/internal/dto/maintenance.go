@@ -24,13 +24,6 @@ type MaintenanceTransactionIdDanger struct {
 	TransactionsLeft int64
 }
 
-type MaintenanceVacuumProgress struct {
-	Pid       int32
-	Phase     string
-	StartedBy *string
-	Mode      *string
-}
-
 type MaintenanceAutovacuumSummary struct {
 	TablesDueVacuumOnly  int32
 	TablesDueAnalyzeOnly int32
@@ -59,8 +52,9 @@ const (
 )
 
 type MaintenanceAutovacuumQueue struct {
-	Total int32
-	Rows  []MaintenanceAutovacuumQueueRow
+	Total    int32
+	MaxScore float64
+	Rows     []MaintenanceAutovacuumQueueRow
 }
 
 type MaintenanceAutovacuumQueueRow struct {

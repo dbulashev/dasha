@@ -235,11 +235,11 @@
     "save": "Save",
     "saved": "Settings saved",
     "groupPgss": "Triggered query & lock snapshots (pg_stat_statements)",
-    "groupIo": "I/O snapshots (pg_stat_io)",
+    "groupIo": "I/O and lock snapshots (pg_stat_io, pg_stat_lock)",
     "io": {
-      "title": "I/O statistics",
-      "hint": "Raw cumulative pg_stat_io slices taken from every cluster host on a schedule. They feed the history of the I/O section; the deltas are computed on read.",
-      "fieldsHint": "Schedule — 5-field cron, UTC time (own zone: CRON_TZ=Europe/Moscow */5 * * * *). Hosts older than PostgreSQL 16 are skipped: they have no pg_stat_io.",
+      "title": "I/O and lock wait statistics",
+      "hint": "Raw cumulative pg_stat_io and pg_stat_lock slices taken from every cluster host on a schedule. They feed the history of the I/O section and the lock wait statistics on the Locks page; the deltas are computed on read. The switch, schedule and retention are shared by both.",
+      "fieldsHint": "Schedule — 5-field cron, UTC time (own zone: CRON_TZ=Europe/Moscow */5 * * * *). Hosts before PostgreSQL 16 are skipped: they have no pg_stat_io. pg_stat_lock is captured only from PostgreSQL 19 on.",
       "schedule": "Schedule (cron)",
       "retentionDays": "Retention, days"
     },
@@ -755,8 +755,8 @@
     "blockedProcesses": "Blocked processes: {count}",
     "foreignObjectHint": "Objects of other databases are shown as an identifier (OID): the name comes from that database’s catalog, and the connection goes to the selected one.",
     "stats": {
-      "title": "Lock wait statistics",
-      "hostWide": "whole host",
+      "title": "Long lock wait statistics",
+      "hostWideHint": "pg_stat_lock counters cover the whole host.",
       "metric": {
         "waits": "Waits",
         "waitTime": "Time"
@@ -775,7 +775,22 @@
         "share": "Share of time"
       },
       "noWaits": "No waits longer than deadlock_timeout in this window.",
-      "fastpathAdvice": "fastpath_exceeded is above zero: transactions ran out of fast-path slots and their locks went to the shared lock table. Raising max_locks_per_transaction (now {value}) helps."
+      "fastpathHint": "Fast-path is a short private list of locks kept by each process. Ordinary queries record their table, index and partition locks there without touching the shared lock table. The counter shows how many times that list ran out of room and a lock went to the shared table.",
+      "fastpathAdvice": "fastpath_exceeded is above zero: some transactions touched more tables, indexes and partitions than fit in the process's private fast-path lock list, and the extra locks went to the shared lock table. That alone is not an error. It becomes a problem when many processes do it at once: LWLock:LockManager waits then grow on the Load profile page. If they do, touch fewer objects (partition pruning, redundant indexes) or raise max_locks_per_transaction (now {value}; needs a restart, and replicas must have at least the primary's value).",
+      "locktype": {
+        "relation": "A table, index or other relation: queries wait for DDL, LOCK TABLE, VACUUM FULL, REPACK or each other.",
+        "transactionid": "Another transaction to finish: usually it has already changed or locked the row (UPDATE, DELETE, SELECT … FOR UPDATE).",
+        "tuple": "A queue for one row: the first session waits for the transaction holding the row, the rest wait for the first.",
+        "virtualxid": "Transactions already running when the command started: CREATE INDEX CONCURRENTLY, REINDEX CONCURRENTLY and similar commands wait this way.",
+        "advisory": "Advisory locks taken by the application: pg_advisory_lock and related functions.",
+        "extend": "Extending a relation file with new pages: many sessions writing into the same table or index at once.",
+        "page": "An index page: mostly GIN moving its pending insert list into the index (fastupdate).",
+        "object": "A non-relation object: schema, type, function, role, subscription and so on, usually DDL on it.",
+        "frozenid": "Updating the database datfrozenxid after VACUUM: concurrent VACUUM runs wait for each other.",
+        "spectoken": "INSERT … ON CONFLICT: the session waits for another insert of the same key to finish.",
+        "userlock": "A legacy user lock type, not seen in practice.",
+        "applytransaction": "Logical replication on a subscriber: a parallel apply worker waits for another transaction to be applied (streaming = parallel)."
+      }
     }
   },
   "hostRole": {
@@ -1452,7 +1467,6 @@
     "autovacuumFreezeMaxAge": "Autovacuum Freeze Max Age",
     "transactionIdDanger": "Transaction ID wraparound danger",
     "transactionsLeft": "Transactions left",
-    "vacuumProgress": "VACUUM progress",
     "summary": {
       "title": "Autovacuum summary",
       "hint": "Tables past their own autovacuum/autoanalyze trigger thresholds (PostgreSQL's formula: threshold + scale_factor × rows, per-table settings honoured; the row count is the lower of reltuples and live tuples, so stale statistics cannot hide a table), and maintenance processes currently running in this database.",
@@ -1480,7 +1494,6 @@
     "queue": {
       "title": "Autovacuum queue",
       "hint": "pg_stat_autovacuum_scores: autovacuum's own assessment of the tables in the current database, system catalogs included. The higher the score, the sooner the table is processed. The component that produced the score is highlighted.",
-      "shown": "{shown} of {total} shown",
       "component": {
         "xid": "xid",
         "mxid": "mxid",

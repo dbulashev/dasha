@@ -239,10 +239,6 @@ func TestFindTemplate_PG19Selection(t *testing.T) {
 		{"progress/analyze", 190000, "    started_by\n", "NULL::text AS started_by"},
 		{"progress/analyze", 180000, "NULL::text AS started_by", ""},
 
-		{"maintenance/vacuum_progress", 190000, "    started_by,\n", "NULL::text AS started_by"},
-		{"maintenance/vacuum_progress", 180000, "NULL::text AS started_by", "WHERE false"},
-		{"maintenance/vacuum_progress", 90500, "WHERE false", ""},
-
 		{"progress/cluster", 190000, "pg_stat_progress_repack", "pg_stat_progress_cluster;"},
 		{"progress/cluster", 180000, "FROM\n    pg_stat_progress_cluster", "pg_stat_progress_repack;"},
 

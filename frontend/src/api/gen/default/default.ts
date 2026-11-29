@@ -112,7 +112,6 @@ import type {
   GetMaintenanceColdStatusParams,
   GetMaintenanceInfoParams,
   GetMaintenanceTransactionIdDangerParams,
-  GetMaintenanceVacuumProgressParams,
   GetPgSettingsParams,
   GetPgssStatsResetTimeParams,
   GetPgstattupleAvailable200,
@@ -205,7 +204,6 @@ import type {
   MaintenanceAutovacuumSummary,
   MaintenanceInfo,
   MaintenanceTransactionIdDanger,
-  MaintenanceVacuumProgress,
   NotFoundResponse,
   ObjectLockedResponse,
   PersonalAccessToken,
@@ -8070,104 +8068,6 @@ export function useGetMaintenanceTransactionIdDanger<TData = Awaited<ReturnType<
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetMaintenanceTransactionIdDangerQueryOptions(params,options)
-
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
-
-  query.queryKey = unref(queryOptions).queryKey as QueryKey;
-
-  return query;
-}
-
-
-
-
-
-
-export type getMaintenanceVacuumProgressResponse200 = {
-  data: MaintenanceVacuumProgress[]
-  status: 200
-}
-
-export type getMaintenanceVacuumProgressResponse404 = {
-  data: NotFoundResponse
-  status: 404
-}
-
-export type getMaintenanceVacuumProgressResponseSuccess = (getMaintenanceVacuumProgressResponse200) & {
-  headers: Headers;
-};
-export type getMaintenanceVacuumProgressResponseError = (getMaintenanceVacuumProgressResponse404) & {
-  headers: Headers;
-};
-
-export type getMaintenanceVacuumProgressResponse = (getMaintenanceVacuumProgressResponseSuccess | getMaintenanceVacuumProgressResponseError)
-
-export const getGetMaintenanceVacuumProgressUrl = (params: GetMaintenanceVacuumProgressParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/api/maintenance/vacuum-progress?${stringifiedParams}` : `/api/maintenance/vacuum-progress`
-}
-
-export const getMaintenanceVacuumProgress = async (params: GetMaintenanceVacuumProgressParams, options?: Parameters<typeof customFetch>[1]): Promise<getMaintenanceVacuumProgressResponse> => {
-
-  return customFetch<getMaintenanceVacuumProgressResponse>(getGetMaintenanceVacuumProgressUrl(params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getGetMaintenanceVacuumProgressQueryKey = (params?: MaybeRef<GetMaintenanceVacuumProgressParams>,) => {
-    return [
-    'api','maintenance','vacuum-progress', ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getGetMaintenanceVacuumProgressQueryOptions = <TData = Awaited<ReturnType<typeof getMaintenanceVacuumProgress>>, TError = NotFoundResponse>(params: MaybeRef<GetMaintenanceVacuumProgressParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceVacuumProgress>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  getGetMaintenanceVacuumProgressQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMaintenanceVacuumProgress>>> = ({ signal }) => getMaintenanceVacuumProgress(unref(params), { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceVacuumProgress>>, TError, TData>
-}
-
-export type GetMaintenanceVacuumProgressQueryResult = NonNullable<Awaited<ReturnType<typeof getMaintenanceVacuumProgress>>>
-export type GetMaintenanceVacuumProgressQueryError = NotFoundResponse
-
-
-
-export function useGetMaintenanceVacuumProgress<TData = Awaited<ReturnType<typeof getMaintenanceVacuumProgress>>, TError = NotFoundResponse>(
- params: MaybeRef<GetMaintenanceVacuumProgressParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceVacuumProgress>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
-
-  const queryOptions = getGetMaintenanceVacuumProgressQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 

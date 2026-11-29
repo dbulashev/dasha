@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import type { LockStatsHistory, LockStatsPoint } from '@/api/models/index'
-import { fastpathExceeded, pointValue, windowPartial, windowRows, windowSeconds } from '../lockStats'
+import {
+  fastpathExceeded,
+  isQuietRow,
+  isQuietSeries,
+  pointValue,
+  windowPartial,
+  windowRows,
+  windowSeconds,
+} from '../lockStats'
 
 function point(over: Partial<LockStatsPoint> = {}): LockStatsPoint {
   return {
@@ -67,5 +75,23 @@ describe('series helpers', () => {
   it('asks for max_locks_per_transaction only when the fast path overflowed', () => {
     expect(fastpathExceeded(windowRows(history({ relation: [point()] })))).toBe(false)
     expect(fastpathExceeded(windowRows(history({ relation: [point({ fastpath_exceeded: 3 })] })))).toBe(true)
+  })
+})
+
+describe('quiet lock types', () => {
+  it('hides a row only when nothing at all happened', () => {
+    const rows = windowRows(
+      history({
+        advisory: [point()],
+        relation: [point({ fastpath_exceeded: 238 })],
+        tuple: [point({ waits: 1, wait_time_ms: 1200 })],
+      }),
+    )
+    expect(rows.filter((r) => !isQuietRow(r)).map((r) => r.locktype)).toEqual(['tuple', 'relation'])
+  })
+
+  it('drops a series that stays at zero in both metrics', () => {
+    expect(isQuietSeries([point(), point({ complete: false })])).toBe(true)
+    expect(isQuietSeries([point(), point({ wait_time_ms: 5 })])).toBe(false)
   })
 })

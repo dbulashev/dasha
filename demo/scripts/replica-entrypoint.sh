@@ -40,6 +40,17 @@ log_disconnections = on
 log_lock_waits = on
 EOF
 
+# Failover slot synchronization (PG 17+): the slot sync worker needs
+# hot_standby_feedback, primary_slot_name (written by -R with --slot) and a
+# dbname in primary_conninfo, which -R leaves out.
+if [ "${SLOT_SYNC:-off}" = "on" ]; then
+  cat >> /var/lib/postgresql/data/postgresql.auto.conf <<EOF
+sync_replication_slots = on
+hot_standby_feedback = on
+primary_conninfo = 'host=${PRIMARY_HOST} port=5432 user=demo password=demo dbname=demo'
+EOF
+fi
+
 mkdir -p "${PG_LOG_DIR}"
 chown -R postgres:postgres "${PG_LOG_DIR}"
 chmod 0750 "${PG_LOG_DIR}"

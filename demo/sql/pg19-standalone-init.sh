@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "=== PG18 Standalone: creating extensions and orders table ==="
+echo "=== PG19 Standalone: creating extensions and orders table ==="
 psql -U demo -d demo <<'SQL'
 -- Extensions deliberately live in a dedicated schema that is NOT on the default
 -- search_path — the "CREATE EXTENSION … SCHEMA ext" layout many installations
@@ -24,9 +24,9 @@ CREATE TABLE orders (
 SQL
 
 # Extra databases: this cluster is the demo case for in-cluster database
-# discovery (discovery.pg18-standalone in dasha-demo.yaml lists no databases at
+# discovery (discovery.pg19-standalone in dasha-demo.yaml lists no databases at
 # all), so it needs more than one database to discover.
-echo "=== PG18 Standalone: creating extra databases ==="
+echo "=== PG19 Standalone: creating extra databases ==="
 psql -U demo -d demo <<'SQL'
 CREATE DATABASE analytics OWNER demo;
 CREATE DATABASE billing OWNER demo;
@@ -118,19 +118,19 @@ FROM generate_series(1, 10000);
 ANALYZE orders_2024;
 SQL
 
-echo "=== PG18 Standalone: waiting for publication on pg18-master ==="
+echo "=== PG19 Standalone: waiting for publication on pg19-master ==="
 for i in $(seq 1 60); do
-    if psql "host=pg18-master port=5432 dbname=demo user=demo password=demo" \
+    if psql "host=pg19-master port=5432 dbname=demo user=demo password=demo" \
         -tAc "SELECT 1 FROM pg_publication WHERE pubname = 'orders_pub'" 2>/dev/null | grep -q 1; then
         echo "=== Publication found, creating subscription ==="
         psql -U demo -d demo -c \
-            "CREATE SUBSCRIPTION orders_sub CONNECTION 'host=pg18-master port=5432 dbname=demo user=demo password=demo' PUBLICATION orders_pub;"
-        echo "=== PG18 Standalone: init complete ==="
+            "CREATE SUBSCRIPTION orders_sub CONNECTION 'host=pg19-master port=5432 dbname=demo user=demo password=demo' PUBLICATION orders_pub WITH (failover = true);"
+        echo "=== PG19 Standalone: init complete ==="
         exit 0
     fi
-    echo "Waiting for orders_pub on pg18-master... ($i/60)"
+    echo "Waiting for orders_pub on pg19-master... ($i/60)"
     sleep 2
 done
 
-echo "ERROR: Timed out waiting for orders_pub publication on pg18-master"
+echo "ERROR: Timed out waiting for orders_pub publication on pg19-master"
 exit 1

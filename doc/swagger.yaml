@@ -2176,24 +2176,6 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
-  /api/maintenance/vacuum-progress:
-    get:
-      operationId: getMaintenanceVacuumProgress
-      parameters:
-        - $ref: '#/components/parameters/ClusterName'
-        - $ref: '#/components/parameters/Instance'
-        - $ref: '#/components/parameters/Database'
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/MaintenanceVacuumProgress'
-        '404':
-          $ref: '#/components/responses/NotFound'
   /api/queries/blocked:
     get:
       operationId: getQueriesBlocked
@@ -6232,26 +6214,6 @@ components:
           type: integer
           format: int64
 
-    MaintenanceVacuumProgress:
-      type: object
-      required:
-        - Pid
-        - Phase
-      properties:
-        Pid:
-          type: integer
-          format: int32
-        Phase:
-          type: string
-        StartedBy:
-          type: string
-          nullable: true
-          description: 'manual | autovacuum | autovacuum_wraparound. PG 19+; null before.'
-        Mode:
-          type: string
-          nullable: true
-          description: 'normal | aggressive | failsafe. PG 19+; null before. Can switch to failsafe while the vacuum runs.'
-
     HotHostWindow:
       type: object
       required:
@@ -6953,12 +6915,17 @@ components:
       type: object
       required:
         - total
+        - max_score
         - rows
       properties:
         total:
           type: integer
           format: int32
           description: Tables in pg_stat_autovacuum_scores, regardless of limit and offset.
+        max_score:
+          type: number
+          format: double
+          description: Highest score in the whole queue, regardless of limit and offset; 0 when the queue is empty.
         rows:
           type: array
           items:

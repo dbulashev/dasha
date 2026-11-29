@@ -18,6 +18,12 @@ const { t } = useI18n()
 const { onError } = useViewError()
 const themeStore = useThemeStore()
 
+const progressLink = computed(() => ({
+  name: 'progress',
+  params: { clustername: clusterName.value ?? '' },
+  query: { host: hostName.value ?? '' },
+}))
+
 const { items: summary, loading } = useApiLoader<MaintenanceAutovacuumSummary | null>(
   () => getMaintenanceAutovacuumSummary({
     cluster_name: clusterName.value!,
@@ -173,6 +179,12 @@ const pct = (v: number) => dueTotal.value ? `${((v / dueTotal.value) * 100).toFi
                 </v-chip>
               </div>
             </div>
+          </div>
+          <div class="text-center mt-2">
+            <router-link :to="progressLink" class="text-caption text-decoration-none">
+              {{ t('Operation progress') }}
+              <v-icon size="x-small" icon="mdi-open-in-app" />
+            </router-link>
           </div>
         </v-col>
       </v-row>
