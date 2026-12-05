@@ -70,7 +70,7 @@ claude mcp add --transport http dasha-demo http://localhost:8765 \
 ├── doc/swagger.yaml              # Спецификация OpenAPI 3.0 (источник истины)
 ├── doc/en/, doc/ru/              # Пользовательская документация (английская / русская)
 ├── backend/
-│   ├── cmd/main.go               # Точка входа (Cobra CLI + Echo-сервер)
+│   ├── cmd/main.go               # Точка входа (Cobra CLI + HTTP-сервер)
 │   ├── cmd/dasha-mcp/            # Точка входа MCP-сервера (stdio / HTTP)
 │   ├── gen/serverhttp/           # Сгенерированные серверные заглушки (oapi-codegen)
 │   ├── gen/apiclient/            # Сгенерированный API-клиент (oapi-codegen, для dasha-mcp)

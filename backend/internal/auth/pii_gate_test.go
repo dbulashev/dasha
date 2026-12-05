@@ -4,13 +4,14 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
-	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/dbulashev/dasha/internal/config"
+	"github.com/dbulashev/dasha/internal/httpx"
 )
 
 type accessLog struct{ logs *observer.ObservedLogs }
@@ -64,13 +65,13 @@ var gateTokens = []config.AuthToken{
 }
 
 type gateEnv struct {
-	e       *echo.Echo
+	h       http.Handler
 	audit   accessLog
 	reached *bool
 }
 
 // newGateEnv wires the gate the way http.New does, behind a real auth
-// middleware, so c.Path() and the user are set as in production.
+// middleware, so the route pattern and the user are set as in production.
 func newGateEnv(t *testing.T, mode config.AuthMode, enabled bool, allowed []string) gateEnv {
 	t.Helper()
 
@@ -85,20 +86,22 @@ func newGateEnv(t *testing.T, mode config.AuthMode, enabled bool, allowed []stri
 	gate := NewPIICatalogGate(cfgPII, logger)
 
 	reached := new(bool)
-	ok := func(c echo.Context) error {
+	ok := httpx.Route(func(w http.ResponseWriter, _ *http.Request) error {
 		*reached = true
 
-		return c.String(http.StatusOK, "ok")
-	}
+		_, err := w.Write([]byte("ok"))
 
-	e := echo.New()
-	e.Use(gate.WrapAuth(authMW))
-	e.Use(gate.Middleware)
-	e.GET("/api/pii-catalog/status", ok)
-	e.GET("/api/pii-catalog/columns", ok)
-	e.GET("/api/clusters", ok)
+		return err
+	})
 
-	return gateEnv{e: e, audit: audit, reached: reached}
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/pii-catalog/status", ok)
+	mux.Handle("GET /api/pii-catalog/columns", ok)
+	mux.Handle("GET /api/clusters", ok)
+
+	h := httpx.NewHandler(mux, httpx.WriteError, gate.WrapAuth(authMW), gate.Middleware)
+
+	return gateEnv{h: h, audit: audit, reached: reached}
 }
 
 func (g gateEnv) do(path string, setup func(*http.Request)) *httptest.ResponseRecorder {
@@ -111,7 +114,7 @@ func (g gateEnv) do(path string, setup func(*http.Request)) *httptest.ResponseRe
 	}
 
 	rec := httptest.NewRecorder()
-	g.e.ServeHTTP(rec, req)
+	g.h.ServeHTTP(rec, req)
 
 	return rec
 }
@@ -194,19 +197,18 @@ func TestPIICatalogGate_OIDCSessionRefused(t *testing.T) {
 	cfgPII := config.PIICatalogConfig{Enabled: true, AllowedTokens: []string{"alice"}} //nolint:exhaustruct
 	gate := NewPIICatalogGate(cfgPII, logger)
 
-	e := echo.New()
-	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			SetUser(c, &UserContext{Name: "alice", Role: config.RoleAdmin, AuthMethod: MethodOIDC}) //nolint:exhaustruct
-
-			return next(c)
+	oidcUser := func(next httpx.HandlerFunc) httpx.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) error {
+			return next(w, SetUser(r, &UserContext{Name: "alice", Role: config.RoleAdmin, AuthMethod: MethodOIDC})) //nolint:exhaustruct
 		}
-	})
-	e.Use(gate.Middleware)
-	e.GET("/api/pii-catalog/columns", func(c echo.Context) error { return c.NoContent(http.StatusOK) })
+	}
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/pii-catalog/columns", httpx.Route(pass))
 
 	rec := httptest.NewRecorder()
-	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/pii-catalog/columns", nil))
+	httpx.NewHandler(mux, httpx.WriteError, oidcUser, gate.Middleware).
+		ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/pii-catalog/columns", nil))
 
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", rec.Code)
@@ -256,5 +258,34 @@ func TestPIICatalogGate_OtherPathsUntouched(t *testing.T) {
 	rec = env.do("/api/clusters", withKey("wrong"))
 	if rec.Code != http.StatusUnauthorized || len(env.audit.records()) != 0 {
 		t.Fatalf("status = %d, audit = %d; want 401 and no audit", rec.Code, len(env.audit.records()))
+	}
+}
+
+func TestPIICatalogGate_EarlyRejectionIsAudited(t *testing.T) {
+	t.Parallel()
+
+	logger, audit := newAccessLog()
+	cfgPII := config.PIICatalogConfig{Enabled: true, AllowedTokens: []string{"pii-classifier"}} //nolint:exhaustruct
+	gate := NewPIICatalogGate(cfgPII, logger)
+
+	mux := http.NewServeMux()
+	mux.Handle("POST /api/pii-catalog/status", httpx.Route(pass))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/pii-catalog/status", strings.NewReader("x"))
+	req.Header.Set("Content-Type", "text/plain")
+
+	rec := httptest.NewRecorder()
+	httpx.NewHandler(mux, httpx.WriteError, gate.WrapCheck(httpx.RequireJSON), gate.Middleware).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("status = %d, want 415", rec.Code)
+	}
+
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q", got)
+	}
+
+	if recs := audit.records(); len(recs) != 1 || recs[0].decision != "denied" || recs[0].principal != "" {
+		t.Fatalf("audit = %+v", recs)
 	}
 }

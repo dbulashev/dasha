@@ -196,7 +196,7 @@ const mod = modKeyLabel()
     @after-leave="onAfterLeave"
   >
     <v-card role="dialog" :aria-label="t('palette.title')">
-      <v-card-text class="pa-2 flex-grow-0">
+      <v-card-text class="pa-2 flex-grow-0 flex-shrink-0">
         <v-text-field
           v-model="query"
           autofocus

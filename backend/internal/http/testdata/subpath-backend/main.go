@@ -8,12 +8,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/internal/auth"
 	"github.com/dbulashev/dasha/internal/config"
 	dashahttp "github.com/dbulashev/dasha/internal/http"
+	"github.com/dbulashev/dasha/internal/httpx"
 )
 
 func main() {
@@ -21,8 +21,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	api := &dashahttp.API{Echo: echo.New()}
-	api.WithBasePath(prefix)
 	cfg := config.AuthConfig{Mode: config.AuthModeToken, Tokens: []config.AuthToken{ //nolint:exhaustruct
 		{Name: "viewer", Token: "local-test-viewer", Role: config.RoleViewer},
 		{Name: "admin", Token: "local-test-admin", Role: config.RoleAdmin},
@@ -31,32 +29,35 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	public := func(mw echo.MiddlewareFunc) echo.MiddlewareFunc {
+	public := func(mw httpx.Middleware) httpx.Middleware {
 		return auth.SkipAuth(auth.SkipAuthPrefix(mw, "/auth/"), "/api/auth/info")
 	}
-	api.Echo.Use(public(auth.NewAuthMiddleware(cfg, nil, nil, nil, zap.NewNop())))
-	api.Echo.Use(public(auth.NewCasbinMiddleware(cfg, enforcer, zap.NewNop())))
-	response := func(c echo.Context) error {
-		body, err := io.ReadAll(io.LimitReader(c.Request().Body, 4096))
+	response := httpx.Route(func(w http.ResponseWriter, r *http.Request) error {
+		body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
 		if err != nil {
 			return err
 		}
-		return c.JSON(http.StatusOK, map[string]string{
-			"path": c.Request().URL.Path, "query": c.Request().URL.RawQuery,
-			"uri":    c.Request().RequestURI,
-			"method": c.Request().Method, "body": string(body),
-			"proto": c.Request().Header.Get("X-Forwarded-Proto"),
+		return httpx.WriteJSON(w, http.StatusOK, map[string]string{
+			"path": r.URL.Path, "query": r.URL.RawQuery,
+			"uri":    r.RequestURI,
+			"method": r.Method, "body": string(body),
+			"proto": r.Header.Get("X-Forwarded-Proto"),
 		})
-	}
-	api.Echo.GET("/api/auth/info", response)
-	api.Echo.GET("/api/private", response)
-	api.Echo.POST("/api/private", response)
-	api.Echo.POST("/api/activity/profile", response)
-	api.Echo.GET("/auth/login", func(c echo.Context) error {
-		return c.Redirect(http.StatusFound, prefix+"/auth/callback?"+c.Request().URL.RawQuery)
 	})
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/auth/info", response)
+	mux.Handle("GET /api/private", response)
+	mux.Handle("POST /api/private", response)
+	mux.Handle("POST /api/activity/profile", response)
+	mux.Handle("GET /auth/login", httpx.Route(func(w http.ResponseWriter, r *http.Request) error {
+		return httpx.Redirect(w, http.StatusFound, prefix+"/auth/callback?"+r.URL.RawQuery)
+	}))
+	handler := dashahttp.StripBasePath(prefix, httpx.NewHandler(mux, httpx.WriteError,
+		public(auth.NewAuthMiddleware(cfg, nil, nil, nil, zap.NewNop())),
+		public(auth.NewCasbinMiddleware(cfg, enforcer, zap.NewNop())),
+	))
 	server := &http.Server{ //nolint:exhaustruct
-		Addr: ":8000", Handler: api.Echo, ReadHeaderTimeout: 5 * time.Second,
+		Addr: ":8000", Handler: handler, ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second,
 	}
 	log.Fatal(server.ListenAndServe())

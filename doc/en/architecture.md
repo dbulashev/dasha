@@ -7,7 +7,7 @@ flowchart LR
     SPA["Vue 3 SPA (Vuetify)<br/>:3000"]
     LLM["AI assistant<br/>(MCP client)"]
     MCP["dasha-mcp<br/>MCP server<br/>(HTTP/SSE :8765)"]
-    BE["Go backend (Echo)<br/>:8000"]
+    BE["Go backend (net/http)<br/>:8000"]
     AS["dasha autosnapshot<br/>daemon"]
     PG[("PostgreSQL clusters<br/>14 – 19")]
     ST[("Snapshot storage<br/>pgss, PAT, HS weights")]
@@ -30,7 +30,7 @@ flowchart LR
 | Layer | Stack |
 |-------|-------|
 | Frontend | Vue 3, Vuetify 3, Pinia, TanStack Vue Query, vue-i18n, Vite |
-| Backend | Go 1.27, Echo v4, pgx v5, Casbin, gorilla/securecookie, coreos/go-oidc, Viper, Cobra, Zap, samber/do |
+| Backend | Go 1.27, net/http, pgx v5, Casbin, gorilla/securecookie, coreos/go-oidc, Viper, Cobra, Zap, samber/do |
 | Code generation | oapi-codegen (Go server), orval (TypeScript client) |
 | Testing | Vitest, Playwright, testcontainers-go (PG 14-19 matrix) |
 

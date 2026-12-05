@@ -8,25 +8,30 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/gen/serverhttp"
 	"github.com/dbulashev/dasha/internal/auth"
 	"github.com/dbulashev/dasha/internal/config"
-	"github.com/dbulashev/dasha/internal/http/logger"
+	httplogger "github.com/dbulashev/dasha/internal/http/logger"
+	"github.com/dbulashev/dasha/internal/httpx"
 	"github.com/dbulashev/dasha/internal/repository"
 )
 
 type API struct {
-	Echo   *echo.Echo
+	// Mux takes routes registered after New (the BFF ones); the middleware
+	// chain of New covers them too.
+	Mux    *http.ServeMux
 	Logger *zap.Logger
+
+	handler http.Handler
+	server  *http.Server
+	port    int
 }
 
 type serveOptions struct {
 	port                                                      int
 	readTimeout, readHeaderTimeout, writeTimeout, idleTimeout time.Duration
-	logger                                                    *zap.Logger
 }
 
 type ServeOptFunc func(opt *serveOptions)
@@ -46,31 +51,118 @@ func WithTimeouts(c config.HTTPServerConfig) ServeOptFunc {
 	}
 }
 
+const defaultPort = 8000
+
 func New(
 	si serverhttp.StrictServerInterface,
-	middlewares []serverhttp.StrictMiddlewareFunc,
-	requireHTTPSMW echo.MiddlewareFunc,
-	rateLimitMW echo.MiddlewareFunc,
-	logsRateLimitMW echo.MiddlewareFunc,
-	authMW echo.MiddlewareFunc,
-	casbinMW echo.MiddlewareFunc,
+	requireHTTPSMW httpx.Middleware,
+	rateLimitMW httpx.Middleware,
+	logsRateLimitMW httpx.Middleware,
+	authMW httpx.Middleware,
+	casbinMW httpx.Middleware,
 	piiGate *auth.PIICatalogGate,
 	logger *zap.Logger,
+	optionalFn ...ServeOptFunc,
 ) *API {
-	// The auth middleware already bridges the user into the request's
-	// context.Context (auth.SetUser), so strict handlers read identity via
-	// auth.UserFromContext without an extra strict middleware here.
-	ssi := serverhttp.NewStrictHandler(si, middlewares)
+	// Route errors go up the middleware chain to errorHandler rather than
+	// being written on the spot: PIICatalogGate.WrapAuth inspects them.
+	ssi := serverhttp.NewStrictHandlerWithOptions(si, nil, serverhttp.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc:  badRequest,
+		ResponseErrorHandlerFunc: httpx.Fail,
+	})
 
-	e := echo.New()
-	e.HideBanner = true
-	e.HidePort = true
-	e.Debug = true
-	// X-Forwarded-For is honoured only from loopback, link-local and private-network peers.
-	e.IPExtractor = echo.ExtractIPFromXFFHeader()
+	mux := http.NewServeMux()
+	serverhttp.HandlerWithOptions(ssi, serverhttp.StdHTTPServerOptions{ //nolint:exhaustruct
+		BaseRouter:       mux,
+		ErrorHandlerFunc: badRequest,
+	})
 
-	e.HTTPErrorHandler = func(err error, c echo.Context) {
-		if writePIIError(err, c, logger) {
+	skipPublic := func(mw httpx.Middleware) httpx.Middleware {
+		return auth.SkipAuth(
+			auth.SkipAuthPrefix(mw, "/auth/"),
+			"/api/auth/info",
+		)
+	}
+
+	handler := httpx.NewHandler(mux, errorHandler(logger),
+		piiGate.WrapCheck(httpx.CrossOrigin()),
+		piiGate.WrapCheck(httpx.RequireJSON),
+		extendDeadlines(activityProfilePath, profileWriteTimeout, logger),
+		requireHTTPSMW,
+		skipPublic(piiGate.WrapAuth(authMW)),
+		// Before the rate limiters and casbin: their early exits (429, 403) are
+		// still audited and answered with no-store.
+		piiGate.Middleware,
+		rateLimitMW,
+		logsRateLimitMW,
+		skipPublic(casbinMW),
+	)
+
+	opts := serveOptions{
+		port:              defaultPort,
+		readTimeout:       config.DefaultHTTPServerReadTimeout,
+		readHeaderTimeout: config.DefaultHTTPServerReadHeaderTimeout,
+		writeTimeout:      config.DefaultHTTPServerWriteTimeout,
+		idleTimeout:       config.DefaultHTTPServerIdleTimeout,
+	}
+
+	for _, f := range optionalFn {
+		f(&opts)
+	}
+
+	api := &API{Mux: mux, Logger: logger, handler: handler, server: nil, port: opts.port}
+
+	api.server = &http.Server{ //nolint:exhaustruct
+		Addr:              fmt.Sprintf(":%d", opts.port),
+		Handler:           api,
+		ReadTimeout:       opts.readTimeout,
+		ReadHeaderTimeout: opts.readHeaderTimeout,
+		WriteTimeout:      opts.writeTimeout,
+		IdleTimeout:       opts.idleTimeout,
+		ErrorLog:          log.New(httplogger.NewZap(logger), "", 0),
+	}
+
+	return api
+}
+
+func (api *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	api.handler.ServeHTTP(w, r)
+}
+
+func (api *API) Serve() error {
+	api.Logger.Info("starting HTTP server", zap.Int("port", api.port))
+
+	if err := api.server.ListenAndServe(); err != nil {
+		return fmt.Errorf("error while start HTTP server | %w", err)
+	}
+
+	return nil
+}
+
+func (api *API) Shutdown(ctx context.Context) error {
+	if err := api.server.Shutdown(ctx); err != nil {
+		return fmt.Errorf("shutdown HTTP server | %w", err)
+	}
+
+	return nil
+}
+
+func (api *API) Close() error {
+	if err := api.server.Close(); err != nil {
+		return fmt.Errorf("close HTTP server | %w", err)
+	}
+
+	return nil
+}
+
+// badRequest answers malformed parameters and bodies.
+func badRequest(w http.ResponseWriter, r *http.Request, err error) {
+	httpx.Fail(w, r, httpx.NewError(http.StatusBadRequest, err.Error()).WithInternal(err))
+}
+
+func errorHandler(logger *zap.Logger) httpx.ErrorHandler {
+	return func(w http.ResponseWriter, r *http.Request, err error) {
+		if writePIIError(w, r, err, logger) {
 			return
 		}
 
@@ -78,31 +170,20 @@ func New(
 		// and "500 Internal Server Error" tells the user nothing about what
 		// happened — report the deadline or the lock explicitly instead.
 		if dbErr := mapDatabaseError(err); dbErr != nil {
-			if c.Response().Committed {
+			if httpx.Committed(w) {
 				return
 			}
 
 			logger.Warn("request did not complete",
 				zap.Int("status", dbErr.Code),
-				zap.String("method", c.Request().Method),
-				zap.String("path", c.Request().URL.Path),
+				zap.String("method", r.Method),
+				zap.String("path", r.URL.Path),
 				zap.Error(err),
 			)
 
-			// Written here rather than through DefaultHTTPErrorHandler: with
-			// e.Debug the default one appends err.Error() to the body, and the
-			// internal chain carries the failing SQL. The cause belongs in the
-			// log above, not in the answer.
-			msg, _ := dbErr.Message.(string)
-
-			var respErr error
-			if c.Request().Method == http.MethodHead {
-				respErr = c.NoContent(dbErr.Code)
-			} else {
-				respErr = c.JSON(dbErr.Code, echo.Map{"message": msg})
-			}
-
-			if respErr != nil {
+			// The cause carries the failing SQL: it belongs in the log above,
+			// not in the answer.
+			if respErr := httpx.WriteMessage(w, r, dbErr.Code, dbErr.Message); respErr != nil {
 				logger.Error("failed to write database error response", zap.Error(respErr))
 			}
 
@@ -111,50 +192,19 @@ func New(
 
 		// A cancelled request context means the client disconnected — nobody
 		// will receive the response, so don't log it as a server error.
-		if !c.Response().Committed && !errors.Is(err, context.Canceled) {
-			if he, ok := errors.AsType[*echo.HTTPError](err); ok {
-				if he.Code >= http.StatusInternalServerError {
-					logger.Error("internal server error",
-						zap.Int("status", he.Code),
-						zap.String("method", c.Request().Method),
-						zap.String("path", c.Request().URL.Path),
-						zap.Error(err),
-					)
-				}
-			} else {
+		if !httpx.Committed(w) && !errors.Is(err, context.Canceled) {
+			if code, _ := httpx.StatusOf(err); code >= http.StatusInternalServerError {
 				logger.Error("internal server error",
-					zap.String("method", c.Request().Method),
-					zap.String("path", c.Request().URL.Path),
+					zap.Int("status", code),
+					zap.String("method", r.Method),
+					zap.String("path", r.URL.Path),
+					zap.String("route", httpx.Pattern(r)),
 					zap.Error(err),
 				)
 			}
 		}
 
-		e.DefaultHTTPErrorHandler(err, c)
-	}
-
-	skipPublic := func(mw echo.MiddlewareFunc) echo.MiddlewareFunc {
-		return auth.SkipAuth(
-			auth.SkipAuthPrefix(mw, "/auth/"),
-			"/api/auth/info",
-		)
-	}
-
-	e.Use(extendDeadlines(activityProfilePath, profileWriteTimeout, logger))
-	e.Use(requireHTTPSMW)
-	e.Use(skipPublic(piiGate.WrapAuth(authMW)))
-	// Before the rate limiters and casbin: their early exits (429, 403) are
-	// still audited and answered with no-store.
-	e.Use(piiGate.Middleware)
-	e.Use(rateLimitMW)
-	e.Use(logsRateLimitMW)
-	e.Use(skipPublic(casbinMW))
-
-	serverhttp.RegisterHandlers(e, ssi)
-
-	return &API{
-		Echo:   e,
-		Logger: logger,
+		httpx.WriteError(w, r, err)
 	}
 }
 
@@ -170,12 +220,12 @@ const (
 
 // mapDatabaseError turns a database stall into its own HTTP status, or returns
 // nil when err is anything else.
-func mapDatabaseError(err error) *echo.HTTPError {
+func mapDatabaseError(err error) *httpx.Error {
 	switch {
 	case repository.IsLockTimeout(err):
-		return echo.NewHTTPError(http.StatusLocked, msgObjectLocked).SetInternal(err)
+		return &httpx.Error{Code: http.StatusLocked, Message: msgObjectLocked, Internal: err}
 	case repository.IsTimeout(err):
-		return echo.NewHTTPError(http.StatusGatewayTimeout, msgQueryTimeout).SetInternal(err)
+		return &httpx.Error{Code: http.StatusGatewayTimeout, Message: msgQueryTimeout, Internal: err}
 	default:
 		return nil
 	}
@@ -183,11 +233,11 @@ func mapDatabaseError(err error) *echo.HTTPError {
 
 // extendDeadlines lets one long-polling route outlive the server-wide timeouts.
 // The read deadline matters too: when it passes, net/http cancels the request context.
-func extendDeadlines(path string, d time.Duration, logger *zap.Logger) echo.MiddlewareFunc {
-	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			if c.Request().URL.Path == path {
-				rc := http.NewResponseController(c.Response())
+func extendDeadlines(path string, d time.Duration, logger *zap.Logger) httpx.Middleware {
+	return func(next httpx.HandlerFunc) httpx.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) error {
+			if r.URL.Path == path {
+				rc := http.NewResponseController(w)
 				deadline := time.Now().Add(d)
 
 				if err := rc.SetReadDeadline(deadline); err != nil {
@@ -199,50 +249,7 @@ func extendDeadlines(path string, d time.Duration, logger *zap.Logger) echo.Midd
 				}
 			}
 
-			return next(c)
+			return next(w, r)
 		}
 	}
-}
-
-const defaultPort = 8000
-
-func (api *API) Serve(optionalFn ...ServeOptFunc) error {
-	opts := serveOptions{
-		port:              defaultPort,
-		readTimeout:       config.DefaultHTTPServerReadTimeout,
-		readHeaderTimeout: config.DefaultHTTPServerReadHeaderTimeout,
-		writeTimeout:      config.DefaultHTTPServerWriteTimeout,
-		idleTimeout:       config.DefaultHTTPServerIdleTimeout,
-		logger:            api.Logger,
-	}
-
-	for _, f := range optionalFn {
-		f(&opts)
-	}
-
-	httpServer := &http.Server{ //nolint:exhaustruct
-		Addr:              fmt.Sprintf(":%d", opts.port),
-		Handler:           nil,
-		TLSConfig:         nil,
-		ReadTimeout:       opts.readTimeout,
-		ReadHeaderTimeout: opts.readHeaderTimeout,
-		WriteTimeout:      opts.writeTimeout,
-		IdleTimeout:       opts.idleTimeout,
-		MaxHeaderBytes:    0,
-		TLSNextProto:      nil,
-		ConnState:         nil,
-		ErrorLog:          log.New(logger.NewZap(api.Logger), "", 0),
-		BaseContext:       nil,
-		ConnContext:       nil,
-	}
-
-	api.Logger.Info("starting HTTP server", zap.Int("port", opts.port))
-
-	api.Echo.Server = httpServer
-
-	if err := api.Echo.StartServer(httpServer); err != nil {
-		return fmt.Errorf("error while start HTTP server | %w", err)
-	}
-
-	return nil
 }
