@@ -92,6 +92,8 @@ func TestCasbinMiddleware_Allowed(t *testing.T) {
 
 	for _, req := range []*http.Request{
 		asUser(http.MethodGet, "/api/clusters", "viewer"),
+		asUser(http.MethodHead, "/api/clusters", "viewer"),
+		asUser(http.MethodHead, "/api/clusters", "admin"),
 		asUser(http.MethodPost, "/api/clusters", "admin"),
 	} {
 		called := false

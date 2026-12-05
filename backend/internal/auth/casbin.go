@@ -77,6 +77,10 @@ func NewCasbinMiddleware(cfg config.AuthConfig, enforcer *casbin.Enforcer, logge
 
 			path := r.URL.Path
 			method := r.Method
+			// ServeMux answers HEAD with the GET route; the policy names only GET.
+			if method == http.MethodHead {
+				method = http.MethodGet
+			}
 
 			allowed, err := enforcer.Enforce(user.Role, path, method)
 			if err != nil {

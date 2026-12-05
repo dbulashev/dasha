@@ -92,22 +92,36 @@ func (g *PIICatalogGate) Middleware(next httpx.HandlerFunc) httpx.HandlerFunc {
 // authentication middleware itself rejects (no key, unknown key): those never
 // reach Middleware.
 func (g *PIICatalogGate) WrapAuth(authMW httpx.Middleware) httpx.Middleware {
+	return g.auditRejections(authMW, func(err error) bool {
+		he, ok := errors.AsType[*httpx.Error](err)
+
+		return ok && he.Code == http.StatusUnauthorized
+	})
+}
+
+// WrapCheck does the same for a check that runs before authentication
+// (cross-origin, content type): any error it returns is a denial.
+func (g *PIICatalogGate) WrapCheck(check httpx.Middleware) httpx.Middleware {
+	return g.auditRejections(check, func(err error) bool { return err != nil })
+}
+
+func (g *PIICatalogGate) auditRejections(mw httpx.Middleware, denied func(error) bool) httpx.Middleware {
 	return func(next httpx.HandlerFunc) httpx.HandlerFunc {
-		authed := authMW(next)
+		wrapped := mw(next)
 
 		return func(w http.ResponseWriter, r *http.Request) error {
 			if !isPIICatalogRequest(r) {
-				return authed(w, r)
+				return wrapped(w, r)
 			}
 
 			passed := false
-			err := authMW(func(w http.ResponseWriter, r *http.Request) error {
+			err := mw(func(w http.ResponseWriter, r *http.Request) error {
 				passed = true
 
 				return next(w, r)
 			})(w, r)
 
-			if he, ok := errors.AsType[*httpx.Error](err); ok && he.Code == http.StatusUnauthorized && !passed {
+			if !passed && denied(err) {
 				w.Header().Set("Cache-Control", "no-store")
 				g.log(r, nil, false)
 			}

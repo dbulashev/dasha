@@ -85,8 +85,8 @@ func New(
 	}
 
 	handler := httpx.NewHandler(mux, errorHandler(logger),
-		httpx.CrossOrigin(),
-		httpx.RequireJSON,
+		piiGate.WrapCheck(httpx.CrossOrigin()),
+		piiGate.WrapCheck(httpx.RequireJSON),
 		extendDeadlines(activityProfilePath, profileWriteTimeout, logger),
 		requireHTTPSMW,
 		skipPublic(piiGate.WrapAuth(authMW)),

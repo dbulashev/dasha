@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"go.uber.org/zap"
@@ -257,5 +258,34 @@ func TestPIICatalogGate_OtherPathsUntouched(t *testing.T) {
 	rec = env.do("/api/clusters", withKey("wrong"))
 	if rec.Code != http.StatusUnauthorized || len(env.audit.records()) != 0 {
 		t.Fatalf("status = %d, audit = %d; want 401 and no audit", rec.Code, len(env.audit.records()))
+	}
+}
+
+func TestPIICatalogGate_EarlyRejectionIsAudited(t *testing.T) {
+	t.Parallel()
+
+	logger, audit := newAccessLog()
+	cfgPII := config.PIICatalogConfig{Enabled: true, AllowedTokens: []string{"pii-classifier"}} //nolint:exhaustruct
+	gate := NewPIICatalogGate(cfgPII, logger)
+
+	mux := http.NewServeMux()
+	mux.Handle("POST /api/pii-catalog/status", httpx.Route(pass))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/pii-catalog/status", strings.NewReader("x"))
+	req.Header.Set("Content-Type", "text/plain")
+
+	rec := httptest.NewRecorder()
+	httpx.NewHandler(mux, httpx.WriteError, gate.WrapCheck(httpx.RequireJSON), gate.Middleware).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("status = %d, want 415", rec.Code)
+	}
+
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q", got)
+	}
+
+	if recs := audit.records(); len(recs) != 1 || recs[0].decision != "denied" || recs[0].principal != "" {
+		t.Fatalf("audit = %+v", recs)
 	}
 }
