@@ -22,7 +22,7 @@
 - PostgreSQL 19 test matrix (14–19).
 
 ### Dependencies
-- **The backend no longer uses Echo.** Routing and middleware moved from `labstack/echo/v4` to the standard `net/http`: Echo v4 gets bug fixes only until the end of 2026 and security fixes until the end of 2027. Nothing changes for users: the API, error responses, login, rate limits and hosting under a URL subpath work as before.
+- **The backend no longer uses Echo.** Routing and middleware moved from `labstack/echo/v4` to the standard `net/http`: Echo v4 gets bug fixes only until the end of 2026 and security fixes until the end of 2027. Nothing changes for users: the API, error responses, login, rate limits and hosting under a URL subpath work as before, apart from the 403 and 415 responses described under Security.
 
 ## v1.11.1
 
