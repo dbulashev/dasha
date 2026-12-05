@@ -1,17 +1,17 @@
 package auth
 
 import (
-	"net"
+	"net/http"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 	"golang.org/x/time/rate"
 
 	"github.com/dbulashev/dasha/internal/config"
+	"github.com/dbulashev/dasha/internal/httpx"
 )
 
 type rateLimiterStore struct {
@@ -87,7 +87,7 @@ func (s *rateLimiterStore) cleanupLoop() {
 }
 
 type RateLimiter struct {
-	Middleware echo.MiddlewareFunc
+	Middleware httpx.Middleware
 	store      *rateLimiterStore
 }
 
@@ -100,15 +100,15 @@ func (rl *RateLimiter) Stop() {
 func NewRateLimiter(cfg config.AuthConfig, logger *zap.Logger) *RateLimiter {
 	if cfg.RateLimit == nil || cfg.RateLimit.RequestsPerSecond <= 0 {
 		return &RateLimiter{
-			Middleware: func(next echo.HandlerFunc) echo.HandlerFunc { return next },
+			Middleware: func(next httpx.HandlerFunc) httpx.HandlerFunc { return next },
 		}
 	}
 
 	store := newRateLimiterStore(cfg.RateLimit.RequestsPerSecond, cfg.RateLimit.Burst)
 
-	mw := func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			key := rateLimitKey(c)
+	mw := func(next httpx.HandlerFunc) httpx.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) error {
+			key := rateLimitKey(r)
 
 			if !store.get(key).Allow() {
 				logger.Debug("rate limit exceeded", zap.String("key", key))
@@ -116,7 +116,7 @@ func NewRateLimiter(cfg config.AuthConfig, logger *zap.Logger) *RateLimiter {
 				return errRateLimitExceed
 			}
 
-			return next(c)
+			return next(w, r)
 		}
 	}
 
@@ -128,7 +128,7 @@ func NewRateLimiter(cfg config.AuthConfig, logger *zap.Logger) *RateLimiter {
 // Requests are split into groups — one per log source — so a store whose limits
 // suit a local index does not inherit the budget of a metered cloud API.
 type PathRateLimiter struct {
-	Middleware echo.MiddlewareFunc
+	Middleware httpx.Middleware
 	stores     []*rateLimiterStore
 }
 
@@ -155,7 +155,7 @@ func NewPathRateLimiter(
 	paths []string,
 	def RateLimitGroup,
 	groups map[string]RateLimitGroup,
-	group func(echo.Context) string,
+	group func(*http.Request) string,
 	logger *zap.Logger,
 ) *PathRateLimiter {
 	p := &PathRateLimiter{ //nolint:exhaustruct
@@ -181,30 +181,30 @@ func NewPathRateLimiter(
 		byGroup[name] = build(g)
 	}
 
-	p.Middleware = func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			path := c.Path()
+	p.Middleware = func(next httpx.HandlerFunc) httpx.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) error {
+			path := httpx.Pattern(r)
 			if !slices.Contains(paths, path) {
-				return next(c)
+				return next(w, r)
 			}
 
 			stores := defStores
 			if group != nil {
-				if g, ok := byGroup[group(c)]; ok {
+				if g, ok := byGroup[group(r)]; ok {
 					stores = g
 				}
 			}
 
 			store := stores.user
-			if u := GetUser(c); u != nil && u.Role == config.RoleAdmin {
+			if u := GetUser(r); u != nil && u.Role == config.RoleAdmin {
 				store = stores.admin
 			}
 
 			if store == nil {
-				return next(c)
+				return next(w, r)
 			}
 
-			key := rateLimitKey(c)
+			key := rateLimitKey(r)
 			if !store.get(key).Allow() {
 				logger.Debug("rate limit exceeded",
 					zap.String("path", path),
@@ -214,7 +214,7 @@ func NewPathRateLimiter(
 				return errRateLimitExceed
 			}
 
-			return next(c)
+			return next(w, r)
 		}
 	}
 
@@ -233,15 +233,10 @@ func newStoreFor(cfg *config.RateLimitConfig) *rateLimiterStore {
 	return newRateLimiterStore(cfg.RequestsPerSecond, burst)
 }
 
-func rateLimitKey(c echo.Context) string {
-	if user := GetUser(c); user != nil {
+func rateLimitKey(r *http.Request) string {
+	if user := GetUser(r); user != nil {
 		return "user:" + user.Name
 	}
 
-	ip := c.RealIP()
-	if host, _, err := net.SplitHostPort(ip); err == nil {
-		ip = host
-	}
-
-	return "ip:" + ip
+	return "ip:" + httpx.ClientIP(r)
 }

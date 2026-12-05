@@ -9,8 +9,14 @@
 ### UX
 - **The VACUUM progress table is gone from the Maintenance page.**
 
+### Security
+- **The API rejects state-changing requests from other origins**, including sibling subdomains, with 403, and request bodies that are not `application/json` with 415. API clients authenticated with a personal access token are not affected.
+
 ### CI
 - PostgreSQL 19 test matrix (14–19).
+
+### Dependencies
+- **Farewell, Echo.** The backend no longer depends on `labstack/echo/v4`: routing and middleware now run on the standard `net/http`. Echo v4 gets bug fixes only until the end of 2026 and security fixes until the end of 2027. Nothing changes for users: the API, error responses, login, rate limits and hosting under a URL subpath work as before.
 
 ## v1.11.1
 

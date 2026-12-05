@@ -68,7 +68,7 @@ Other clients: see [MCP connector](mcp.md#httpsse-shared--multi-user).
 ├── doc/swagger.yaml              # OpenAPI 3.0 spec (source of truth)
 ├── doc/en/, doc/ru/              # User documentation (English / Russian)
 ├── backend/
-│   ├── cmd/main.go               # Entry point (Cobra CLI + Echo server)
+│   ├── cmd/main.go               # Entry point (Cobra CLI + HTTP server)
 │   ├── cmd/dasha-mcp/            # MCP server entry point (stdio / HTTP)
 │   ├── gen/serverhttp/           # Generated server stubs (oapi-codegen)
 │   ├── gen/apiclient/            # Generated API client (oapi-codegen, used by dasha-mcp)

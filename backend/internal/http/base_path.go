@@ -1,26 +1,31 @@
 package http
 
 import (
+	"net/http"
 	"strings"
-
-	"github.com/labstack/echo/v4"
 )
 
 // WithBasePath strips the external URL prefix before routing and authentication.
 func (api *API) WithBasePath(basePath string) {
+	api.handler = StripBasePath(basePath, api.handler)
+}
+
+// StripBasePath must wrap httpx.NewHandler from outside: the route pattern is
+// looked up by the path without the prefix.
+func StripBasePath(basePath string, next http.Handler) http.Handler {
 	if basePath == "" {
-		return
+		return next
 	}
-	api.Echo.Pre(func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			u := c.Request().URL
-			if strings.HasPrefix(u.Path, basePath+"/") {
-				u.Path = strings.TrimPrefix(u.Path, basePath)
-				if u.RawPath != "" {
-					u.RawPath = strings.TrimPrefix(u.RawPath, basePath)
-				}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u := r.URL
+		if strings.HasPrefix(u.Path, basePath+"/") {
+			u.Path = strings.TrimPrefix(u.Path, basePath)
+			if u.RawPath != "" {
+				u.RawPath = strings.TrimPrefix(u.RawPath, basePath)
 			}
-			return next(c)
 		}
+
+		next.ServeHTTP(w, r)
 	})
 }

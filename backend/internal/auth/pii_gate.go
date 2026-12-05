@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/internal/config"
+	"github.com/dbulashev/dasha/internal/httpx"
 	"github.com/dbulashev/dasha/internal/pkg/sanitize"
 )
 
@@ -54,58 +54,62 @@ func NewPIICatalogGate(cfg config.PIICatalogConfig, logger *zap.Logger) *PIICata
 
 // Middleware runs after authentication. In auth.mode none no user is ever set
 // and everything is refused.
-func (g *PIICatalogGate) Middleware(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(c echo.Context) error {
-		if !isPIICatalogRequest(c) {
-			return next(c)
+func (g *PIICatalogGate) Middleware(next httpx.HandlerFunc) httpx.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		if !isPIICatalogRequest(r) {
+			return next(w, r)
 		}
 
-		c.Response().Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Cache-Control", "no-store")
 
-		user := GetUser(c)
+		user := GetUser(r)
 
 		if !g.enabled {
-			g.log(c, user, false)
+			g.log(r, user, false)
 
-			return c.JSON(http.StatusForbidden, piiGateError{
+			return httpx.WriteJSON(w, http.StatusForbidden, piiGateError{
 				Code:    "forbidden",
 				Message: "the PII catalog is disabled (pii_catalog.enabled is false)",
 			})
 		}
 
 		if _, listed := g.allowed[piiTokenName(user)]; !listed {
-			g.log(c, user, false)
+			g.log(r, user, false)
 
-			return c.JSON(http.StatusForbidden, piiGateError{
+			return httpx.WriteJSON(w, http.StatusForbidden, piiGateError{
 				Code:    "forbidden",
 				Message: "the PII catalog is open only to static tokens listed in pii_catalog.allowed_tokens",
 			})
 		}
 
-		g.log(c, user, true)
+		g.log(r, user, true)
 
-		return next(c)
+		return next(w, r)
 	}
 }
 
 // WrapAuth logs, as anonymous denials, the requests to the catalog that the
 // authentication middleware itself rejects (no key, unknown key): those never
 // reach Middleware.
-func (g *PIICatalogGate) WrapAuth(authMW echo.MiddlewareFunc) echo.MiddlewareFunc {
-	return func(next echo.HandlerFunc) echo.HandlerFunc {
+func (g *PIICatalogGate) WrapAuth(authMW httpx.Middleware) httpx.Middleware {
+	return func(next httpx.HandlerFunc) httpx.HandlerFunc {
 		authed := authMW(next)
 
-		return func(c echo.Context) error {
-			if !isPIICatalogRequest(c) {
-				return authed(c)
+		return func(w http.ResponseWriter, r *http.Request) error {
+			if !isPIICatalogRequest(r) {
+				return authed(w, r)
 			}
 
-			err := authed(c)
+			passed := false
+			err := authMW(func(w http.ResponseWriter, r *http.Request) error {
+				passed = true
 
-			var he *echo.HTTPError
-			if errors.As(err, &he) && he.Code == http.StatusUnauthorized && GetUser(c) == nil {
-				c.Response().Header().Set("Cache-Control", "no-store")
-				g.log(c, nil, false)
+				return next(w, r)
+			})(w, r)
+
+			if he, ok := errors.AsType[*httpx.Error](err); ok && he.Code == http.StatusUnauthorized && !passed {
+				w.Header().Set("Cache-Control", "no-store")
+				g.log(r, nil, false)
 			}
 
 			return err
@@ -115,9 +119,9 @@ func (g *PIICatalogGate) WrapAuth(authMW echo.MiddlewareFunc) echo.MiddlewareFun
 
 // Both the route template and the raw path: an unmatched path under the prefix
 // has no template but must still be refused and logged like the rest.
-func isPIICatalogRequest(c echo.Context) bool {
-	return strings.HasPrefix(c.Path(), PIICatalogPathPrefix) ||
-		strings.HasPrefix(c.Request().URL.Path, PIICatalogPathPrefix)
+func isPIICatalogRequest(r *http.Request) bool {
+	return strings.HasPrefix(httpx.Pattern(r), PIICatalogPathPrefix) ||
+		strings.HasPrefix(r.URL.Path, PIICatalogPathPrefix)
 }
 
 // Empty unless the caller is a static config token: a PAT or an OIDC subject
@@ -130,11 +134,13 @@ func piiTokenName(user *UserContext) string {
 	return user.Name
 }
 
-func (g *PIICatalogGate) log(c echo.Context, user *UserContext, allowed bool) {
-	operation := piiOperations[c.Path()]
+func (g *PIICatalogGate) log(r *http.Request, user *UserContext, allowed bool) {
+	operation := piiOperations[httpx.Pattern(r)]
 	if operation == "" {
-		operation = auditText(c.Request().URL.Path)
+		operation = auditText(r.URL.Path)
 	}
+
+	query := r.URL.Query()
 
 	principal, method := "", "none"
 	if user != nil {
@@ -152,9 +158,9 @@ func (g *PIICatalogGate) log(c echo.Context, user *UserContext, allowed bool) {
 		zap.String("principal", principal),
 		zap.String("auth_method", method),
 		zap.String("operation", operation),
-		zap.String("cluster_name", auditText(c.QueryParam("cluster_name"))),
-		zap.String("database", auditText(c.QueryParam("database"))),
-		zap.String("remote_ip", c.RealIP()),
+		zap.String("cluster_name", auditText(query.Get("cluster_name"))),
+		zap.String("database", auditText(query.Get("database"))),
+		zap.String("remote_ip", httpx.ClientIP(r)),
 	)
 }
 

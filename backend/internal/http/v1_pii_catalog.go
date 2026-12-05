@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/gen/serverhttp"
 	"github.com/dbulashev/dasha/internal/auth"
+	"github.com/dbulashev/dasha/internal/httpx"
 	"github.com/dbulashev/dasha/internal/piicatalog"
 )
 
@@ -122,12 +122,11 @@ func hexOrNil(b []byte) *string {
 }
 
 // Errors of the catalog handlers are answered with PiiCatalogError. The cause
-// goes only to the log: with e.Debug the default handler would echo it.
-// Errors raised before the handler (401, 429, unmatched route) keep the
-// generic body.
-func writePIIError(err error, c echo.Context, logger *zap.Logger) bool {
-	if c.Response().Committed || errors.Is(err, context.Canceled) ||
-		!strings.HasPrefix(c.Request().URL.Path, auth.PIICatalogPathPrefix) {
+// goes only to the log. Errors raised before the handler (401, 429, unmatched
+// route) keep the generic body.
+func writePIIError(w http.ResponseWriter, r *http.Request, err error, logger *zap.Logger) bool {
+	if httpx.Committed(w) || errors.Is(err, context.Canceled) ||
+		!strings.HasPrefix(r.URL.Path, auth.PIICatalogPathPrefix) {
 		return false
 	}
 
@@ -136,31 +135,29 @@ func writePIIError(err error, c echo.Context, logger *zap.Logger) bool {
 		body   serverhttp.PiiCatalogError
 	)
 
-	he, isHTTP := errors.AsType[*echo.HTTPError](err)
+	he, isHTTP := errors.AsType[*httpx.Error](err)
 
 	switch dbErr := mapDatabaseError(err); {
 	case dbErr != nil:
-		msg, _ := dbErr.Message.(string)
-		status, body = dbErr.Code, piiError(serverhttp.PiiCatalogErrTimeout, msg)
+		status, body = dbErr.Code, piiError(serverhttp.PiiCatalogErrTimeout, dbErr.Message)
 		logger.Warn("request did not complete",
 			zap.Int("status", status),
-			zap.String("route", c.Path()),
+			zap.String("route", httpx.Pattern(r)),
 			zap.Error(err),
 		)
 	case isHTTP && he.Code == http.StatusBadRequest:
-		msg, _ := he.Message.(string)
-		status, body = http.StatusBadRequest, piiBadRequest(msg)
+		status, body = http.StatusBadRequest, piiBadRequest(he.Message)
 	case isHTTP:
 		return false
 	default:
 		status, body = http.StatusInternalServerError, piiError(serverhttp.PiiCatalogErrInternal, "internal error")
 		logger.Error("internal server error",
-			zap.String("route", c.Path()),
+			zap.String("route", httpx.Pattern(r)),
 			zap.Error(err),
 		)
 	}
 
-	if respErr := c.JSON(status, body); respErr != nil {
+	if respErr := httpx.WriteJSON(w, status, body); respErr != nil {
 		logger.Error("failed to write pii catalog error response", zap.Error(respErr))
 	}
 
