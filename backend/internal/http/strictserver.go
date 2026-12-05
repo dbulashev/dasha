@@ -147,6 +147,14 @@ func (api *API) Shutdown(ctx context.Context) error {
 	return nil
 }
 
+func (api *API) Close() error {
+	if err := api.server.Close(); err != nil {
+		return fmt.Errorf("close HTTP server | %w", err)
+	}
+
+	return nil
+}
+
 // badRequest answers malformed parameters and bodies.
 func badRequest(w http.ResponseWriter, r *http.Request, err error) {
 	httpx.Fail(w, r, httpx.NewError(http.StatusBadRequest, err.Error()).WithInternal(err))

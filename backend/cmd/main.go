@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
@@ -24,6 +25,10 @@ import (
 	"github.com/dbulashev/dasha/internal/storage"
 	"github.com/dbulashev/dasha/internal/version"
 )
+
+// shutdownTimeout stays under the Helm chart's terminationGracePeriodSeconds (30s),
+// so in-flight requests are cut by us rather than by SIGKILL.
+const shutdownTimeout = 25 * time.Second
 
 func main() {
 	ctx, cancel := signal.NotifyContext(
@@ -326,9 +331,16 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 
 	<-cmd.Context().Done()
 
-	err = svc.Shutdown(cmd.Context())
-	if err != nil {
-		serverLogger.Fatal("unexpected error", zap.Error(err))
+	// The signal has already cancelled cmd.Context(), so draining needs a context of its own.
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.WithoutCancel(cmd.Context()), shutdownTimeout)
+	defer cancelShutdown()
+
+	if shutdownErr := svc.Shutdown(shutdownCtx); shutdownErr != nil {
+		serverLogger.Warn("graceful shutdown did not finish, closing remaining connections", zap.Error(shutdownErr))
+
+		if closeErr := svc.Close(); closeErr != nil {
+			serverLogger.Warn("close HTTP server", zap.Error(closeErr))
+		}
 	}
 
 	wg.Wait()
