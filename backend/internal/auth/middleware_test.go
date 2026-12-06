@@ -1,87 +1,78 @@
 package auth
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/internal/config"
+	"github.com/dbulashev/dasha/internal/httpx"
 )
 
-func TestNoopMiddleware(t *testing.T) {
-	e := echo.New()
-	req := httptest.NewRequest(http.MethodGet, "/api/clusters", nil)
-	rec := httptest.NewRecorder()
-	c := e.NewContext(req, rec)
+// runMW passes r through mw to h and returns the chain's error.
+func runMW(mw httpx.Middleware, r *http.Request, h httpx.HandlerFunc) error {
+	return mw(h)(httptest.NewRecorder(), r)
+}
 
-	mw := NewAuthMiddleware(config.AuthConfig{Mode: config.AuthModeNone}, nil, nil, nil, zap.NewNop())
+func okHandler(called *bool) httpx.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) error {
+		*called = true
+		w.WriteHeader(http.StatusOK)
 
-	called := false
-	handler := func(c echo.Context) error {
-		called = true
-		return c.String(http.StatusOK, "ok")
-	}
-
-	err := mw(handler)(c)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if !called {
-		t.Fatal("handler was not called")
+		return nil
 	}
 }
 
-func TestNoopMiddlewareEmptyMode(t *testing.T) {
-	e := echo.New()
-	req := httptest.NewRequest(http.MethodGet, "/api/clusters", nil)
-	rec := httptest.NewRecorder()
-	c := e.NewContext(req, rec)
+func assertStatus(t *testing.T, err error, want int) {
+	t.Helper()
 
-	mw := NewAuthMiddleware(config.AuthConfig{}, nil, nil, nil, zap.NewNop())
-
-	called := false
-	handler := func(c echo.Context) error {
-		called = true
-		return c.String(http.StatusOK, "ok")
+	he, ok := errors.AsType[*httpx.Error](err)
+	if !ok {
+		t.Fatalf("expected *httpx.Error, got %T (%v)", err, err)
 	}
 
-	err := mw(handler)(c)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if he.Code != want {
+		t.Errorf("expected %d, got %d", want, he.Code)
 	}
+}
 
-	if !called {
-		t.Fatal("handler was not called")
+var testTokenCfg = config.AuthConfig{
+	Mode: config.AuthModeToken,
+	Tokens: []config.AuthToken{
+		{Name: "test", Token: "test-token-123", Role: "viewer"},
+	},
+}
+
+func TestNoopMiddleware(t *testing.T) {
+	for _, cfg := range []config.AuthConfig{{Mode: config.AuthModeNone}, {}} {
+		mw := NewAuthMiddleware(cfg, nil, nil, nil, zap.NewNop())
+
+		called := false
+		if err := runMW(mw, httptest.NewRequest(http.MethodGet, "/api/clusters", nil), okHandler(&called)); err != nil {
+			t.Fatalf("mode %q: unexpected error: %v", cfg.Mode, err)
+		}
+
+		if !called {
+			t.Fatalf("mode %q: handler was not called", cfg.Mode)
+		}
 	}
 }
 
 func TestTokenMiddleware_ValidToken(t *testing.T) {
-	e := echo.New()
 	req := httptest.NewRequest(http.MethodGet, "/api/clusters", nil)
 	req.Header.Set("X-API-Key", "test-token-123")
-	rec := httptest.NewRecorder()
-	c := e.NewContext(req, rec)
 
-	cfg := config.AuthConfig{
-		Mode: config.AuthModeToken,
-		Tokens: []config.AuthToken{
-			{Name: "test", Token: "test-token-123", Role: "viewer"},
-		},
-	}
-	mw := NewAuthMiddleware(cfg, nil, nil, nil, zap.NewNop())
+	mw := NewAuthMiddleware(testTokenCfg, nil, nil, nil, zap.NewNop())
 
 	var gotUser *UserContext
 
-	handler := func(c echo.Context) error {
-		gotUser = GetUser(c)
-		return c.String(http.StatusOK, "ok")
-	}
-
-	err := mw(handler)(c)
+	err := runMW(mw, req, func(_ http.ResponseWriter, r *http.Request) error {
+		gotUser = GetUser(r)
+		return nil
+	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -103,124 +94,82 @@ func TestTokenMiddleware_ValidToken(t *testing.T) {
 	}
 }
 
-func TestTokenMiddleware_MissingToken(t *testing.T) {
-	e := echo.New()
-	req := httptest.NewRequest(http.MethodGet, "/api/clusters", nil)
-	rec := httptest.NewRecorder()
-	c := e.NewContext(req, rec)
+func TestTokenMiddleware_MissingOrInvalidToken(t *testing.T) {
+	mw := NewAuthMiddleware(testTokenCfg, nil, nil, nil, zap.NewNop())
 
-	cfg := config.AuthConfig{
-		Mode: config.AuthModeToken,
-		Tokens: []config.AuthToken{
-			{Name: "test", Token: "test-token-123", Role: "viewer"},
-		},
-	}
-	mw := NewAuthMiddleware(cfg, nil, nil, nil, zap.NewNop())
+	for _, key := range []string{"", "wrong-token"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/clusters", nil)
+		if key != "" {
+			req.Header.Set("X-API-Key", key)
+		}
 
-	handler := func(c echo.Context) error {
-		return c.String(http.StatusOK, "ok")
-	}
+		called := false
+		assertStatus(t, runMW(mw, req, okHandler(&called)), http.StatusUnauthorized)
 
-	err := mw(handler)(c)
-
-	he, ok := err.(*echo.HTTPError)
-	if !ok {
-		t.Fatalf("expected echo.HTTPError, got %T", err)
-	}
-
-	if he.Code != http.StatusUnauthorized {
-		t.Errorf("expected 401, got %d", he.Code)
-	}
-}
-
-func TestTokenMiddleware_InvalidToken(t *testing.T) {
-	e := echo.New()
-	req := httptest.NewRequest(http.MethodGet, "/api/clusters", nil)
-	req.Header.Set("X-API-Key", "wrong-token")
-	rec := httptest.NewRecorder()
-	c := e.NewContext(req, rec)
-
-	cfg := config.AuthConfig{
-		Mode: config.AuthModeToken,
-		Tokens: []config.AuthToken{
-			{Name: "test", Token: "test-token-123", Role: "viewer"},
-		},
-	}
-	mw := NewAuthMiddleware(cfg, nil, nil, nil, zap.NewNop())
-
-	handler := func(c echo.Context) error {
-		return c.String(http.StatusOK, "ok")
-	}
-
-	err := mw(handler)(c)
-
-	he, ok := err.(*echo.HTTPError)
-	if !ok {
-		t.Fatalf("expected echo.HTTPError, got %T", err)
-	}
-
-	if he.Code != http.StatusUnauthorized {
-		t.Errorf("expected 401, got %d", he.Code)
+		if called {
+			t.Fatalf("key %q reached the handler", key)
+		}
 	}
 }
 
 func TestSkipAuth(t *testing.T) {
-	e := echo.New()
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/info", nil)
-	rec := httptest.NewRecorder()
-	c := e.NewContext(req, rec)
-
-	cfg := config.AuthConfig{
-		Mode: config.AuthModeToken,
-		Tokens: []config.AuthToken{
-			{Name: "test", Token: "test-token-123", Role: "viewer"},
-		},
-	}
-	mw := SkipAuth(NewAuthMiddleware(cfg, nil, nil, nil, zap.NewNop()), "/api/auth/info")
+	mw := SkipAuth(NewAuthMiddleware(testTokenCfg, nil, nil, nil, zap.NewNop()), "/api/auth/info")
 
 	called := false
-	handler := func(c echo.Context) error {
-		called = true
-		return c.String(http.StatusOK, "ok")
-	}
-
-	err := mw(handler)(c)
-	if err != nil {
+	if err := runMW(mw, httptest.NewRequest(http.MethodGet, "/api/auth/info", nil), okHandler(&called)); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if !called {
 		t.Fatal("handler should have been called (path skipped)")
 	}
+
+	assertStatus(t, runMW(mw, httptest.NewRequest(http.MethodGet, "/api/auth/info/x", nil), okHandler(&called)),
+		http.StatusUnauthorized)
 }
 
 func TestSkipAuthPrefix(t *testing.T) {
-	e := echo.New()
-	req := httptest.NewRequest(http.MethodGet, "/auth/login", nil)
-	rec := httptest.NewRecorder()
-	c := e.NewContext(req, rec)
-
-	cfg := config.AuthConfig{
-		Mode: config.AuthModeToken,
-		Tokens: []config.AuthToken{
-			{Name: "test", Token: "test-token-123", Role: "viewer"},
-		},
-	}
-	mw := SkipAuthPrefix(NewAuthMiddleware(cfg, nil, nil, nil, zap.NewNop()), "/auth/")
+	mw := SkipAuthPrefix(NewAuthMiddleware(testTokenCfg, nil, nil, nil, zap.NewNop()), "/auth/")
 
 	called := false
-	handler := func(c echo.Context) error {
-		called = true
-		return c.String(http.StatusOK, "ok")
-	}
-
-	err := mw(handler)(c)
-	if err != nil {
+	if err := runMW(mw, httptest.NewRequest(http.MethodGet, "/auth/login", nil), okHandler(&called)); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if !called {
 		t.Fatal("handler should have been called (prefix skipped)")
+	}
+
+	assertStatus(t, runMW(mw, httptest.NewRequest(http.MethodGet, "/api/auth/login", nil), okHandler(&called)),
+		http.StatusUnauthorized)
+}
+
+func TestRequestScheme(t *testing.T) {
+	for _, tc := range []struct {
+		header, value, want string
+	}{
+		{"", "", "http"},
+		{"X-Forwarded-Proto", "https", "https"},
+		{"X-Forwarded-Protocol", "https", "https"},
+		{"X-Forwarded-Ssl", "on", "https"},
+		{"X-Forwarded-Ssl", "off", "http"},
+		{"X-Url-Scheme", "https", "https"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		if tc.header != "" {
+			req.Header.Set(tc.header, tc.value)
+		}
+
+		if got := requestScheme(req); got != tc.want {
+			t.Errorf("%s=%s: scheme = %q, want %q", tc.header, tc.value, got, tc.want)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "https://example.test/", nil)
+	req.Header.Set("X-Forwarded-Proto", "http")
+
+	if !isSecureRequest(req) {
+		t.Error("a TLS connection is secure whatever the proxy says")
 	}
 }
 

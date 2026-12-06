@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/internal/config"
+	"github.com/dbulashev/dasha/internal/httpx"
 )
 
 func testOIDCIssuer(t *testing.T) string {
@@ -102,8 +102,9 @@ func TestOIDCBasePath(t *testing.T) {
 				t.Fatal("test IdP is not ready")
 			}
 			sm := NewSessionManager(config.AuthConfig{CookieSecret: strings.Repeat("x", 32)}, prefix, zap.NewNop()) //nolint:exhaustruct
-			e := echo.New()
-			RegisterBFFRoutes(e, provider, sm, nil, zap.NewNop())
+			mux := http.NewServeMux()
+			RegisterBFFRoutes(mux, provider, sm, nil, zap.NewNop())
+			h := httpx.NewHandler(mux, httpx.WriteError)
 			request := func(method, path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 				req := httptest.NewRequest(method, path, nil)
 				req.Header.Set("X-Forwarded-Proto", "https")
@@ -111,7 +112,7 @@ func TestOIDCBasePath(t *testing.T) {
 					req.AddCookie(cookie)
 				}
 				rec := httptest.NewRecorder()
-				e.ServeHTTP(rec, req)
+				h.ServeHTTP(rec, req)
 				for _, cookie := range rec.Result().Cookies() {
 					if cookie.Path != prefix+"/" || !cookie.HttpOnly || !cookie.Secure {
 						t.Errorf("incorrect cookie scope or security: %s", cookie.Name)
@@ -157,7 +158,7 @@ func TestOIDCBasePath(t *testing.T) {
 				t.Fatal("error page escaped the prefix")
 			}
 			expired := httptest.NewRecorder()
-			err = sm.SetSession(e.NewContext(httptest.NewRequest(http.MethodGet, "/", nil), expired),
+			err = sm.SetSession(expired, httptest.NewRequest(http.MethodGet, "/", nil),
 				&SessionData{ExpiresAt: time.Now().Add(-time.Hour).Unix(), RefreshToken: "invalid"}) //nolint:exhaustruct
 			if err != nil {
 				t.Fatal(err)
@@ -196,11 +197,12 @@ func TestBFFUnavailableBasePath(t *testing.T) {
 				providers = append(providers, ready)
 			}
 			for _, provider := range providers {
-				e := echo.New()
-				RegisterBFFRoutes(e, provider, sm, nil, zap.NewNop())
+				mux := http.NewServeMux()
+				RegisterBFFRoutes(mux, provider, sm, nil, zap.NewNop())
+				h := httpx.NewHandler(mux, httpx.WriteError)
 				for _, path := range []string{"/auth/login", "/auth/callback"} {
 					rec := httptest.NewRecorder()
-					e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+					h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 					if rec.Code != http.StatusServiceUnavailable {
 						t.Fatalf("%s: status = %d, want 503", path, rec.Code)
 					}
@@ -219,9 +221,8 @@ func TestBFFUnavailableBasePath(t *testing.T) {
 func TestAccessDeniedBasePath(t *testing.T) {
 	for _, prefix := range []string{"", "/tools/dasha"} {
 		t.Run(prefix, func(t *testing.T) {
-			e := echo.New()
 			rec := httptest.NewRecorder()
-			if err := renderAccessDenied(e.NewContext(httptest.NewRequest(http.MethodGet, "/", nil), rec), prefix); err != nil {
+			if err := renderAccessDenied(rec, prefix); err != nil {
 				t.Fatal(err)
 			}
 			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `src="`+prefix+`/dasha-appology.png"`) {

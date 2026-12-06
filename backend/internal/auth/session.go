@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/gorilla/securecookie"
-	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 	"golang.org/x/oauth2"
 
@@ -82,7 +81,7 @@ func NewSessionManager(cfg config.AuthConfig, basePath string, logger *zap.Logge
 
 const maxCookieSize = 4000 // browsers silently drop cookies > 4096 bytes
 
-func (sm *SessionManager) SetSession(c echo.Context, data *SessionData) error {
+func (sm *SessionManager) SetSession(w http.ResponseWriter, r *http.Request, data *SessionData) error {
 	encoded, err := sm.sc.Encode(cookieName, data)
 	if err != nil {
 		return fmt.Errorf("encode session | %w", err)
@@ -98,21 +97,21 @@ func (sm *SessionManager) SetSession(c echo.Context, data *SessionData) error {
 	}
 
 	// G124: Secure is set dynamically via isSecureRequest
-	c.SetCookie(&http.Cookie{ //gosec:disable G124, nolint:exhaustruct
+	http.SetCookie(w, &http.Cookie{ //gosec:disable G124, nolint:exhaustruct
 		Name:     cookieName,
 		Value:    encoded,
 		Path:     sm.basePath + "/",
 		MaxAge:   sm.maxAge,
 		HttpOnly: true,
-		Secure:   isSecureRequest(c),
+		Secure:   isSecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 
 	return nil
 }
 
-func (sm *SessionManager) GetSession(c echo.Context) (*SessionData, error) {
-	cookie, err := c.Cookie(cookieName)
+func (sm *SessionManager) GetSession(r *http.Request) (*SessionData, error) {
+	cookie, err := r.Cookie(cookieName)
 	if err != nil {
 		return nil, fmt.Errorf("read session cookie | %w", err)
 	}
@@ -128,30 +127,32 @@ func (sm *SessionManager) GetSession(c echo.Context) (*SessionData, error) {
 }
 
 // G124: Secure is set dynamically via isSecureRequest
-func (sm *SessionManager) ClearSession(c echo.Context) {
-	c.SetCookie(&http.Cookie{ //gosec:disable G124, nolint:exhaustruct
+func (sm *SessionManager) ClearSession(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{ //gosec:disable G124, nolint:exhaustruct
 		Name:     cookieName,
 		Value:    "",
 		Path:     sm.basePath + "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   isSecureRequest(c),
+		Secure:   isSecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
 
-func (sm *SessionManager) ValidateAndRefresh(c echo.Context, provider *OIDCProvider) (*UserContext, error) {
-	session, err := sm.GetSession(c)
+func (sm *SessionManager) ValidateAndRefresh(
+	w http.ResponseWriter, r *http.Request, provider *OIDCProvider,
+) (*UserContext, error) {
+	session, err := sm.GetSession(r)
 	if err != nil {
 		return nil, err
 	}
 
 	if time.Now().Unix() > session.ExpiresAt && session.RefreshToken != "" {
-		tokenSource := provider.TokenSource(c.Request().Context(), session.RefreshToken)
+		tokenSource := provider.TokenSource(r.Context(), session.RefreshToken)
 		if tokenSource == nil {
 			sm.logger.Warn("session token refresh skipped: OIDC provider not ready; logging user out",
 				zap.String("user", session.UserName))
-			sm.ClearSession(c)
+			sm.ClearSession(w, r)
 
 			return nil, fmt.Errorf("OIDC provider not ready for token refresh") //nolint:goerr113
 		}
@@ -164,7 +165,7 @@ func (sm *SessionManager) ValidateAndRefresh(c echo.Context, provider *OIDCProvi
 			// invalid_grant).
 			sm.logger.Warn("session token refresh failed; logging user out",
 				zap.String("user", session.UserName), zap.Error(err))
-			sm.ClearSession(c)
+			sm.ClearSession(w, r)
 
 			return nil, fmt.Errorf("token refresh failed | %w", err)
 		}
@@ -180,14 +181,14 @@ func (sm *SessionManager) ValidateAndRefresh(c echo.Context, provider *OIDCProvi
 		if rawID, ok := newToken.Extra("id_token").(string); ok {
 			session.IDToken = rawID
 
-			if idToken, err := provider.VerifyIDToken(c.Request().Context(), rawID); err == nil {
+			if idToken, err := provider.VerifyIDToken(r.Context(), rawID); err == nil {
 				var claims map[string]any
 				if err := idToken.Claims(&claims); err == nil {
 					role, ok := provider.ExtractRole(claims)
 					if !ok {
 						sm.logger.Warn("OIDC role mapping no longer matches; logging user out",
 							zap.String("user", session.UserName))
-						sm.ClearSession(c)
+						sm.ClearSession(w, r)
 
 						return nil, fmt.Errorf("no role_mapping entry matches the user's claims") //nolint:goerr113
 					}
@@ -201,12 +202,12 @@ func (sm *SessionManager) ValidateAndRefresh(c echo.Context, provider *OIDCProvi
 		if !roleChecked && provider.DenyUnmapped() {
 			sm.logger.Warn("OIDC role could not be re-verified on token refresh; logging user out",
 				zap.String("user", session.UserName))
-			sm.ClearSession(c)
+			sm.ClearSession(w, r)
 
 			return nil, fmt.Errorf("role claims unavailable after token refresh") //nolint:goerr113
 		}
 
-		if err := sm.SetSession(c, session); err != nil {
+		if err := sm.SetSession(w, r, session); err != nil {
 			return nil, fmt.Errorf("update session after refresh | %w", err)
 		}
 	}
@@ -219,58 +220,58 @@ func (sm *SessionManager) ValidateAndRefresh(c echo.Context, provider *OIDCProvi
 	}, nil
 }
 
-func (sm *SessionManager) SetStateCookie(c echo.Context) (string, error) {
+func (sm *SessionManager) SetStateCookie(w http.ResponseWriter, r *http.Request) (string, error) {
 	state, err := generateRandomString(stateLen)
 	if err != nil {
 		return "", fmt.Errorf("generate state | %w", err)
 	}
 
 	// G124: Secure is set dynamically via isSecureRequest
-	c.SetCookie(&http.Cookie{ //gosec:disable G124, nolint:exhaustruct
+	http.SetCookie(w, &http.Cookie{ //gosec:disable G124, nolint:exhaustruct
 		Name:     stateCookieName,
 		Value:    state,
 		Path:     sm.basePath + "/",
 		MaxAge:   stateMaxAge,
 		HttpOnly: true,
-		Secure:   isSecureRequest(c),
+		Secure:   isSecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 
 	return state, nil
 }
 
-func (sm *SessionManager) ValidateStateCookie(c echo.Context) error {
-	cookie, err := c.Cookie(stateCookieName)
+func (sm *SessionManager) ValidateStateCookie(w http.ResponseWriter, r *http.Request) error {
+	cookie, err := r.Cookie(stateCookieName)
 	if err != nil {
 		return fmt.Errorf("missing state cookie | %w", err)
 	}
 
-	queryState := c.QueryParam("state")
+	queryState := r.URL.Query().Get("state")
 	if cookie.Value == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(queryState)) != 1 {
 		return fmt.Errorf("state mismatch") //nolint:goerr113
 	}
 
 	// G124: Secure is set dynamically via isSecureRequest
-	c.SetCookie(&http.Cookie{ //gosec:disable G124, nolint:exhaustruct
+	http.SetCookie(w, &http.Cookie{ //gosec:disable G124, nolint:exhaustruct
 		Name:     stateCookieName,
 		Value:    "",
 		Path:     sm.basePath + "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   isSecureRequest(c),
+		Secure:   isSecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 
 	return nil
 }
 
-func (sm *SessionManager) ExchangeCode(c echo.Context, provider *OIDCProvider) (*oauth2.Token, error) {
-	code := c.QueryParam("code")
+func (sm *SessionManager) ExchangeCode(r *http.Request, provider *OIDCProvider) (*oauth2.Token, error) {
+	code := r.URL.Query().Get("code")
 	if code == "" {
 		return nil, fmt.Errorf("missing authorization code") //nolint:goerr113
 	}
 
-	token, err := provider.Exchange(c.Request().Context(), code)
+	token, err := provider.Exchange(r.Context(), code)
 	if err != nil {
 		return nil, fmt.Errorf("token exchange | %w", err)
 	}
@@ -278,12 +279,31 @@ func (sm *SessionManager) ExchangeCode(c echo.Context, provider *OIDCProvider) (
 	return token, nil
 }
 
-func isSecureRequest(c echo.Context) bool {
-	if c.Scheme() == "https" {
-		return true
+func isSecureRequest(r *http.Request) bool {
+	return requestScheme(r) == "https"
+}
+
+// requestScheme trusts the proxy headers in the order echo.Context.Scheme did.
+func requestScheme(r *http.Request) string {
+	if r.TLS != nil {
+		return "https"
 	}
 
-	return c.Request().Header.Get("X-Forwarded-Proto") == "https"
+	for _, h := range []string{"X-Forwarded-Proto", "X-Forwarded-Protocol"} {
+		if v := r.Header.Get(h); v != "" {
+			return v
+		}
+	}
+
+	if r.Header.Get("X-Forwarded-Ssl") == "on" {
+		return "https"
+	}
+
+	if v := r.Header.Get("X-Url-Scheme"); v != "" {
+		return v
+	}
+
+	return "http"
 }
 
 func generateRandomString(nBytes int) (string, error) {

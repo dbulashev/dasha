@@ -5,28 +5,28 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/internal/config"
+	"github.com/dbulashev/dasha/internal/httpx"
 )
 
 var (
-	errUnauthorized     = echo.NewHTTPError(http.StatusUnauthorized, "unauthorized")
-	errForbidden        = echo.NewHTTPError(http.StatusForbidden, "forbidden")
-	errRateLimitExceed  = echo.NewHTTPError(http.StatusTooManyRequests, "rate limit exceeded")
-	errHTTPSRequired    = echo.NewHTTPError(http.StatusForbidden, "HTTPS required")
-	errOIDCUnavailable  = echo.NewHTTPError(http.StatusServiceUnavailable, "OIDC provider not available")
-	errInvalidState     = echo.NewHTTPError(http.StatusBadRequest, "invalid state")
-	errNoActiveSession  = echo.NewHTTPError(http.StatusUnauthorized, "no active session")
-	errAuthorizationErr = echo.NewHTTPError(http.StatusInternalServerError, "authorization error")
+	errUnauthorized     = httpx.NewError(http.StatusUnauthorized, "unauthorized")
+	errForbidden        = httpx.NewError(http.StatusForbidden, "forbidden")
+	errRateLimitExceed  = httpx.NewError(http.StatusTooManyRequests, "rate limit exceeded")
+	errHTTPSRequired    = httpx.NewError(http.StatusForbidden, "HTTPS required")
+	errOIDCUnavailable  = httpx.NewError(http.StatusServiceUnavailable, "OIDC provider not available")
+	errInvalidState     = httpx.NewError(http.StatusBadRequest, "invalid state")
+	errNoActiveSession  = httpx.NewError(http.StatusUnauthorized, "no active session")
+	errAuthorizationErr = httpx.NewError(http.StatusInternalServerError, "authorization error")
 )
 
 type Middlewares struct {
-	RequireHTTPS echo.MiddlewareFunc
-	RateLimit    echo.MiddlewareFunc
-	Auth         echo.MiddlewareFunc
-	Casbin       echo.MiddlewareFunc
+	RequireHTTPS httpx.Middleware
+	RateLimit    httpx.Middleware
+	Auth         httpx.Middleware
+	Casbin       httpx.Middleware
 
 	OIDCProvider   *OIDCProvider
 	SessionManager *SessionManager
@@ -95,32 +95,22 @@ type UserContext struct {
 	AuthMethod Method
 }
 
-const userContextKey = "auth_user"
-
 type ctxUserKey struct{}
 
-func GetUser(c echo.Context) *UserContext {
-	u, ok := c.Get(userContextKey).(*UserContext)
-	if !ok {
-		return nil
-	}
-
-	return u
+func GetUser(r *http.Request) *UserContext {
+	return UserFromContext(r.Context())
 }
 
-// UserFromContext returns the authenticated user from a stdlib context.
-// Populated by SetUser so strict-server handlers (which receive context.Context,
-// not echo.Context) can still identify the caller.
+// UserFromContext returns the authenticated user put by SetUser; strict-server
+// handlers receive only the context.
 func UserFromContext(ctx context.Context) *UserContext {
 	u, _ := ctx.Value(ctxUserKey{}).(*UserContext)
 	return u
 }
 
-func SetUser(c echo.Context, u *UserContext) {
-	c.Set(userContextKey, u)
-
-	req := c.Request()
-	c.SetRequest(req.WithContext(context.WithValue(req.Context(), ctxUserKey{}, u)))
+// SetUser returns r carrying u; the middleware passes it on instead of r.
+func SetUser(r *http.Request, u *UserContext) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), ctxUserKey{}, u))
 }
 
 // PATResolver resolves a presented X-API-Key to a user via a personal access

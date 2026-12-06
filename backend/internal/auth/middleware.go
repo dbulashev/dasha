@@ -3,13 +3,13 @@ package auth
 import (
 	"crypto/subtle"
 	"net/http"
+	"slices"
 	"strings"
 
-	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/internal/config"
-	"slices"
+	"github.com/dbulashev/dasha/internal/httpx"
 )
 
 func NewAuthMiddleware(
@@ -18,7 +18,7 @@ func NewAuthMiddleware(
 	sm *SessionManager,
 	resolver PATResolver,
 	logger *zap.Logger,
-) echo.MiddlewareFunc {
+) httpx.Middleware {
 	switch cfg.Mode {
 	case config.AuthModeToken:
 		return tokenMiddleware(cfg.Tokens, resolver, logger)
@@ -32,8 +32,8 @@ func NewAuthMiddleware(
 // resolveAPIKey authenticates the X-API-Key header: static config tokens first
 // (constant-time), then a personal access token via the resolver. Returns nil
 // when the header is absent or matches nothing.
-func resolveAPIKey(c echo.Context, tokens []config.AuthToken, resolver PATResolver, logger *zap.Logger) *UserContext {
-	apiKey := c.Request().Header.Get("X-API-Key")
+func resolveAPIKey(r *http.Request, tokens []config.AuthToken, resolver PATResolver, logger *zap.Logger) *UserContext {
+	apiKey := r.Header.Get("X-API-Key")
 	if apiKey == "" {
 		return nil
 	}
@@ -45,7 +45,7 @@ func resolveAPIKey(c echo.Context, tokens []config.AuthToken, resolver PATResolv
 	}
 
 	if resolver != nil {
-		if user, ok := resolver.ResolveToken(c.Request().Context(), apiKey); ok {
+		if user, ok := resolver.ResolveToken(r.Context(), apiKey); ok {
 			logger.Debug("authenticated via personal access token", zap.String("subject", user.Name))
 
 			return user
@@ -55,39 +55,37 @@ func resolveAPIKey(c echo.Context, tokens []config.AuthToken, resolver PATResolv
 	return nil
 }
 
-func noopMiddleware() echo.MiddlewareFunc {
-	return func(next echo.HandlerFunc) echo.HandlerFunc {
+func noopMiddleware() httpx.Middleware {
+	return func(next httpx.HandlerFunc) httpx.HandlerFunc {
 		return next
 	}
 }
 
-func requireHTTPSMiddleware(enabled bool) echo.MiddlewareFunc {
+func requireHTTPSMiddleware(enabled bool) httpx.Middleware {
 	if !enabled {
 		return noopMiddleware()
 	}
 
-	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			if !isSecureRequest(c) {
+	return func(next httpx.HandlerFunc) httpx.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) error {
+			if !isSecureRequest(r) {
 				return errHTTPSRequired
 			}
 
-			return next(c)
+			return next(w, r)
 		}
 	}
 }
 
-func tokenMiddleware(tokens []config.AuthToken, resolver PATResolver, logger *zap.Logger) echo.MiddlewareFunc {
-	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			user := resolveAPIKey(c, tokens, resolver, logger)
+func tokenMiddleware(tokens []config.AuthToken, resolver PATResolver, logger *zap.Logger) httpx.Middleware {
+	return func(next httpx.HandlerFunc) httpx.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) error {
+			user := resolveAPIKey(r, tokens, resolver, logger)
 			if user == nil {
 				return errUnauthorized
 			}
 
-			SetUser(c, user)
-
-			return next(c)
+			return next(w, SetUser(r, user))
 		}
 	}
 }
@@ -98,37 +96,34 @@ func oidcMiddleware(
 	sm *SessionManager,
 	resolver PATResolver,
 	logger *zap.Logger,
-) echo.MiddlewareFunc {
-	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			if c.Request().Header.Get("X-API-Key") != "" {
-				user := resolveAPIKey(c, tokens, resolver, logger)
+) httpx.Middleware {
+	return func(next httpx.HandlerFunc) httpx.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) error {
+			if r.Header.Get("X-API-Key") != "" {
+				user := resolveAPIKey(r, tokens, resolver, logger)
 				if user == nil {
 					return errUnauthorized
 				}
 
-				SetUser(c, user)
-
-				return next(c)
+				return next(w, SetUser(r, user))
 			}
 
 			if provider == nil || sm == nil {
 				return errOIDCUnavailable
 			}
 
-			user, err := sm.ValidateAndRefresh(c, provider)
+			user, err := sm.ValidateAndRefresh(w, r, provider)
 			if err != nil {
-				if isAPIRequest(c) {
+				if isAPIRequest(r) {
 					return errUnauthorized
 				}
 
-				return c.Redirect(http.StatusFound, sm.basePath+"/auth/login")
+				return httpx.Redirect(w, http.StatusFound, sm.basePath+"/auth/login")
 			}
 
 			logger.Debug("authenticated via OIDC session", zap.String("user", user.Name))
-			SetUser(c, user)
 
-			return next(c)
+			return next(w, SetUser(r, user))
 		}
 	}
 }
@@ -147,33 +142,37 @@ func validateToken(tokens []config.AuthToken, apiKey string) *UserContext {
 	return nil
 }
 
-func isAPIRequest(c echo.Context) bool {
-	return strings.HasPrefix(c.Request().URL.Path, "/api/")
+func isAPIRequest(r *http.Request) bool {
+	return strings.HasPrefix(r.URL.Path, "/api/")
 }
 
-func SkipAuth(mw echo.MiddlewareFunc, paths ...string) echo.MiddlewareFunc {
-	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			if slices.Contains(paths, c.Request().URL.Path) {
-				return next(c)
+func SkipAuth(mw httpx.Middleware, paths ...string) httpx.Middleware {
+	return func(next httpx.HandlerFunc) httpx.HandlerFunc {
+		wrapped := mw(next)
+
+		return func(w http.ResponseWriter, r *http.Request) error {
+			if slices.Contains(paths, r.URL.Path) {
+				return next(w, r)
 			}
 
-			return mw(next)(c)
+			return wrapped(w, r)
 		}
 	}
 }
 
-func SkipAuthPrefix(mw echo.MiddlewareFunc, prefixes ...string) echo.MiddlewareFunc {
-	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			path := c.Request().URL.Path
+func SkipAuthPrefix(mw httpx.Middleware, prefixes ...string) httpx.Middleware {
+	return func(next httpx.HandlerFunc) httpx.HandlerFunc {
+		wrapped := mw(next)
+
+		return func(w http.ResponseWriter, r *http.Request) error {
+			path := r.URL.Path
 			for _, prefix := range prefixes {
 				if strings.HasPrefix(path, prefix) {
-					return next(c)
+					return next(w, r)
 				}
 			}
 
-			return mw(next)(c)
+			return wrapped(w, r)
 		}
 	}
 }

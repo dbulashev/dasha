@@ -9,9 +9,8 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
-	"github.com/labstack/echo/v4"
-	strictecho "github.com/oapi-codegen/runtime/strictmiddleware/echo"
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 
@@ -20,11 +19,16 @@ import (
 	"github.com/dbulashev/dasha/internal/config"
 	"github.com/dbulashev/dasha/internal/deps"
 	"github.com/dbulashev/dasha/internal/http"
+	"github.com/dbulashev/dasha/internal/httpx"
 	"github.com/dbulashev/dasha/internal/piicatalog"
 	"github.com/dbulashev/dasha/internal/repository"
 	"github.com/dbulashev/dasha/internal/storage"
 	"github.com/dbulashev/dasha/internal/version"
 )
+
+// shutdownTimeout stays under the Helm chart's terminationGracePeriodSeconds (30s),
+// so in-flight requests are cut by us rather than by SIGKILL.
+const shutdownTimeout = 25 * time.Second
 
 func main() {
 	ctx, cancel := signal.NotifyContext(
@@ -225,8 +229,6 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	var mw []strictecho.StrictEchoMiddlewareFunc
-
 	st, err := storage.New(cmd.Context(), container.Config().Storage, serverLogger)
 	if err != nil {
 		serverLogger.Fatal("failed to initialize storage", zap.Error(err))
@@ -263,8 +265,8 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 		},
 		auth.RateLimitGroup{User: logSearch.RateLimit, Admin: logSearch.AdminRateLimit},
 		groups,
-		func(c echo.Context) string {
-			return logsSvc.SourceName(c.Request().Context(), c.QueryParam("cluster_name"))
+		func(r *nethttp.Request) string {
+			return logsSvc.SourceName(r.Context(), r.URL.Query().Get("cluster_name"))
 		},
 		logger,
 	)
@@ -284,24 +286,26 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 
 	defer compareRL.Stop()
 
-	logsRateLimit := func(next echo.HandlerFunc) echo.HandlerFunc {
+	logsRateLimit := func(next httpx.HandlerFunc) httpx.HandlerFunc {
 		return logsRL.Middleware(compareRL.Middleware(next))
 	}
 
 	d := http.NewDashaHandlers(
 		container.Config(), container.Repository(), container.Metrics(), logsSvc, container.HandlerServices(),
 	)
+	httpServerCfg := container.Config().HTTPServer
+
 	piiGate := auth.NewPIICatalogGate(container.Config().PIICatalog, serverLogger)
 	svc := http.New(
-		d, mw, authMW.RequireHTTPS, authMW.RateLimit, logsRateLimit, authMW.Auth, authMW.Casbin, piiGate, logger,
+		d, authMW.RequireHTTPS, authMW.RateLimit, logsRateLimit, authMW.Auth, authMW.Casbin, piiGate, logger,
+		http.WithTimeouts(httpServerCfg),
 	)
 	svc.WithBasePath(container.Config().BasePath)
 
 	if container.Config().Auth.Mode == config.AuthModeOIDC {
-		auth.RegisterBFFRoutes(svc.Echo, authMW.OIDCProvider, authMW.SessionManager, deps.NewLoginRecorder(st), logger)
+		auth.RegisterBFFRoutes(svc.Mux, authMW.OIDCProvider, authMW.SessionManager, deps.NewLoginRecorder(st), logger)
 	}
 
-	httpServerCfg := container.Config().HTTPServer
 	if httpServerCfg.WriteCutsRead() {
 		serverLogger.Warn("http_server.write_timeout is shorter than read_timeout: "+
 			"a slow request body can leave no time to write the response",
@@ -313,7 +317,7 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 
 	wg.Go(
 		func() {
-			if err := svc.Serve(http.WithTimeouts(httpServerCfg)); err != nil && !errors.Is(err, nethttp.ErrServerClosed) {
+			if err := svc.Serve(); err != nil && !errors.Is(err, nethttp.ErrServerClosed) {
 				serverLogger.Fatal("unexpected error", zap.Error(err))
 			}
 		})
@@ -327,9 +331,16 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 
 	<-cmd.Context().Done()
 
-	err = svc.Echo.Shutdown(cmd.Context())
-	if err != nil {
-		serverLogger.Fatal("unexpected error", zap.Error(err))
+	// The signal has already cancelled cmd.Context(), so draining needs a context of its own.
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.WithoutCancel(cmd.Context()), shutdownTimeout)
+	defer cancelShutdown()
+
+	if shutdownErr := svc.Shutdown(shutdownCtx); shutdownErr != nil {
+		serverLogger.Warn("graceful shutdown did not finish, closing remaining connections", zap.Error(shutdownErr))
+
+		if closeErr := svc.Close(); closeErr != nil {
+			serverLogger.Warn("close HTTP server", zap.Error(closeErr))
+		}
 	}
 
 	wg.Wait()
