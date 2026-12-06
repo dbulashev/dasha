@@ -19,6 +19,10 @@ type Collector struct {
 	window  string // rate window for counter signals, e.g. "5m"
 	exclude string // role-exclusion label fragment for per-role signals (may be empty)
 	log     *zap.Logger
+
+	// datasource names the datasource client belongs to; empty when the
+	// collector is not bound to one (see resolveOn).
+	datasource string
 }
 
 // BatchLimits bounds one glued datasource request and how many run at once.
@@ -214,7 +218,7 @@ func (co *Collector) plan(ctx context.Context, keys []batchKey) ([]batchItem, ma
 
 			var err error
 
-			rt, err = co.matcher.ResolveCtx(ctx, co.client, k.Target.Cluster, k.Target.Instance, false)
+			rt, err = co.matcher.resolveOn(ctx, co.datasource, co.client, k.Target.Cluster, k.Target.Instance, false)
 			if err != nil {
 				resolveErr[k.Target] = err
 				errs[k] = err
@@ -246,7 +250,7 @@ func (co *Collector) plan(ctx context.Context, keys []batchKey) ([]batchItem, ma
 // Range collects the given signals over r and aligns them into per-timestamp
 // Signals sorted ascending.
 func (co *Collector) Range(ctx context.Context, cluster, instance string, r Range, sigs ...SignalKind) ([]Signals, error) {
-	rt, err := co.matcher.ResolveCtx(ctx, co.client, cluster, instance, false)
+	rt, err := co.matcher.resolveOn(ctx, co.datasource, co.client, cluster, instance, false)
 	if err != nil {
 		return nil, err
 	}

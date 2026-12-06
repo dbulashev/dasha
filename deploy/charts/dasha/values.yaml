@@ -153,6 +153,7 @@ config:
   #      - postgres
   #    hosts:
   #      - pg-host.example.com
+  #    # metrics_datasource: onprem  # health_score.metrics.datasources key; default if unset
   discovery: {}
   #  yandex_mdb_prod:
   #    type: yandex-mdb
@@ -166,6 +167,7 @@ config:
   #        - name: ".*"
   #  onprem_prod:                 # entry name = cluster name; databases come from the cluster itself
   #    type: postgres
+  #    # metrics_datasource: onprem  # every cluster of this entry reads metrics from it
   #    config:
   #      hosts: [pg-01.example.com, pg-02.example.com]
   #      port: "5432"
@@ -223,6 +225,23 @@ config:
   #       #   # password_from_env: DASHA_METRICS_DATASOURCE_PASSWORD
   #       #   # token / password               # inline alternative (avoid — lands in the ConfigMap)
   #       # Provide the env vars via secrets.existingSecret or secrets.externalSecret.data below.
+  #
+  #     # Extra VictoriaMetrics, one per environment. Bind a cluster with
+  #     # metrics_datasource: <name> in clusters[] or in a discovery entry (next to
+  #     # type); a targets[] entry overrides it with datasource: <name> | default.
+  #     # datasources:
+  #     #   onprem:                          # lowercase; "default" is reserved
+  #     #     url: "http://vmselect-dc.monitoring.svc:8481/select/0/prometheus"
+  #     #     auth:
+  #     #       type: basic
+  #     #       username: dasha
+  #     #       password_from_env: DASHA_METRICS_ONPREM_PASSWORD
+  #     #     # timeout, max_query_bytes, max_concurrency: inherited from datasource
+  #     #     # url and auth: not inherited
+  #     #     providers_default:             # unset roles come from providers_default below
+  #     #       core: postgres_exporter
+  #     #       pooler: none
+  #     #       host: node_exporter
   #
   #     # Which provider feeds each role: core = PG internals, pooler, host.
   #     providers_default:
@@ -331,6 +350,10 @@ secrets:
     #    remoteRef:
     #      key: dasha/metrics
     #      property: datasource_token
+    #  - secretKey: DASHA_METRICS_ONPREM_PASSWORD
+    #    remoteRef:
+    #      key: dasha/metrics
+    #      property: onprem_password
     #  # Snapshot storage DSNs (service role for DML, migration role for DDL)
     #  - secretKey: DASHA_STORAGE_DSN
     #    remoteRef:

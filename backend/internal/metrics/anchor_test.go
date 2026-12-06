@@ -277,7 +277,7 @@ func TestResolveCtx_ErrorCachedBriefly(t *testing.T) {
 		t.Error("failed fresh lookup overwrote the cached anchor")
 	}
 
-	m.anchors = map[Provider]anchorSnap{}
+	m.anchors = map[anchorKey]anchorSnap{}
 	client.err = errors.New("boom")
 	_, _ = m.ResolveCtx(ctx, client, "self", "db1", false)
 	client.err = nil
@@ -437,7 +437,7 @@ func TestService_ValidateTargetMissingSignals(t *testing.T) {
 		return 1, true
 	}}
 
-	s := newService(cfg, m, client, nil)
+	s := newService(cfg, m, map[string]DatasourceClient{DefaultDatasource: client}, nil)
 
 	diag, err := s.ValidateTarget(context.Background(), "self", "db1")
 	if err != nil {

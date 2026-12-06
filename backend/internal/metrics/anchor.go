@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -36,6 +37,13 @@ var anchorSpecs = map[Provider]anchorSpec{
 	},
 }
 
+// anchorKey scopes anchor series to one datasource: each VictoriaMetrics sees
+// only its own scrapes.
+type anchorKey struct {
+	Datasource string
+	Provider   Provider
+}
+
 type anchorSnap struct {
 	samples []Sample
 	expires time.Time
@@ -56,13 +64,32 @@ func (m *Matcher) usesAnchor(p Provider) bool {
 	return ok && m.cfg.Selectors[string(p)] == exporterFallbackSelector
 }
 
+// ErrTargetRebound is returned when a target's datasource binding changed after
+// its datasource was chosen; the next request routes it to the new one.
+var ErrTargetRebound = errors.New("metrics: target moved to another datasource")
+
 // ResolveCtx is Resolve plus the anchor lookup: a role served by a stock
 // exporter gets the instance/job of the one scrape whose address metric names
 // this host. fresh bypasses the anchor cache.
 func (m *Matcher) ResolveCtx(ctx context.Context, c DatasourceClient, cluster, instance string, fresh bool) (ResolvedTarget, error) {
+	return m.resolveOn(ctx, "", c, cluster, instance, fresh)
+}
+
+// resolveOn is ResolveCtx with c being the client of datasource ds. The anchors
+// are cached under ds, so a target now bound elsewhere is refused rather than
+// looked up in, and cached for, the wrong datasource. An empty ds trusts the
+// target's binding.
+func (m *Matcher) resolveOn(ctx context.Context, ds string, c DatasourceClient, cluster, instance string, fresh bool) (ResolvedTarget, error) {
 	rt, err := m.Resolve(cluster, instance)
 	if err != nil {
 		return rt, err
+	}
+
+	switch {
+	case ds == "":
+		ds = rt.Datasource
+	case rt.Datasource != ds:
+		return ResolvedTarget{}, fmt.Errorf("%w: %s/%s", ErrTargetRebound, cluster, instance)
 	}
 
 	for _, a := range roleAssignments(rt.Providers) {
@@ -70,7 +97,7 @@ func (m *Matcher) ResolveCtx(ctx context.Context, c DatasourceClient, cluster, i
 			continue
 		}
 
-		samples, ok := m.anchorSamples(ctx, c, a.provider, fresh)
+		samples, ok := m.anchorSamples(ctx, c, anchorKey{ds, a.provider}, fresh)
 		if !ok {
 			continue
 		}
@@ -89,12 +116,12 @@ func (m *Matcher) ResolveCtx(ctx context.Context, c DatasourceClient, cluster, i
 
 // anchorSamples returns the provider's anchor series. A datasource failure on a
 // non-fresh call is cached; meanwhile the role falls back to its template.
-func (m *Matcher) anchorSamples(ctx context.Context, c DatasourceClient, p Provider, fresh bool) ([]Sample, bool) {
+func (m *Matcher) anchorSamples(ctx context.Context, c DatasourceClient, key anchorKey, fresh bool) ([]Sample, bool) {
 	now := m.now()
 
 	if !fresh {
 		m.anchorMu.Lock()
-		snap, ok := m.anchors[p]
+		snap, ok := m.anchors[key]
 		m.anchorMu.Unlock()
 
 		if ok && now.Before(snap.expires) {
@@ -102,11 +129,11 @@ func (m *Matcher) anchorSamples(ctx context.Context, c DatasourceClient, p Provi
 		}
 	}
 
-	samples, err := c.QueryInstant(ctx, anchorSpecs[p].query, time.Time{})
+	samples, err := c.QueryInstant(ctx, anchorSpecs[key.Provider].query, time.Time{})
 	if err != nil {
 		if !fresh && ctx.Err() == nil {
 			m.anchorMu.Lock()
-			m.anchors[p] = anchorSnap{failed: true, expires: now.Add(anchorErrorTTL)}
+			m.anchors[key] = anchorSnap{failed: true, expires: now.Add(anchorErrorTTL)}
 			m.anchorMu.Unlock()
 		}
 
@@ -114,7 +141,7 @@ func (m *Matcher) anchorSamples(ctx context.Context, c DatasourceClient, p Provi
 	}
 
 	m.anchorMu.Lock()
-	m.anchors[p] = anchorSnap{samples: samples, expires: now.Add(anchorTTL)}
+	m.anchors[key] = anchorSnap{samples: samples, expires: now.Add(anchorTTL)}
 	m.anchorMu.Unlock()
 
 	return samples, true
