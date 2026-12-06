@@ -157,6 +157,11 @@ type Cluster struct {
 	// logs. Empty falls back to the default source, then to the implicit
 	// binding of a discovery provider.
 	LogSource string `mapstructure:"log_source"`
+
+	// MetricsDatasource names the entry in health_score.metrics.datasources
+	// serving this cluster's metrics; empty means the default datasource.
+	// Discovered clusters get it from their discovery entry.
+	MetricsDatasource string `mapstructure:"metrics_datasource"`
 }
 
 // HostMeta holds per-host attributes a discovery source knows about.
@@ -208,8 +213,13 @@ type YandexMDBConfig struct {
 // kept raw: every discovery type has its own shape and decodes the block into
 // its own struct via DecodeDiscoveryConfig.
 type DiscoveryEntry struct {
-	Type   string         `mapstructure:"type"`
-	Config map[string]any `mapstructure:"config"`
+	Type string `mapstructure:"type"`
+
+	// MetricsDatasource binds every cluster of the entry to a metrics
+	// datasource. It sits beside type, not in config: each provider decodes
+	// config into its own struct and would warn about the extra key.
+	MetricsDatasource string         `mapstructure:"metrics_datasource"`
+	Config            map[string]any `mapstructure:"config"`
 }
 
 // DecodeDiscoveryConfig decodes a raw discovery config block into a provider's
@@ -836,6 +846,29 @@ func (c HealthScoreConfig) Validate() error {
 
 	if err := c.Fleet.Validate(); err != nil {
 		return fmt.Errorf("fleet: %w", err)
+	}
+
+	return nil
+}
+
+// ValidateBindings checks that every metrics_datasource of a static cluster or
+// a discovery entry names a defined datasource. Disabled metrics are not
+// checked, like the rest of the block.
+func (c HealthScoreConfig) ValidateBindings(clusters []Cluster, discovery map[string]DiscoveryEntry) error {
+	if !c.Metrics.Enabled {
+		return nil
+	}
+
+	for _, cl := range clusters {
+		if !c.Metrics.HasDatasource(cl.MetricsDatasource) {
+			return fmt.Errorf("clusters.%s: %s", cl.Name, metrics.UndefinedDatasource("metrics_datasource", cl.MetricsDatasource))
+		}
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(discovery)) {
+		if ds := discovery[name].MetricsDatasource; !c.Metrics.HasDatasource(ds) {
+			return fmt.Errorf("discovery.%s: %s", name, metrics.UndefinedDatasource("metrics_datasource", ds))
+		}
 	}
 
 	return nil

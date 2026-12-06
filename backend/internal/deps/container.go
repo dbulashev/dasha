@@ -154,6 +154,7 @@ func (p clusterMetaProvider) LookupMeta(cluster, instance string) (metrics.Disco
 					Alias:      c.HostMeta[h].Alias,
 					Address:    c.HostMeta[h].Address,
 					Port:       cmp.Or(c.HostMeta[h].Port, c.Port),
+					Datasource: c.MetricsDatasource,
 				}, true
 			}
 		}
@@ -636,6 +637,18 @@ func provideConfig() (*config.Config, error) {
 		c.HealthScore.Metrics.Datasource.Auth.Password = os.Getenv(env)
 	}
 
+	for name, ds := range c.HealthScore.Metrics.Datasources {
+		if ds.Auth.TokenFromEnv != "" {
+			ds.Auth.Token = os.Getenv(ds.Auth.TokenFromEnv)
+		}
+
+		if ds.Auth.PasswordFromEnv != "" {
+			ds.Auth.Password = os.Getenv(ds.Auth.PasswordFromEnv)
+		}
+
+		c.HealthScore.Metrics.Datasources[name] = ds
+	}
+
 	for name, src := range c.LogSearch.Sources {
 		// An unset variable leaves an inline value alone; the credential checks
 		// in LogSearch.Validate then report whatever is still missing.
@@ -673,6 +686,10 @@ func provideConfig() (*config.Config, error) {
 	}
 
 	if err := c.HealthScore.Metrics.Validate(); err != nil {
+		return nil, fmt.Errorf("provideConfig | health_score.metrics: %w", err)
+	}
+
+	if err := c.HealthScore.ValidateBindings(c.Clusters, c.Discovery); err != nil {
 		return nil, fmt.Errorf("provideConfig | health_score.metrics: %w", err)
 	}
 

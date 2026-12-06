@@ -47,6 +47,7 @@ type DiscoveryMeta struct {
 	Alias      string            // host display name, e.g. the Patroni member name
 	Address    string            // address to connect to; empty: the instance name itself
 	Port       string            // PostgreSQL port; empty: 5432
+	Datasource string            // metrics_datasource binding; empty: default
 }
 
 // MetadataProvider supplies DiscoveryMeta for a Dasha (cluster, instance), so
@@ -109,7 +110,7 @@ func (m *Matcher) Resolve(cluster, instance string) (ResolvedTarget, error) {
 				Container: t.Container,
 				Instance:  instance,
 				HostShort: shortHost(t.Host),
-				Providers: m.cfg.providersFor(t),
+				Providers: m.cfg.providersFor(DefaultDatasource, t),
 			}, nil
 		}
 	}
@@ -122,14 +123,14 @@ func (m *Matcher) Resolve(cluster, instance string) (ResolvedTarget, error) {
 			switch {
 			case isDiscovered(md.Source) && m.cfg.autoMapEnabled():
 				return m.deriveTarget(cluster, instance, md), nil
-			case !isDiscovered(md.Source) && m.cfg.autoMapStaticEnabled():
+			case !isDiscovered(md.Source) && m.cfg.autoMapStaticEnabled(DefaultDatasource):
 				return ResolvedTarget{
 					Cluster:   cluster,
 					Host:      instance,
 					Instance:  instance,
 					HostShort: shortHost(instance),
 					Port:      cmp.Or(md.Port, defaultPGPort),
-					Providers: m.cfg.providersFor(nil),
+					Providers: m.cfg.providersFor(DefaultDatasource, nil),
 				}, nil
 			}
 		}
@@ -161,7 +162,7 @@ func (m *Matcher) deriveTarget(cluster, instance string, md DiscoveryMeta) Resol
 			Instance:  instance,
 			HostShort: shortHost(host),
 			Port:      cmp.Or(md.Port, defaultPGPort),
-			Providers: m.cfg.providersFor(nil),
+			Providers: m.cfg.providersFor(DefaultDatasource, nil),
 		}
 	}
 
@@ -175,7 +176,7 @@ func (m *Matcher) deriveTarget(cluster, instance string, md DiscoveryMeta) Resol
 		Instance:  instance,
 		HostShort: shortHost(instance),
 		Port:      cmp.Or(md.Port, defaultPGPort),
-		Providers: m.cfg.providersFor(nil),
+		Providers: m.cfg.providersFor(DefaultDatasource, nil),
 	}
 }
 

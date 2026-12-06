@@ -10,6 +10,8 @@ package metrics
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -50,6 +52,11 @@ type Config struct {
 	Selectors  map[string]string `mapstructure:"selectors"` // selector-key -> Go-template
 	Targets    []TargetMapping   `mapstructure:"targets"`
 
+	// Datasources are extra VictoriaMetrics endpoints keyed by name; clusters,
+	// discovery entries and targets[] bind to one by that name. "default" is
+	// reserved for the Datasource block.
+	Datasources map[string]NamedDatasource `mapstructure:"datasources"`
+
 	// RoleLabel is the series label carrying the per-connection role/user name on
 	// YC native role metrics (postgres_role_sessions / postgres_role_conn_limit).
 	// Default "query_type". Used to drop service roles from role-connection
@@ -80,9 +87,9 @@ func (c Config) autoMapEnabled() bool {
 	return c.AutoMapDiscovered == nil || *c.AutoMapDiscovered
 }
 
-// autoMapStaticEnabled applies only with postgres_exporter as core.
-func (c Config) autoMapStaticEnabled() bool {
-	return (c.AutoMapStatic == nil || *c.AutoMapStatic) && c.Providers.Core == ProviderPostgresExporter
+// autoMapStaticEnabled applies only with postgres_exporter as the datasource's core.
+func (c Config) autoMapStaticEnabled(ds string) bool {
+	return (c.AutoMapStatic == nil || *c.AutoMapStatic) && c.providersFor(ds, nil).Core == ProviderPostgresExporter
 }
 
 // envLabelKey is the discovery label feeding {{.Env}} for auto-mapped targets.
@@ -120,6 +127,21 @@ type DatasourceConfig struct {
 	MaxQueryBytes  int `mapstructure:"max_query_bytes"`
 	MaxConcurrency int `mapstructure:"max_concurrency"`
 }
+
+// DefaultDatasource names the Datasource block; an empty binding means it too.
+const DefaultDatasource = "default"
+
+// NamedDatasource is an extra datasource. Unset timeout and limits inherit the
+// default datasource block; url and auth do not. An unset providers_default
+// role inherits the global one when providers are chosen.
+type NamedDatasource struct {
+	DatasourceConfig `mapstructure:",squash"`
+	Providers        ProvidersConfig `mapstructure:"providers_default"`
+}
+
+// datasourceNameRe keeps names lowercase: viper lowercases map keys, so a
+// reference to "Prod" would silently miss the key "prod".
+var datasourceNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 // AuthConfig holds datasource credentials. Treat token/password as secrets:
 // prefer the *_from_env variants so they are injected from a Secret at runtime
@@ -168,6 +190,10 @@ type TargetMapping struct {
 	Host      string           `mapstructure:"host"`      // -> host label (full FQDN, join key)
 	Container string           `mapstructure:"container"` // -> container label (pgSCV short FQDN)
 	Providers *ProvidersConfig `mapstructure:"providers"` // per-target override
+
+	// Datasource overrides the cluster's binding; "default" pins the target to
+	// the Datasource block.
+	Datasource string `mapstructure:"datasource"`
 }
 
 // Selector-key constants used in the Selectors template map.
@@ -291,6 +317,28 @@ func (c Config) WithDefaults() Config {
 		c.Selectors = map[string]string{}
 	}
 
+	if c.Datasources != nil {
+		named := make(map[string]NamedDatasource, len(c.Datasources))
+
+		for name, ds := range c.Datasources {
+			if ds.Timeout <= 0 {
+				ds.Timeout = c.Datasource.Timeout
+			}
+
+			if ds.MaxQueryBytes <= 0 {
+				ds.MaxQueryBytes = c.Datasource.MaxQueryBytes
+			}
+
+			if ds.MaxConcurrency <= 0 {
+				ds.MaxConcurrency = c.Datasource.MaxConcurrency
+			}
+
+			named[name] = ds
+		}
+
+		c.Datasources = named
+	}
+
 	for k, v := range d.Selectors {
 		if c.Selectors[k] == "" {
 			c.Selectors[k] = v
@@ -321,12 +369,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("%w: baseline.cache_ttl must be at least 1m", ErrInvalidConfig)
 	}
 
-	if c.Datasource.MaxQueryBytes < 1024 {
-		return fmt.Errorf("%w: datasource.max_query_bytes must be at least 1024", ErrInvalidConfig)
-	}
-
-	if c.Datasource.MaxConcurrency < 1 {
-		return fmt.Errorf("%w: datasource.max_concurrency must be at least 1", ErrInvalidConfig)
+	if err := validateLimits("datasource", c.Datasource); err != nil {
+		return err
 	}
 
 	for _, k := range []string{SelectorPgSCV, SelectorYCNativeHost, SelectorYCNativePooler, SelectorPgBouncer} {
@@ -339,22 +383,107 @@ func (c Config) Validate() error {
 		return err
 	}
 
-	switch c.Datasource.Auth.Type {
-	case "", "none":
-	case "bearer":
-		if c.Datasource.Auth.Token == "" && c.Datasource.Auth.TokenFromEnv == "" {
-			return fmt.Errorf("%w: datasource.auth.token (or token_from_env) is required for bearer auth", ErrInvalidConfig)
-		}
-	case "basic":
-		if c.Datasource.Auth.Username == "" ||
-			(c.Datasource.Auth.Password == "" && c.Datasource.Auth.PasswordFromEnv == "") {
-			return fmt.Errorf("%w: datasource.auth.username and password (or password_from_env) are required for basic auth", ErrInvalidConfig)
-		}
-	default:
-		return fmt.Errorf("%w: datasource.auth.type %q (want none|bearer|basic)", ErrInvalidConfig, c.Datasource.Auth.Type)
+	if err := validateAuth("datasource.auth", c.Datasource.Auth); err != nil {
+		return err
+	}
+
+	if err := c.validateDatasources(); err != nil {
+		return err
+	}
+
+	return c.validateTargetBindings()
+}
+
+func validateLimits(path string, d DatasourceConfig) error {
+	if d.MaxQueryBytes < 1024 {
+		return fmt.Errorf("%w: %s.max_query_bytes must be at least 1024", ErrInvalidConfig, path)
+	}
+
+	if d.MaxConcurrency < 1 {
+		return fmt.Errorf("%w: %s.max_concurrency must be at least 1", ErrInvalidConfig, path)
 	}
 
 	return nil
+}
+
+func validateAuth(path string, a AuthConfig) error {
+	switch a.Type {
+	case "", "none":
+	case "bearer":
+		if a.Token == "" && a.TokenFromEnv == "" {
+			return fmt.Errorf("%w: %s.token (or token_from_env) is required for bearer auth", ErrInvalidConfig, path)
+		}
+	case "basic":
+		if a.Username == "" || (a.Password == "" && a.PasswordFromEnv == "") {
+			return fmt.Errorf("%w: %s.username and password (or password_from_env) are required for basic auth", ErrInvalidConfig, path)
+		}
+	default:
+		return fmt.Errorf("%w: %s.type %q (want none|bearer|basic)", ErrInvalidConfig, path, a.Type)
+	}
+
+	return nil
+}
+
+func (c Config) validateDatasources() error {
+	for _, name := range slices.Sorted(maps.Keys(c.Datasources)) {
+		ds := c.Datasources[name]
+		path := "datasources." + name
+
+		if name == DefaultDatasource {
+			return fmt.Errorf("%w: %s: name is reserved for the datasource block", ErrInvalidConfig, path)
+		}
+
+		if !datasourceNameRe.MatchString(name) {
+			return fmt.Errorf("%w: %s: name must match %s", ErrInvalidConfig, path, datasourceNameRe)
+		}
+
+		if ds.URL == "" {
+			return fmt.Errorf("%w: %s.url is required", ErrInvalidConfig, path)
+		}
+
+		if err := validateLimits(path, ds.DatasourceConfig); err != nil {
+			return err
+		}
+
+		if err := validateAuth(path+".auth", ds.Auth); err != nil {
+			return err
+		}
+
+		if err := checkProviders(path+".providers_default", ds.Providers); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (c Config) validateTargetBindings() error {
+	for i := range c.Targets {
+		t := &c.Targets[i]
+		if !c.HasDatasource(t.Datasource) {
+			return fmt.Errorf("%w: targets[%d] (%s/%s): %s", ErrInvalidConfig, i, t.Cluster, t.Instance,
+				UndefinedDatasource("datasource", t.Datasource))
+		}
+	}
+
+	return nil
+}
+
+// HasDatasource reports whether a binding resolves: empty and "default" name
+// the Datasource block, anything else must be a key of Datasources.
+func (c Config) HasDatasource(name string) bool {
+	if name == "" || name == DefaultDatasource {
+		return true
+	}
+
+	_, ok := c.Datasources[name]
+
+	return ok
+}
+
+// UndefinedDatasource is the text of a binding to a datasource that does not exist.
+func UndefinedDatasource(field, name string) string {
+	return fmt.Sprintf("%s %q is not defined in health_score.metrics.datasources", field, name)
 }
 
 // exporterRoles lists the roles each stock-exporter provider (and none) may
@@ -407,22 +536,33 @@ func checkProviders(path string, p ProvidersConfig) error {
 	return nil
 }
 
-// providersFor returns the effective role->provider mapping for a target,
-// applying a per-target override on top of the global default.
-func (c Config) providersFor(t *TargetMapping) ProvidersConfig {
+// providersFor returns the effective role->provider mapping for a target on
+// datasource ds: global default, then the datasource's providers_default, then
+// the per-target override, each applied per role.
+func (c Config) providersFor(ds string, t *TargetMapping) ProvidersConfig {
 	p := c.Providers
+	if named, ok := c.Datasources[ds]; ok {
+		p = overrideProviders(p, named.Providers)
+	}
+
 	if t != nil && t.Providers != nil {
-		if t.Providers.Core != "" {
-			p.Core = t.Providers.Core
-		}
+		p = overrideProviders(p, *t.Providers)
+	}
 
-		if t.Providers.Pooler != "" {
-			p.Pooler = t.Providers.Pooler
-		}
+	return p
+}
 
-		if t.Providers.Host != "" {
-			p.Host = t.Providers.Host
-		}
+func overrideProviders(p, o ProvidersConfig) ProvidersConfig {
+	if o.Core != "" {
+		p.Core = o.Core
+	}
+
+	if o.Pooler != "" {
+		p.Pooler = o.Pooler
+	}
+
+	if o.Host != "" {
+		p.Host = o.Host
 	}
 
 	return p
