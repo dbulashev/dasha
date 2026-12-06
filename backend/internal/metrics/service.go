@@ -2,6 +2,9 @@ package metrics
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"maps"
 	"sync"
 	"time"
 
@@ -14,19 +17,31 @@ import (
 // nil when the feature is disabled; all methods are nil-safe enough that callers
 // gate on Enabled() before using the rest.
 type Service struct {
-	cfg     Config
-	matcher *Matcher
-	catalog *QueryCatalog
-	client  DatasourceClient
-	log     *zap.Logger
-
-	collector *Collector
+	cfg      Config
+	matcher  *Matcher
+	catalog  *QueryCatalog
+	backends map[string]*backend
+	log      *zap.Logger
 
 	mu         sync.Mutex
-	baseCache  map[batchKey]baselineEntry
-	baseFlight map[batchKey]chan struct{}
+	baseCache  map[baseKey]baselineEntry
+	baseFlight map[baseKey]chan struct{}
 
 	onFlightWait func() // test hook: called before awaiting another caller's refresh
+}
+
+// backend is everything bound to one datasource; its collector has its own
+// glue size and concurrency limit.
+type backend struct {
+	name      string
+	client    DatasourceClient
+	collector *Collector
+}
+
+// baseKey scopes a cached baseline to the datasource it was read from.
+type baseKey struct {
+	Datasource string
+	batchKey
 }
 
 type baselineEntry struct {
@@ -40,6 +55,17 @@ type RawResult struct {
 	Signals Signals
 	Err     error
 }
+
+// DatasourceError is a failed request to one datasource. Error() omits the
+// name: the text can reach the API, the datasource name must not.
+type DatasourceError struct {
+	Datasource string
+	Err        error
+}
+
+func (e *DatasourceError) Error() string { return e.Err.Error() }
+
+func (e *DatasourceError) Unwrap() error { return e.Err }
 
 // NewService builds the facade from config. Returns (nil, nil) when disabled so
 // the DI container can hand callers a nil that still answers Enabled()==false.
@@ -63,22 +89,39 @@ func NewService(cfg Config, meta MetadataProvider, logger *zap.Logger) (*Service
 		logger = zap.NewNop()
 	}
 
-	return newService(cfg, matcher, NewVMClient(cfg.Datasource, logger), logger), nil
+	clients := make(map[string]DatasourceClient, len(cfg.Datasources)+1)
+	for _, name := range cfg.datasourceNames() {
+		clients[name] = NewVMClient(cfg.datasourceConfig(name), logger.With(zap.String("datasource", name)))
+	}
+
+	return newService(cfg, matcher, clients, logger), nil
 }
 
-func newService(cfg Config, matcher *Matcher, client DatasourceClient, logger *zap.Logger) *Service {
+func newService(cfg Config, matcher *Matcher, clients map[string]DatasourceClient, logger *zap.Logger) *Service {
+	if logger == nil {
+		logger = zap.NewNop()
+	}
+
 	s := &Service{
 		cfg:        cfg,
 		matcher:    matcher,
 		catalog:    NewQueryCatalog(),
-		client:     countingClient{inner: client},
+		backends:   make(map[string]*backend, len(clients)),
 		log:        logger,
-		baseCache:  make(map[batchKey]baselineEntry),
-		baseFlight: make(map[batchKey]chan struct{}),
+		baseCache:  make(map[baseKey]baselineEntry),
+		baseFlight: make(map[baseKey]chan struct{}),
 	}
 
-	limits := BatchLimits{MaxQueryBytes: cfg.Datasource.MaxQueryBytes, MaxConcurrency: cfg.Datasource.MaxConcurrency}
-	s.collector = NewCollector(s.matcher, s.catalog, s.client, "5m", cfg.roleExclusion(), limits, logger)
+	for name, c := range clients {
+		dc := cfg.datasourceConfig(name)
+		client := countingClient{inner: c}
+		limits := BatchLimits{MaxQueryBytes: dc.MaxQueryBytes, MaxConcurrency: dc.MaxConcurrency}
+		s.backends[name] = &backend{
+			name:      name,
+			client:    client,
+			collector: NewCollector(matcher, s.catalog, client, "5m", cfg.roleExclusion(), limits, logger.With(zap.String("datasource", name))),
+		}
+	}
 
 	return s
 }
@@ -91,7 +134,12 @@ func (s *Service) Enabled() bool {
 // ValidateTarget runs label-matching diagnostics for a Dasha target and lists,
 // per matched role, the catalogued signals the datasource did not return.
 func (s *Service) ValidateTarget(ctx context.Context, cluster, instance string) (Diagnostics, error) {
-	diag, err := s.matcher.Validate(ctx, s.client, cluster, instance)
+	b, err := s.backendFor(TargetRef{Cluster: cluster, Instance: instance})
+	if err != nil {
+		return Diagnostics{}, err
+	}
+
+	diag, err := s.matcher.Validate(ctx, b.client, cluster, instance)
 	if err != nil {
 		return diag, err
 	}
@@ -108,9 +156,10 @@ func (s *Service) ValidateTarget(ctx context.Context, cluster, instance string) 
 		return diag, nil
 	}
 
-	got, err := s.collector.Instant(ctx, cluster, instance, time.Now(), sigs...)
+	got, err := b.collector.Instant(ctx, cluster, instance, time.Now(), sigs...)
 	if err != nil {
-		s.log.Warn("metrics: missing-signal check failed", zap.String("target", diag.Target), zap.Error(err))
+		s.log.Warn("metrics: missing-signal check failed",
+			zap.String("target", diag.Target), zap.String("datasource", b.name), zap.Error(err))
 
 		return diag, nil
 	}
@@ -147,10 +196,97 @@ var conditionalSignals = map[SignalKind]bool{
 	SigAvgDeadRatio:   true,
 }
 
-// Collector returns the shared catalog-driven collector; its requests count
-// against one datasource.max_concurrency.
-func (s *Service) Collector() *Collector {
-	return s.collector
+// Shard is the part of a target list served by one datasource.
+type Shard struct {
+	Datasource string
+	Targets    []TargetRef
+}
+
+// Shards groups targets by datasource, default first, then by name; targets
+// keep their input order. It only resolves the targets locally, without
+// querying any datasource. Unmapped targets come back in the error map with
+// ErrTargetNotMapped.
+func (s *Service) Shards(targets []TargetRef) ([]Shard, map[TargetRef]error) {
+	byDS := make(map[string][]TargetRef)
+	errs := make(map[TargetRef]error)
+
+	for _, t := range targets {
+		b, err := s.backendFor(t)
+		if err != nil {
+			errs[t] = err
+
+			continue
+		}
+
+		byDS[b.name] = append(byDS[b.name], t)
+	}
+
+	shards := make([]Shard, 0, len(byDS))
+
+	for _, name := range s.cfg.datasourceNames() {
+		if ts, ok := byDS[name]; ok {
+			shards = append(shards, Shard{Datasource: name, Targets: ts})
+		}
+	}
+
+	return shards, errs
+}
+
+// backendFor resolves the datasource serving t. A binding to a datasource the
+// service does not know leaves the target unmapped.
+func (s *Service) backendFor(t TargetRef) (*backend, error) {
+	rt, err := s.matcher.Resolve(t.Cluster, t.Instance)
+	if err != nil {
+		return nil, err
+	}
+
+	b, ok := s.backends[rt.Datasource]
+	if !ok {
+		s.log.Warn("metrics: target bound to unknown datasource",
+			zap.String("cluster", t.Cluster), zap.String("instance", t.Instance), zap.String("datasource", rt.Datasource))
+
+		return nil, fmt.Errorf("%w: %s/%s: unknown datasource", ErrTargetNotMapped, t.Cluster, t.Instance)
+	}
+
+	return b, nil
+}
+
+// eachShard runs fn for every shard concurrently.
+func eachShard(shards []Shard, fn func(Shard)) {
+	var wg sync.WaitGroup
+
+	for _, sh := range shards {
+		wg.Go(func() { fn(sh) })
+	}
+
+	wg.Wait()
+}
+
+// wrapFailures wraps the shard's request failures in DatasourceError and logs
+// them once per shard. Unmapped targets are left as is.
+func (s *Service) wrapFailures(ds string, errs map[TargetRef]error) {
+	var (
+		first error
+		n     int
+	)
+
+	for t, err := range errs {
+		if errors.Is(err, ErrTargetNotMapped) {
+			continue
+		}
+
+		if first == nil {
+			first = err
+		}
+
+		n++
+		errs[t] = &DatasourceError{Datasource: ds, Err: err}
+	}
+
+	if n > 0 {
+		s.log.Warn("metrics: datasource request failed",
+			zap.String("datasource", ds), zap.Int("targets", n), zap.Error(first))
+	}
 }
 
 // CurrentRaw returns the instant signals as health.RawMetrics with the
@@ -168,14 +304,56 @@ func (s *Service) CurrentRaw(ctx context.Context, cluster, instance string) (hea
 	return r.Raw, r.Signals, r.Err
 }
 
-// InstantMany collects sigs for every target at the current time.
+// InstantMany collects sigs for every target at the current time, each from
+// its own datasource; datasources are queried concurrently.
 func (s *Service) InstantMany(ctx context.Context, targets []TargetRef, sigs ...SignalKind) (map[TargetRef]Signals, map[TargetRef]error) {
-	return s.Collector().InstantMany(ctx, targets, time.Now(), sigs...)
+	shards, errs := s.Shards(targets)
+	out := make(map[TargetRef]Signals, len(targets))
+	at := time.Now()
+
+	var mu sync.Mutex
+
+	eachShard(shards, func(sh Shard) {
+		got, shErrs := s.backends[sh.Datasource].collector.InstantMany(ctx, sh.Targets, at, sigs...)
+		s.wrapFailures(sh.Datasource, shErrs)
+
+		mu.Lock()
+		defer mu.Unlock()
+
+		maps.Copy(out, got)
+		maps.Copy(errs, shErrs)
+	})
+
+	return out, errs
 }
 
-// CurrentRawMany is CurrentRaw for many targets in glued requests.
+// CurrentRawMany is CurrentRaw for many targets in glued requests. Each
+// datasource reads its signals and baselines independently of the others.
 func (s *Service) CurrentRawMany(ctx context.Context, targets []TargetRef) map[TargetRef]RawResult {
-	sigs, errs := s.Collector().InstantMany(ctx, targets, time.Now())
+	shards, errs := s.Shards(targets)
+	out := make(map[TargetRef]RawResult, len(targets))
+
+	for t, err := range errs {
+		out[t] = RawResult{Err: err}
+	}
+
+	var mu sync.Mutex
+
+	eachShard(shards, func(sh Shard) {
+		got := s.currentRawShard(ctx, s.backends[sh.Datasource], sh.Targets)
+
+		mu.Lock()
+		defer mu.Unlock()
+
+		maps.Copy(out, got)
+	})
+
+	return out
+}
+
+func (s *Service) currentRawShard(ctx context.Context, b *backend, targets []TargetRef) map[TargetRef]RawResult {
+	sigs, errs := b.collector.InstantMany(ctx, targets, time.Now())
+	s.wrapFailures(b.name, errs)
 
 	out := make(map[TargetRef]RawResult, len(targets))
 	ok := make([]TargetRef, 0, len(sigs))
@@ -190,7 +368,7 @@ func (s *Service) CurrentRawMany(ctx context.Context, targets []TargetRef) map[T
 		ok = append(ok, t)
 	}
 
-	bases := s.baselines(ctx, targetKeys(ok, []SignalKind{SigLatencyMs, SigSeqScanRate}))
+	bases := s.baselines(ctx, b, targetKeys(ok, []SignalKind{SigLatencyMs, SigSeqScanRate}))
 
 	for _, t := range ok {
 		sig := sigs[t]
@@ -203,16 +381,16 @@ func (s *Service) CurrentRawMany(ctx context.Context, targets []TargetRef) map[T
 	return out
 }
 
-// baselines returns the seasonal baseline per key, refreshing stale ones in one
-// glued range batch at most once per Baseline.CacheTTL. A key already being
-// refreshed by another caller is awaited, not fetched again; if that refresh was
-// cancelled, the key is refreshed again under ctx. A missing or empty baseline
-// disables that regression penalty.
-func (s *Service) baselines(ctx context.Context, keys []batchKey) map[batchKey]Baseline {
+// baselines returns the seasonal baseline per key from datasource b, refreshing
+// stale ones in one glued range batch at most once per Baseline.CacheTTL. A key
+// already being refreshed by another caller is awaited, not fetched again; if
+// that refresh was cancelled, the key is refreshed again under ctx. A missing
+// or empty baseline disables that regression penalty.
+func (s *Service) baselines(ctx context.Context, b *backend, keys []batchKey) map[batchKey]Baseline {
 	out := make(map[batchKey]Baseline, len(keys))
 
-	for pending := s.baselineRound(ctx, keys, out); len(pending) > 0 && ctx.Err() == nil; {
-		pending = s.baselineRound(ctx, pending, out)
+	for pending := s.baselineRound(ctx, b, keys, out); len(pending) > 0 && ctx.Err() == nil; {
+		pending = s.baselineRound(ctx, b, pending, out)
 	}
 
 	return out
@@ -220,7 +398,7 @@ func (s *Service) baselines(ctx context.Context, keys []batchKey) map[batchKey]B
 
 // baselineRound fills out with the keys it can resolve and returns those left
 // uncached.
-func (s *Service) baselineRound(ctx context.Context, keys []batchKey, out map[batchKey]Baseline) []batchKey {
+func (s *Service) baselineRound(ctx context.Context, b *backend, keys []batchKey, out map[batchKey]Baseline) []batchKey {
 	now := time.Now()
 
 	var (
@@ -231,26 +409,28 @@ func (s *Service) baselineRound(ctx context.Context, keys []batchKey, out map[ba
 	s.mu.Lock()
 
 	for _, k := range keys {
-		if e, ok := s.baseCache[k]; ok && now.Before(e.expires) {
+		bk := baseKey{b.name, k}
+
+		if e, ok := s.baseCache[bk]; ok && now.Before(e.expires) {
 			out[k] = e.b
 
 			continue
 		}
 
-		if ch, ok := s.baseFlight[k]; ok {
+		if ch, ok := s.baseFlight[bk]; ok {
 			waitFor = append(waitFor, ch)
 
 			continue
 		}
 
-		s.baseFlight[k] = make(chan struct{})
+		s.baseFlight[bk] = make(chan struct{})
 		mine = append(mine, k)
 	}
 
 	s.mu.Unlock()
 
 	if len(mine) > 0 {
-		s.refreshBaselines(ctx, mine)
+		s.refreshBaselines(ctx, b, mine)
 	}
 
 	if len(waitFor) > 0 && s.onFlightWait != nil {
@@ -274,7 +454,7 @@ func (s *Service) baselineRound(ctx context.Context, keys []batchKey, out map[ba
 			continue
 		}
 
-		if e, ok := s.baseCache[k]; ok {
+		if e, ok := s.baseCache[baseKey{b.name, k}]; ok {
 			out[k] = e.b
 		} else {
 			left = append(left, k)
@@ -287,12 +467,12 @@ func (s *Service) baselineRound(ctx context.Context, keys []batchKey, out map[ba
 // refreshBaselines fetches the keys' history and caches the result. A failed key
 // keeps its previous baseline for at most a minute; a cancelled refresh caches
 // nothing.
-func (s *Service) refreshBaselines(ctx context.Context, keys []batchKey) {
+func (s *Service) refreshBaselines(ctx context.Context, b *backend, keys []batchKey) {
 	const step = 30 * time.Minute
 
 	to := time.Now()
 
-	pts, errs := s.Collector().rangeKeys(ctx, keys, Range{Start: to.Add(-s.cfg.Baseline.Window), End: to, Step: step})
+	pts, errs := b.collector.rangeKeys(ctx, keys, Range{Start: to.Add(-s.cfg.Baseline.Window), End: to, Step: step})
 	cancelled := ctx.Err() != nil
 	minPoints := int(s.cfg.Baseline.MinHistory / step)
 	now := time.Now()
@@ -301,20 +481,22 @@ func (s *Service) refreshBaselines(ctx context.Context, keys []batchKey) {
 	defer s.mu.Unlock()
 
 	for _, k := range keys {
+		bk := baseKey{b.name, k}
+
 		if !cancelled {
 			e := baselineEntry{expires: now.Add(s.cfg.Baseline.CacheTTL)}
 
 			if _, failed := errs[k]; failed {
 				e.expires = now.Add(min(s.cfg.Baseline.CacheTTL, time.Minute))
-				e.b = s.baseCache[k].b
+				e.b = s.baseCache[bk].b
 			} else {
 				e.b = BuildBaseline(pts[k], minPoints)
 			}
 
-			s.baseCache[k] = e
+			s.baseCache[bk] = e
 		}
 
-		close(s.baseFlight[k])
-		delete(s.baseFlight, k)
+		close(s.baseFlight[bk])
+		delete(s.baseFlight, bk)
 	}
 }

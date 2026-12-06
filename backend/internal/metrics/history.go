@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/dbulashev/dasha/internal/health"
@@ -43,9 +44,18 @@ func (s *Service) History(
 		histStart = from
 	}
 
-	sigs, err := s.Collector().Range(ctx, cluster, instance, Range{Start: histStart, End: to, Step: step})
+	b, err := s.backendFor(TargetRef{Cluster: cluster, Instance: instance})
 	if err != nil {
 		return History{}, err
+	}
+
+	sigs, err := b.collector.Range(ctx, cluster, instance, Range{Start: histStart, End: to, Step: step})
+	if err != nil {
+		if errors.Is(err, ErrTargetNotMapped) {
+			return History{}, err
+		}
+
+		return History{}, &DatasourceError{Datasource: b.name, Err: err}
 	}
 
 	// Ceiling division, clamped to at least one point — otherwise a step coarser

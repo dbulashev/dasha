@@ -536,6 +536,21 @@ func checkProviders(path string, p ProvidersConfig) error {
 	return nil
 }
 
+// datasourceNames lists "default" first, then the named datasources sorted.
+func (c Config) datasourceNames() []string {
+	return append([]string{DefaultDatasource}, slices.Sorted(maps.Keys(c.Datasources))...)
+}
+
+// datasourceConfig returns the endpoint block of datasource name; an unknown
+// name gets the default block.
+func (c Config) datasourceConfig(name string) DatasourceConfig {
+	if ds, ok := c.Datasources[name]; ok {
+		return ds.DatasourceConfig
+	}
+
+	return c.Datasource
+}
+
 // providersFor returns the effective role->provider mapping for a target on
 // datasource ds: global default, then the datasource's providers_default, then
 // the per-target override, each applied per role.

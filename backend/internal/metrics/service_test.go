@@ -18,7 +18,11 @@ func newTestService(t *testing.T, client DatasourceClient) *Service {
 		t.Fatalf("NewMatcher: %v", err)
 	}
 
-	return newService(cfg, m, client, nil)
+	return newService(cfg, m, map[string]DatasourceClient{DefaultDatasource: client}, nil)
+}
+
+func (s *Service) defaultBackend() *backend {
+	return s.backends[DefaultDatasource]
 }
 
 var testTarget = TargetRef{Cluster: "prod-mdb", Instance: "rc1a-abc.mdb.yandexcloud.net"}
@@ -56,8 +60,8 @@ func TestService_BaselineCachedWithinTTL(t *testing.T) {
 	st := &QueryStats{}
 	ctx := WithQueryStats(context.Background(), st)
 
-	s.baselines(ctx, latencyKey())
-	s.baselines(ctx, latencyKey())
+	s.baselines(ctx, s.defaultBackend(), latencyKey())
+	s.baselines(ctx, s.defaultBackend(), latencyKey())
 
 	if n := rangeCount(st); n != 1 {
 		t.Errorf("want 1 range request within cache_ttl, got %d", n)
@@ -73,14 +77,14 @@ func TestService_FailedBaselineCachedForAMinute(t *testing.T) {
 	st := &QueryStats{}
 	ctx := WithQueryStats(context.Background(), st)
 
-	s.baselines(ctx, latencyKey())
-	s.baselines(ctx, latencyKey())
+	s.baselines(ctx, s.defaultBackend(), latencyKey())
+	s.baselines(ctx, s.defaultBackend(), latencyKey())
 
 	if n := rangeCount(st); n != 1 {
 		t.Errorf("a failed refresh must be cached, got %d range requests", n)
 	}
 
-	e := s.baseCache[latencyKey()[0]]
+	e := s.baseCache[baseKey{DefaultDatasource, latencyKey()[0]}]
 	if left := time.Until(e.expires); left <= 0 || left > time.Minute {
 		t.Errorf("failed entry must expire within a minute, expires in %v", left)
 	}
@@ -95,9 +99,9 @@ func TestService_FailedRefreshKeepsPreviousBaseline(t *testing.T) {
 	k := latencyKey()[0]
 	prev := Baseline{Enough: true}
 	prev.ByHourOfWeek[0] = 42
-	s.baseCache[k] = baselineEntry{b: prev, expires: time.Now().Add(-time.Second)}
+	s.baseCache[baseKey{DefaultDatasource, k}] = baselineEntry{b: prev, expires: time.Now().Add(-time.Second)}
 
-	got := s.baselines(context.Background(), latencyKey())
+	got := s.baselines(context.Background(), s.defaultBackend(), latencyKey())
 
 	if got[k] != prev {
 		t.Error("a failed refresh must keep the previous baseline")
@@ -110,7 +114,7 @@ func TestService_CancelledRefreshCachesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	s.baselines(ctx, latencyKey())
+	s.baselines(ctx, s.defaultBackend(), latencyKey())
 
 	if len(s.baseCache) != 0 || len(s.baseFlight) != 0 {
 		t.Errorf("want empty cache and no flights, got %d entries, %d flights", len(s.baseCache), len(s.baseFlight))
@@ -145,11 +149,11 @@ func TestService_ConcurrentRefreshesCollapse(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	wg.Go(func() { s.baselines(ctx, latencyKey()) })
+	wg.Go(func() { s.baselines(ctx, s.defaultBackend(), latencyKey()) })
 
 	<-g.started
 
-	wg.Go(func() { s.baselines(ctx, latencyKey()) })
+	wg.Go(func() { s.baselines(ctx, s.defaultBackend(), latencyKey()) })
 
 	close(g.release)
 	wg.Wait()
@@ -177,11 +181,11 @@ func TestService_WaiterRetriesCancelledFlight(t *testing.T) {
 		got map[batchKey]Baseline
 	)
 
-	wg.Go(func() { s.baselines(ownerCtx, latencyKey()) })
+	wg.Go(func() { s.baselines(ownerCtx, s.defaultBackend(), latencyKey()) })
 
 	<-g.started
 
-	wg.Go(func() { got = s.baselines(context.Background(), latencyKey()) })
+	wg.Go(func() { got = s.baselines(context.Background(), s.defaultBackend(), latencyKey()) })
 
 	<-waiting
 	cancel()
@@ -192,7 +196,7 @@ func TestService_WaiterRetriesCancelledFlight(t *testing.T) {
 		t.Error("waiter must refresh a key whose flight was cancelled")
 	}
 
-	if _, ok := s.baseCache[latencyKey()[0]]; !ok {
+	if _, ok := s.baseCache[baseKey{DefaultDatasource, latencyKey()[0]}]; !ok {
 		t.Error("retried baseline must be cached")
 	}
 }

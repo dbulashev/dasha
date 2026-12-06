@@ -437,7 +437,7 @@ func TestService_ValidateTargetMissingSignals(t *testing.T) {
 		return 1, true
 	}}
 
-	s := newService(cfg, m, client, nil)
+	s := newService(cfg, m, map[string]DatasourceClient{DefaultDatasource: client}, nil)
 
 	diag, err := s.ValidateTarget(context.Background(), "self", "db1")
 	if err != nil {
