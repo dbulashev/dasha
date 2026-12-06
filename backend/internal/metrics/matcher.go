@@ -27,6 +27,8 @@ type ResolvedTarget struct {
 	Port      string // PostgreSQL port; empty for targets[] entries
 	Providers ProvidersConfig
 	Scrape    map[Role]string // instance/job selector found by the anchor lookup
+	// Datasource serving the target; never empty after Resolve.
+	Datasource string
 }
 
 // ErrTargetNotMapped is returned when no targets[] entry matches the request.
@@ -66,7 +68,7 @@ type Matcher struct {
 	now   func() time.Time
 
 	anchorMu sync.Mutex
-	anchors  map[Provider]anchorSnap
+	anchors  map[anchorKey]anchorSnap
 }
 
 // selectorFuncs are available in selector templates.
@@ -91,26 +93,39 @@ func NewMatcher(cfg Config, meta MetadataProvider) (*Matcher, error) {
 		tmpls[key] = t
 	}
 
-	return &Matcher{cfg: cfg, tmpls: tmpls, meta: meta, now: time.Now, anchors: map[Provider]anchorSnap{}}, nil
+	return &Matcher{cfg: cfg, tmpls: tmpls, meta: meta, now: time.Now, anchors: map[anchorKey]anchorSnap{}}, nil
 }
 
 // Resolve finds the mapping for a Dasha (cluster, instance) target. A static
 // Targets[] entry wins; otherwise, for service-discovered clusters, the mapping
 // is derived from discovery metadata so they need no hand-written target.
+//
+// The datasource is the target's own binding, then the cluster's (static or
+// from its discovery entry), then the default one.
 func (m *Matcher) Resolve(cluster, instance string) (ResolvedTarget, error) {
 	for i := range m.cfg.Targets {
 		t := &m.cfg.Targets[i]
 		if t.Cluster == cluster && t.Instance == instance {
+			ds := t.Datasource
+			if ds == "" && m.meta != nil {
+				if md, ok := m.meta.LookupMeta(cluster, instance); ok {
+					ds = md.Datasource
+				}
+			}
+
+			ds = cmp.Or(ds, DefaultDatasource)
+
 			return ResolvedTarget{
-				Cluster:   cluster,
-				Env:       t.Env,
-				Service:   t.Service,
-				ServiceID: t.Service,
-				Host:      t.Host,
-				Container: t.Container,
-				Instance:  instance,
-				HostShort: shortHost(t.Host),
-				Providers: m.cfg.providersFor(DefaultDatasource, t),
+				Cluster:    cluster,
+				Env:        t.Env,
+				Service:    t.Service,
+				ServiceID:  t.Service,
+				Host:       t.Host,
+				Container:  t.Container,
+				Instance:   instance,
+				HostShort:  shortHost(t.Host),
+				Providers:  m.cfg.providersFor(ds, t),
+				Datasource: ds,
 			}, nil
 		}
 	}
@@ -120,17 +135,20 @@ func (m *Matcher) Resolve(cluster, instance string) (ResolvedTarget, error) {
 	// stays unmapped and the caller falls back to the SQL snapshot.
 	if m.meta != nil {
 		if md, ok := m.meta.LookupMeta(cluster, instance); ok {
+			ds := cmp.Or(md.Datasource, DefaultDatasource)
+
 			switch {
 			case isDiscovered(md.Source) && m.cfg.autoMapEnabled():
-				return m.deriveTarget(cluster, instance, md), nil
-			case !isDiscovered(md.Source) && m.cfg.autoMapStaticEnabled(DefaultDatasource):
+				return m.deriveTarget(cluster, instance, md, ds), nil
+			case !isDiscovered(md.Source) && m.cfg.autoMapStaticEnabled(ds):
 				return ResolvedTarget{
-					Cluster:   cluster,
-					Host:      instance,
-					Instance:  instance,
-					HostShort: shortHost(instance),
-					Port:      cmp.Or(md.Port, defaultPGPort),
-					Providers: m.cfg.providersFor(DefaultDatasource, nil),
+					Cluster:    cluster,
+					Host:       instance,
+					Instance:   instance,
+					HostShort:  shortHost(instance),
+					Port:       cmp.Or(md.Port, defaultPGPort),
+					Providers:  m.cfg.providersFor(ds, nil),
+					Datasource: ds,
 				}, nil
 			}
 		}
@@ -147,36 +165,38 @@ func (m *Matcher) Resolve(cluster, instance string) (ResolvedTarget, error) {
 // folder_id). Providers come from providers_default; selector templates stay the
 // customization surface for the real label scheme. Patroni clusters key by scope
 // (without the entry prefix) and member name instead.
-func (m *Matcher) deriveTarget(cluster, instance string, md DiscoveryMeta) ResolvedTarget {
+func (m *Matcher) deriveTarget(cluster, instance string, md DiscoveryMeta, ds string) ResolvedTarget {
 	if md.Source == sourcePatroni {
 		scope := cmp.Or(md.Labels[labelPatroniScope], cluster)
 		host := cmp.Or(md.Address, instance)
 
 		return ResolvedTarget{
-			Cluster:   cluster,
-			Env:       md.Labels[m.cfg.envLabelKey()],
-			Service:   scope,
-			ServiceID: scope,
-			Host:      host,
-			Container: cmp.Or(md.Alias, shortHost(instance)),
-			Instance:  instance,
-			HostShort: shortHost(host),
-			Port:      cmp.Or(md.Port, defaultPGPort),
-			Providers: m.cfg.providersFor(DefaultDatasource, nil),
+			Cluster:    cluster,
+			Env:        md.Labels[m.cfg.envLabelKey()],
+			Service:    scope,
+			ServiceID:  scope,
+			Host:       host,
+			Container:  cmp.Or(md.Alias, shortHost(instance)),
+			Instance:   instance,
+			HostShort:  shortHost(host),
+			Port:       cmp.Or(md.Port, defaultPGPort),
+			Providers:  m.cfg.providersFor(ds, nil),
+			Datasource: ds,
 		}
 	}
 
 	return ResolvedTarget{
-		Cluster:   cluster,
-		Env:       md.Labels[m.cfg.envLabelKey()],
-		Service:   cluster,
-		ServiceID: md.ProviderID,
-		Host:      instance,
-		Container: shortHost(instance),
-		Instance:  instance,
-		HostShort: shortHost(instance),
-		Port:      cmp.Or(md.Port, defaultPGPort),
-		Providers: m.cfg.providersFor(DefaultDatasource, nil),
+		Cluster:    cluster,
+		Env:        md.Labels[m.cfg.envLabelKey()],
+		Service:    cluster,
+		ServiceID:  md.ProviderID,
+		Host:       instance,
+		Container:  shortHost(instance),
+		Instance:   instance,
+		HostShort:  shortHost(instance),
+		Port:       cmp.Or(md.Port, defaultPGPort),
+		Providers:  m.cfg.providersFor(ds, nil),
+		Datasource: ds,
 	}
 }
 

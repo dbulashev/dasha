@@ -36,6 +36,13 @@ var anchorSpecs = map[Provider]anchorSpec{
 	},
 }
 
+// anchorKey scopes anchor series to one datasource: each VictoriaMetrics sees
+// only its own scrapes.
+type anchorKey struct {
+	Datasource string
+	Provider   Provider
+}
+
 type anchorSnap struct {
 	samples []Sample
 	expires time.Time
@@ -70,7 +77,7 @@ func (m *Matcher) ResolveCtx(ctx context.Context, c DatasourceClient, cluster, i
 			continue
 		}
 
-		samples, ok := m.anchorSamples(ctx, c, a.provider, fresh)
+		samples, ok := m.anchorSamples(ctx, c, anchorKey{rt.Datasource, a.provider}, fresh)
 		if !ok {
 			continue
 		}
@@ -89,12 +96,12 @@ func (m *Matcher) ResolveCtx(ctx context.Context, c DatasourceClient, cluster, i
 
 // anchorSamples returns the provider's anchor series. A datasource failure on a
 // non-fresh call is cached; meanwhile the role falls back to its template.
-func (m *Matcher) anchorSamples(ctx context.Context, c DatasourceClient, p Provider, fresh bool) ([]Sample, bool) {
+func (m *Matcher) anchorSamples(ctx context.Context, c DatasourceClient, key anchorKey, fresh bool) ([]Sample, bool) {
 	now := m.now()
 
 	if !fresh {
 		m.anchorMu.Lock()
-		snap, ok := m.anchors[p]
+		snap, ok := m.anchors[key]
 		m.anchorMu.Unlock()
 
 		if ok && now.Before(snap.expires) {
@@ -102,11 +109,11 @@ func (m *Matcher) anchorSamples(ctx context.Context, c DatasourceClient, p Provi
 		}
 	}
 
-	samples, err := c.QueryInstant(ctx, anchorSpecs[p].query, time.Time{})
+	samples, err := c.QueryInstant(ctx, anchorSpecs[key.Provider].query, time.Time{})
 	if err != nil {
 		if !fresh && ctx.Err() == nil {
 			m.anchorMu.Lock()
-			m.anchors[p] = anchorSnap{failed: true, expires: now.Add(anchorErrorTTL)}
+			m.anchors[key] = anchorSnap{failed: true, expires: now.Add(anchorErrorTTL)}
 			m.anchorMu.Unlock()
 		}
 
@@ -114,7 +121,7 @@ func (m *Matcher) anchorSamples(ctx context.Context, c DatasourceClient, p Provi
 	}
 
 	m.anchorMu.Lock()
-	m.anchors[p] = anchorSnap{samples: samples, expires: now.Add(anchorTTL)}
+	m.anchors[key] = anchorSnap{samples: samples, expires: now.Add(anchorTTL)}
 	m.anchorMu.Unlock()
 
 	return samples, true
