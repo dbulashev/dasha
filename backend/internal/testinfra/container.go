@@ -16,7 +16,7 @@ import (
 )
 
 // Default PostgreSQL version if POSTGRES_VERSION env is not set.
-const defaultPGVersion = "17"
+const defaultPGVersion = "19"
 
 // TestContainer holds the primary PostgreSQL container and admin connection pool.
 type TestContainer struct {

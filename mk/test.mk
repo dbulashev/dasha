@@ -20,7 +20,7 @@ test-unit: ## Run unit tests (no containers required)
 	cd backend && go test ./internal/...
 
 .PHONY: test-integration-pg
-test-integration-pg: ## Run PostgreSQL integration tests (requires docker). Use POSTGRES_VERSION=14..18
+test-integration-pg: ## Run PostgreSQL integration tests (requires docker). Use POSTGRES_VERSION=14..19
 	cd backend && POSTGRES_VERSION=$(POSTGRES_VERSION) go test -tags=integration -v -timeout=10m -coverprofile=coverage-integration.out -coverpkg=$(PG_COVERPKG) $(PG_PKGS)
 	@cd backend && go tool cover -func=coverage-integration.out | tail -1
 

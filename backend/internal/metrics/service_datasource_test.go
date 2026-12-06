@@ -3,7 +3,6 @@ package metrics
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -106,19 +105,25 @@ func TestService_Shards(t *testing.T) {
 func TestService_Bindings(t *testing.T) {
 	s := twoDatasourceService(t, &exprClient{value: constValue(1)}, &exprClient{value: constValue(1)})
 
-	// billing/b9 has no mapping, but its cluster still counts on onprem via b1.
-	got := s.Bindings([]TargetRef{prodW1, prodW2, dcB1, {Cluster: "billing", Instance: "b9"}, unmapped})
+	// billing/b9 has no mapping, but its cluster still counts on onprem via b1;
+	// a cluster without instances is unmapped.
+	got := s.Bindings(map[string][]string{
+		"web":     {"w1", "w2"},
+		"billing": {"b1", "b9"},
+		"nope":    {"x"},
+		"empty":   nil,
+	})
 
-	want := map[string]int{DefaultDatasource: 1, "onprem": 1}
-	if !maps.Equal(got.Clusters, want) || got.Unmapped != 1 {
-		t.Errorf("Bindings = %+v, want clusters %v, unmapped 1", got, want)
+	want := BindingStats{Clusters: map[string]int{DefaultDatasource: 1, "onprem": 1}, Unmapped: 2}
+	if !got.Equal(want) {
+		t.Errorf("Bindings = %+v, want %+v", got, want)
 	}
 
-	got = s.Bindings([]TargetRef{prodW1})
+	got = s.Bindings(map[string][]string{"web": {"w1"}})
 
-	want = map[string]int{DefaultDatasource: 1, "onprem": 0}
-	if !maps.Equal(got.Clusters, want) || got.Unmapped != 0 {
-		t.Errorf("Bindings = %+v, want clusters %v, unmapped 0", got, want)
+	want = BindingStats{Clusters: map[string]int{DefaultDatasource: 1, "onprem": 0}, Unmapped: 0}
+	if !got.Equal(want) {
+		t.Errorf("Bindings = %+v, want %+v", got, want)
 	}
 }
 

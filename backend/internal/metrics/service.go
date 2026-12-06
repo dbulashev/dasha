@@ -231,20 +231,34 @@ func (s *Service) Shards(targets []TargetRef) ([]Shard, map[TargetRef]error) {
 }
 
 // BindingStats counts clusters per datasource. A cluster whose instances sit
-// on several datasources counts once in each; Unmapped has no resolvable instance.
+// on several datasources counts once in each; Unmapped has no resolvable
+// instance, a cluster without instances included.
 type BindingStats struct {
 	Clusters map[string]int
 	Unmapped int
 }
 
-// Bindings counts where targets are served, every configured datasource
-// included. Like Shards, it does not query any datasource.
-func (s *Service) Bindings(targets []TargetRef) BindingStats {
+// Equal reports whether both stats hold the same counts.
+func (b BindingStats) Equal(o BindingStats) bool {
+	return b.Unmapped == o.Unmapped && maps.Equal(b.Clusters, o.Clusters)
+}
+
+// Bindings counts where the clusters' instances are served, every configured
+// datasource included. Like Shards, it does not query any datasource.
+func (s *Service) Bindings(clusters map[string][]string) BindingStats {
 	names := s.cfg.datasourceNames()
 	stats := BindingStats{Clusters: make(map[string]int, len(names)), Unmapped: 0}
 
 	for _, name := range names {
 		stats.Clusters[name] = 0
+	}
+
+	var targets []TargetRef
+
+	for cluster, instances := range clusters {
+		for _, inst := range instances {
+			targets = append(targets, TargetRef{Cluster: cluster, Instance: inst})
+		}
 	}
 
 	shards, _ := s.Shards(targets)
@@ -262,11 +276,8 @@ func (s *Service) Bindings(targets []TargetRef) BindingStats {
 		}
 	}
 
-	counted := make(map[string]bool)
-
-	for _, t := range targets {
-		if !mapped[t.Cluster] && !counted[t.Cluster] {
-			counted[t.Cluster] = true
+	for cluster := range clusters {
+		if !mapped[cluster] {
 			stats.Unmapped++
 		}
 	}

@@ -38,6 +38,7 @@ type Container struct {
 
 func NewContainer() *Container {
 	i := do.New()
+	bindings := &bindingsLog{}
 
 	do.Provide(i, func(i *do.Injector) (*zap.Logger, error) {
 		cfg := do.MustInvoke[*config.Config](i)
@@ -86,7 +87,7 @@ func NewContainer() *Container {
 
 		engine := provideDiscovery(cfg, clusters, registry, logger)
 		if engine != nil {
-			engine.OnUpdate = metricsBindingsHook(i, clusters, logger)
+			engine.OnUpdate = metricsBindingsHook(i, clusters, bindings, logger)
 		}
 
 		return engine, nil
@@ -127,7 +128,7 @@ func NewContainer() *Container {
 			return nil, err
 		}
 
-		logMetricsBindings(svc, cfg.Clusters, logger)
+		bindings.log(svc, cfg.Clusters, logger)
 
 		return svc, nil
 	})
@@ -193,23 +194,43 @@ func (p clusterMetaProvider) find(name config.ClusterName) (config.Cluster, bool
 	return config.Cluster{}, false
 }
 
-// logMetricsBindings reports how many clusters each metrics datasource serves.
-func logMetricsBindings(svc *metrics.Service, clusters []config.Cluster, logger *zap.Logger, fields ...zap.Field) {
+// bindingsLog reports how many clusters each metrics datasource serves. Counts
+// equal to the last reported ones go to Debug, so periodic discovery passes
+// log at Info only when a binding changed.
+type bindingsLog struct {
+	mu   sync.Mutex
+	last *metrics.BindingStats
+}
+
+func (b *bindingsLog) log(svc *metrics.Service, clusters []config.Cluster, logger *zap.Logger, fields ...zap.Field) {
 	if !svc.Enabled() {
 		return
 	}
 
-	var targets []metrics.TargetRef
+	byCluster := make(map[string][]string, len(clusters))
 
 	for _, c := range clusters {
+		instances := make([]string, 0, len(c.Hosts))
 		for _, h := range c.Hosts {
-			targets = append(targets, metrics.TargetRef{Cluster: c.Name.String(), Instance: string(h)})
+			instances = append(instances, string(h))
 		}
+
+		byCluster[c.Name.String()] = instances
 	}
 
-	stats := svc.Bindings(targets)
+	stats := svc.Bindings(byCluster)
 
-	logger.Info("metrics: datasource bindings", append(fields,
+	b.mu.Lock()
+	changed := b.last == nil || !b.last.Equal(stats)
+	b.last = &stats
+	b.mu.Unlock()
+
+	write := logger.Debug
+	if changed {
+		write = logger.Info
+	}
+
+	write("metrics: datasource bindings", append(fields,
 		zap.Any("clusters", stats.Clusters),
 		zap.Int("unmapped", stats.Unmapped),
 	)...)
@@ -218,19 +239,29 @@ func logMetricsBindings(svc *metrics.Service, clusters []config.Cluster, logger 
 // metricsBindingsHook logs the bindings of the whole cluster list after a
 // discovery pass. The metrics service is resolved on the first call, so
 // building the engine does not build the service.
-func metricsBindingsHook(i *do.Injector, clusters config.Clusters, logger *zap.Logger) func(entry string) {
+func metricsBindingsHook(i *do.Injector, clusters config.Clusters, bindings *bindingsLog, logger *zap.Logger) func(entry string) {
 	return func(entry string) {
 		svc, err := do.Invoke[*metrics.Service](i)
-		if err != nil || !svc.Enabled() {
+		if err != nil {
+			logger.Warn("metrics: datasource bindings not logged, metrics service unavailable",
+				zap.String("entry", entry), zap.Error(err))
+
+			return
+		}
+
+		if !svc.Enabled() {
 			return
 		}
 
 		all, err := clusters.Get(context.Background())
 		if err != nil {
+			logger.Warn("metrics: datasource bindings not logged, cluster list unavailable",
+				zap.String("entry", entry), zap.Error(err))
+
 			return
 		}
 
-		logMetricsBindings(svc, all, logger, zap.String("entry", entry))
+		bindings.log(svc, all, logger, zap.String("entry", entry))
 	}
 }
 
