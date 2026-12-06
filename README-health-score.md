@@ -326,6 +326,9 @@ health_score:
       - cluster: billing
         instance: pg-billing-3.dc.local
         datasource: default           # this host is scraped by the prod VM
+        env: prod                     # pgscv labels; explicit targets get no defaults
+        service: billing
+        container: pg-billing-3
 
 clusters:
   - name: billing
@@ -339,7 +342,7 @@ discovery:
     config: { … }
 ```
 
-**Names.** The key under `datasources` is the datasource name: lowercase Latin letters, digits, `_` and `-`. The name `default` belongs to the `datasource` block.
+**Names.** The key under `datasources` is the datasource name: lowercase Latin letters, digits, `_` and `-`, starting with a letter or a digit. The name `default` belongs to the `datasource` block.
 
 **What is inherited.** Unset `timeout`, `max_query_bytes` and `max_concurrency` come from the `datasource` block. `url` and `auth` are per datasource and must be given. Limits apply to each datasource separately: a glued query never mixes instances of different environments.
 

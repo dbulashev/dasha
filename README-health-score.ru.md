@@ -326,6 +326,9 @@ health_score:
       - cluster: billing
         instance: pg-billing-3.dc.local
         datasource: default           # этот хост снимает прод-VM
+        env: prod                     # метки pgscv: у явного target значений по умолчанию нет
+        service: billing
+        container: pg-billing-3
 
 clusters:
   - name: billing
@@ -339,7 +342,7 @@ discovery:
     config: { … }
 ```
 
-**Имена.** Ключ в `datasources` — имя datasource: строчные латинские буквы, цифры, `_` и `-`. Имя `default` занято блоком `datasource`.
+**Имена.** Ключ в `datasources` — имя datasource: строчные латинские буквы, цифры, `_` и `-`; начинаться имя должно с буквы или цифры. Имя `default` занято блоком `datasource`.
 
 **Что наследуется.** Незаданные `timeout`, `max_query_bytes` и `max_concurrency` берутся из блока `datasource`. `url` и `auth` у каждого datasource свои, их нужно указать. Лимиты действуют на каждый datasource отдельно: склеенный запрос не смешивает инстансы разных окружений.
 

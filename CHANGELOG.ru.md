@@ -1,6 +1,6 @@
 # История изменений
 
-## Unreleased
+## v1.12.0
 
 ### Фичи
 - **Поддержка PostgreSQL 19.** На PostgreSQL 19 Dasha показывает:

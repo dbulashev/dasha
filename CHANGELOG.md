@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.12.0
 
 ### Features
 - **PostgreSQL 19 support.** New on PostgreSQL 19:
