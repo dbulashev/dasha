@@ -71,6 +71,39 @@ func TestDiscoverPublishesClusters(t *testing.T) {
 	}
 }
 
+func TestDiscoverBindsMetricsDatasource(t *testing.T) {
+	t.Parallel()
+
+	clusters := config.NewClustersFromConfig(config.Config{}) //nolint:exhaustruct
+	entries := map[string]config.DiscoveryEntry{
+		"dc-patroni": {MetricsDatasource: "onprem"}, //nolint:exhaustruct
+	}
+	engine := NewEngine(entries, clusters, nil, zap.NewNop())
+
+	engine.discover(t.Context(), "dc-patroni", &fakeProvider{ //nolint:exhaustruct
+		clusters: []config.Cluster{{Name: "a"}, {Name: "b"}}, //nolint:exhaustruct
+	})
+	engine.discover(t.Context(), "folder_a", &fakeProvider{ //nolint:exhaustruct
+		clusters: []config.Cluster{{Name: "c"}}, //nolint:exhaustruct
+	})
+
+	all, err := clusters.Get(t.Context())
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+
+	want := map[config.ClusterName]string{"a": "onprem", "b": "onprem", "c": ""}
+	for _, cl := range all {
+		if cl.MetricsDatasource != want[cl.Name] {
+			t.Errorf("%s: MetricsDatasource = %q, want %q", cl.Name, cl.MetricsDatasource, want[cl.Name])
+		}
+	}
+
+	if len(all) != len(want) {
+		t.Errorf("got %d clusters, want %d", len(all), len(want))
+	}
+}
+
 func TestDiscoverKeepsPreviousStateOnError(t *testing.T) {
 	t.Parallel()
 

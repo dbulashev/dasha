@@ -168,6 +168,12 @@ func (e *Engine) discover(ctx context.Context, name string, provider Provider) {
 		return
 	}
 
+	if ds := e.cfg[name].MetricsDatasource; ds != "" {
+		for i := range discovered {
+			discovered[i].MetricsDatasource = ds
+		}
+	}
+
 	if rejected := e.clusters.UpdateSource(name, discovered); len(rejected) > 0 {
 		e.logger.Warn("discovered clusters skipped, name already in use",
 			zap.String("entry", name),

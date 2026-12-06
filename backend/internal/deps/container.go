@@ -133,34 +133,52 @@ type clusterMetaProvider struct {
 	clusters config.Clusters
 }
 
+// clusterFinder is implemented by registries that can look a cluster up
+// without copying the list; LookupMeta runs for every target of a fleet pass.
+type clusterFinder interface {
+	Find(name config.ClusterName) (config.Cluster, bool)
+}
+
 func (p clusterMetaProvider) LookupMeta(cluster, instance string) (metrics.DiscoveryMeta, bool) {
-	all, err := p.clusters.Get(context.Background())
-	if err != nil {
+	c, ok := p.find(config.ClusterName(cluster))
+	if !ok {
 		return metrics.DiscoveryMeta{}, false
 	}
 
-	for i := range all {
-		c := &all[i]
-		if string(c.Name) != cluster {
-			continue
-		}
-
-		for _, h := range c.Hosts {
-			if string(h) == instance {
-				return metrics.DiscoveryMeta{
-					Source:     c.Source,
-					ProviderID: c.ProviderID,
-					Labels:     c.Labels,
-					Alias:      c.HostMeta[h].Alias,
-					Address:    c.HostMeta[h].Address,
-					Port:       cmp.Or(c.HostMeta[h].Port, c.Port),
-					Datasource: c.MetricsDatasource,
-				}, true
-			}
+	for _, h := range c.Hosts {
+		if string(h) == instance {
+			return metrics.DiscoveryMeta{
+				Source:     c.Source,
+				ProviderID: c.ProviderID,
+				Labels:     c.Labels,
+				Alias:      c.HostMeta[h].Alias,
+				Address:    c.HostMeta[h].Address,
+				Port:       cmp.Or(c.HostMeta[h].Port, c.Port),
+				Datasource: c.MetricsDatasource,
+			}, true
 		}
 	}
 
 	return metrics.DiscoveryMeta{}, false
+}
+
+func (p clusterMetaProvider) find(name config.ClusterName) (config.Cluster, bool) {
+	if f, ok := p.clusters.(clusterFinder); ok {
+		return f.Find(name)
+	}
+
+	all, err := p.clusters.Get(context.Background())
+	if err != nil {
+		return config.Cluster{}, false
+	}
+
+	for i := range all {
+		if all[i].Name == name {
+			return all[i], true
+		}
+	}
+
+	return config.Cluster{}, false
 }
 
 func (c *Container) Config() *config.Config {
@@ -548,6 +566,46 @@ func restoreRoleMappingCase(c *config.Config, raw []byte) error {
 	return nil
 }
 
+// restoreDatasourceNameCase renames health_score.metrics.datasources keys back
+// to their YAML spelling: viper lower-cases them, which would let a name like
+// "Onprem" pass the name check and then fail every binding as undefined.
+func restoreDatasourceNameCase(c *config.Config, raw []byte) error {
+	if len(c.HealthScore.Metrics.Datasources) == 0 {
+		return nil
+	}
+
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return fmt.Errorf("parse: %w", err)
+	}
+
+	node := any(doc)
+	for _, key := range []string{"health_score", "metrics", "datasources"} {
+		section, ok := node.(map[string]any)
+		if !ok {
+			return nil
+		}
+
+		node = foldLookup(section, key)
+	}
+
+	section, ok := node.(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	named := c.HealthScore.Metrics.Datasources
+	for orig := range section {
+		lower := strings.ToLower(orig)
+		if ds, ok := named[lower]; ok && lower != orig {
+			delete(named, lower)
+			named[orig] = ds
+		}
+	}
+
+	return nil
+}
+
 // foldLookup matches a section name the way viper does: exact first, then
 // case-insensitively.
 func foldLookup(m map[string]any, key string) any {
@@ -590,6 +648,10 @@ func provideConfig() (*config.Config, error) {
 
 	if err := restoreRoleMappingCase(&c, raw); err != nil {
 		return nil, fmt.Errorf("provideConfig | auth.oidc.role_mapping: %w", err)
+	}
+
+	if err := restoreDatasourceNameCase(&c, raw); err != nil {
+		return nil, fmt.Errorf("provideConfig | health_score.metrics.datasources: %w", err)
 	}
 
 	c.BasePath, err = config.NormalizeBasePath(c.BasePath)

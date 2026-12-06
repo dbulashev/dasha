@@ -172,6 +172,57 @@ Auth:
 	}
 }
 
+func TestDatasourceNamesKeepKeyCase(t *testing.T) {
+	t.Parallel()
+
+	const yml = `
+health_score:
+  metrics:
+    enabled: true
+    datasource:
+      url: http://vm-prod:8428
+    datasources:
+      Onprem:
+        url: http://vm-onprem:8428
+      dc:
+        url: http://vm-dc:8428
+`
+
+	v := newConfigViper()
+	v.SetConfigType("yaml")
+
+	if err := v.ReadConfig(strings.NewReader(yml)); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+
+	var c config.Config
+	if err := v.Unmarshal(&c); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if err := restoreDatasourceNameCase(&c, []byte(yml)); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	named := c.HealthScore.Metrics.Datasources
+
+	if ds, ok := named["Onprem"]; !ok || ds.URL != "http://vm-onprem:8428" {
+		t.Errorf(`datasources["Onprem"] = %+v, %v; want the onprem block`, ds, ok)
+	}
+
+	if _, ok := named["onprem"]; ok {
+		t.Error(`datasources["onprem"] survived the restore`)
+	}
+
+	if _, ok := named["dc"]; !ok || len(named) != 2 {
+		t.Errorf("datasources = %v, want Onprem and dc", named)
+	}
+
+	if err := c.HealthScore.Metrics.WithDefaults().Validate(); err == nil || !strings.Contains(err.Error(), "name must match") {
+		t.Errorf("Validate() = %v, want the name pattern error", err)
+	}
+}
+
 func TestPIICatalogConfigDecode(t *testing.T) {
 	const yml = `
 auth:

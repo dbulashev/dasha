@@ -107,7 +107,7 @@ func (m *Matcher) Resolve(cluster, instance string) (ResolvedTarget, error) {
 		t := &m.cfg.Targets[i]
 		if t.Cluster == cluster && t.Instance == instance {
 			ds := t.Datasource
-			if ds == "" && m.meta != nil {
+			if ds == "" && len(m.cfg.Datasources) > 0 && m.meta != nil {
 				if md, ok := m.meta.LookupMeta(cluster, instance); ok {
 					ds = md.Datasource
 				}
@@ -307,7 +307,12 @@ type roleAssignment struct {
 // Validate confirms each role's selector matches exactly one live series. The
 // anchor lookup bypasses its cache and refreshes it.
 func (m *Matcher) Validate(ctx context.Context, client DatasourceClient, cluster, instance string) (Diagnostics, error) {
-	rt, err := m.ResolveCtx(ctx, client, cluster, instance, true)
+	return m.validateOn(ctx, "", client, cluster, instance)
+}
+
+// validateOn is Validate with client being the client of datasource ds (see resolveOn).
+func (m *Matcher) validateOn(ctx context.Context, ds string, client DatasourceClient, cluster, instance string) (Diagnostics, error) {
+	rt, err := m.resolveOn(ctx, ds, client, cluster, instance, true)
 	if err != nil {
 		return Diagnostics{}, err
 	}

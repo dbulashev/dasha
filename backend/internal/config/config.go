@@ -1015,6 +1015,29 @@ func (c *ClustersFromConfig) Get(_ context.Context) ([]Cluster, error) {
 	return all, nil
 }
 
+// Find returns the cluster with the given name without copying the whole list
+// as Get does.
+func (c *ClustersFromConfig) Find(name ClusterName) (Cluster, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	for i := range c.static {
+		if c.static[i].Name == name {
+			return c.static[i], true
+		}
+	}
+
+	for _, cls := range c.discovered {
+		for i := range cls {
+			if cls[i].Name == name {
+				return cls[i], true
+			}
+		}
+	}
+
+	return Cluster{}, false
+}
+
 // UpdateSource replaces the clusters published by source. Names already taken by
 // a static cluster or by another source are dropped and returned: two clusters
 // sharing a name would silently merge into one set of pools downstream.

@@ -162,3 +162,62 @@ func TestResolveCtx_AnchorsPerDatasource(t *testing.T) {
 		t.Errorf("anchor queries prod/dc = %d/%d, want 1/1", prod.queries[q], dc.queries[q])
 	}
 }
+
+func TestResolve_NoDatasourcesSkipsMetaForTargets(t *testing.T) {
+	c := testConfig()
+	c.Targets = []TargetMapping{{Cluster: "web", Instance: "pg-1", Host: "pg-1.dc"}}
+
+	meta := &countingMeta{fakeMeta: fakeMeta{"web/pg-1": {Source: "static"}}}
+
+	m, err := NewMatcher(c, meta)
+	if err != nil {
+		t.Fatalf("NewMatcher: %v", err)
+	}
+
+	rt, err := m.Resolve("web", "pg-1")
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	if rt.Datasource != DefaultDatasource || meta.calls != 0 {
+		t.Errorf("datasource %q, LookupMeta calls %d; want %q, 0", rt.Datasource, meta.calls, DefaultDatasource)
+	}
+}
+
+func TestResolveOn_RefusesReboundTarget(t *testing.T) {
+	c := exporterConfig()
+	c.Datasources = map[string]NamedDatasource{"onprem": {}}
+	c.Targets = []TargetMapping{{Cluster: "dc", Instance: "db1", Host: "db1.example.com"}}
+
+	meta := fakeMeta{"dc/db1": {Source: "static", Datasource: "onprem"}}
+	m, _ := NewMatcher(c, meta)
+	ctx := context.Background()
+
+	prod := &anchorClient{series: map[string][]map[string]string{
+		"pg_static": {pgStatic("pgexp-prod:9187", "pg-prod", "db1.example.com:5432")},
+	}}
+	dc := &anchorClient{series: map[string][]map[string]string{
+		"pg_static": {pgStatic("pgexp-dc:9187", "pg-dc", "db1.example.com:5432")},
+	}}
+
+	if _, err := m.resolveOn(ctx, DefaultDatasource, prod, "dc", "db1", false); !errors.Is(err, ErrTargetRebound) {
+		t.Fatalf("target rebound to onprem, resolved on default: err = %v, want ErrTargetRebound", err)
+	}
+
+	if len(prod.queries) != 0 || len(m.anchors) != 0 {
+		t.Errorf("default datasource was queried (%v) or anchors cached (%v) for an onprem target", prod.queries, m.anchors)
+	}
+
+	rt, err := m.resolveOn(ctx, "onprem", dc, "dc", "db1", false)
+	if err != nil {
+		t.Fatalf("resolveOn onprem: %v", err)
+	}
+
+	if want := `instance="pgexp-dc:9187",job="pg-dc"`; rt.Scrape[RoleCore] != want {
+		t.Errorf("scrape = %q, want %q", rt.Scrape[RoleCore], want)
+	}
+
+	if _, ok := m.anchors[anchorKey{"onprem", ProviderPostgresExporter}]; !ok || len(m.anchors) != 1 {
+		t.Errorf("anchors = %v, want only onprem's", m.anchors)
+	}
+}

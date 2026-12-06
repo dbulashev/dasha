@@ -2,7 +2,6 @@ package metrics
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/dbulashev/dasha/internal/health"
@@ -51,7 +50,7 @@ func (s *Service) History(
 
 	sigs, err := b.collector.Range(ctx, cluster, instance, Range{Start: histStart, End: to, Step: step})
 	if err != nil {
-		if errors.Is(err, ErrTargetNotMapped) {
+		if !datasourceFailure(err) {
 			return History{}, err
 		}
 

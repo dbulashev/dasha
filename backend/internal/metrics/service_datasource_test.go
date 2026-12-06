@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+
 	"github.com/dbulashev/dasha/internal/health"
 )
 
@@ -36,6 +39,34 @@ func twoDatasourceService(t *testing.T, prod, dc DatasourceClient) *Service {
 	}
 
 	return newService(cfg, m, map[string]DatasourceClient{DefaultDatasource: prod, "onprem": dc}, nil)
+}
+
+func TestService_CallerCancelIsNotLoggedAsDatasourceFailure(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	s := twoDatasourceService(t, &exprClient{value: constValue(1)}, &exprClient{value: constValue(1)})
+	s.log = zap.New(core)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	got := s.CurrentRawMany(ctx, []TargetRef{prodW1, dcB1})
+	if got[dcB1].Err == nil {
+		t.Fatal("cancelled request succeeded")
+	}
+
+	if n := logs.FilterMessage("metrics: datasource request failed").Len(); n != 0 {
+		t.Errorf("%d datasource failures logged for a cancelled caller", n)
+	}
+
+	failing := &exprClient{value: constValue(1), fail: func(string) error { return errors.New("connection refused") }}
+	s = twoDatasourceService(t, &exprClient{value: constValue(1)}, failing)
+	s.log = zap.New(core)
+
+	s.CurrentRawMany(context.Background(), []TargetRef{dcB1})
+
+	if n := logs.FilterMessage("metrics: datasource request failed").Len(); n != 1 {
+		t.Errorf("%d datasource failures logged for a refused connection, want 1", n)
+	}
 }
 
 func signalTerms(c *exprClient) []string {

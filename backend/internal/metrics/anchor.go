@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -63,13 +64,32 @@ func (m *Matcher) usesAnchor(p Provider) bool {
 	return ok && m.cfg.Selectors[string(p)] == exporterFallbackSelector
 }
 
+// ErrTargetRebound is returned when a target's datasource binding changed after
+// its datasource was chosen; the next request routes it to the new one.
+var ErrTargetRebound = errors.New("metrics: target moved to another datasource")
+
 // ResolveCtx is Resolve plus the anchor lookup: a role served by a stock
 // exporter gets the instance/job of the one scrape whose address metric names
 // this host. fresh bypasses the anchor cache.
 func (m *Matcher) ResolveCtx(ctx context.Context, c DatasourceClient, cluster, instance string, fresh bool) (ResolvedTarget, error) {
+	return m.resolveOn(ctx, "", c, cluster, instance, fresh)
+}
+
+// resolveOn is ResolveCtx with c being the client of datasource ds. The anchors
+// are cached under ds, so a target now bound elsewhere is refused rather than
+// looked up in, and cached for, the wrong datasource. An empty ds trusts the
+// target's binding.
+func (m *Matcher) resolveOn(ctx context.Context, ds string, c DatasourceClient, cluster, instance string, fresh bool) (ResolvedTarget, error) {
 	rt, err := m.Resolve(cluster, instance)
 	if err != nil {
 		return rt, err
+	}
+
+	switch {
+	case ds == "":
+		ds = rt.Datasource
+	case rt.Datasource != ds:
+		return ResolvedTarget{}, fmt.Errorf("%w: %s/%s", ErrTargetRebound, cluster, instance)
 	}
 
 	for _, a := range roleAssignments(rt.Providers) {
@@ -77,7 +97,7 @@ func (m *Matcher) ResolveCtx(ctx context.Context, c DatasourceClient, cluster, i
 			continue
 		}
 
-		samples, ok := m.anchorSamples(ctx, c, anchorKey{rt.Datasource, a.provider}, fresh)
+		samples, ok := m.anchorSamples(ctx, c, anchorKey{ds, a.provider}, fresh)
 		if !ok {
 			continue
 		}

@@ -116,11 +116,9 @@ func newService(cfg Config, matcher *Matcher, clients map[string]DatasourceClien
 		dc := cfg.datasourceConfig(name)
 		client := countingClient{inner: c}
 		limits := BatchLimits{MaxQueryBytes: dc.MaxQueryBytes, MaxConcurrency: dc.MaxConcurrency}
-		s.backends[name] = &backend{
-			name:      name,
-			client:    client,
-			collector: NewCollector(matcher, s.catalog, client, "5m", cfg.roleExclusion(), limits, logger.With(zap.String("datasource", name))),
-		}
+		co := NewCollector(matcher, s.catalog, client, "5m", cfg.roleExclusion(), limits, logger.With(zap.String("datasource", name)))
+		co.datasource = name
+		s.backends[name] = &backend{name: name, client: client, collector: co}
 	}
 
 	return s
@@ -139,7 +137,7 @@ func (s *Service) ValidateTarget(ctx context.Context, cluster, instance string) 
 		return Diagnostics{}, err
 	}
 
-	diag, err := s.matcher.Validate(ctx, b.client, cluster, instance)
+	diag, err := s.matcher.validateOn(ctx, b.name, b.client, cluster, instance)
 	if err != nil {
 		return diag, err
 	}
@@ -263,15 +261,22 @@ func eachShard(shards []Shard, fn func(Shard)) {
 }
 
 // wrapFailures wraps the shard's request failures in DatasourceError and logs
-// them once per shard. Unmapped targets are left as is.
-func (s *Service) wrapFailures(ds string, errs map[TargetRef]error) {
+// them once per shard. Unmapped and rebound targets are left as is; failures
+// caused by ctx ending are wrapped but not logged, the datasource is not at fault.
+func (s *Service) wrapFailures(ctx context.Context, ds string, errs map[TargetRef]error) {
 	var (
 		first error
 		n     int
 	)
 
 	for t, err := range errs {
-		if errors.Is(err, ErrTargetNotMapped) {
+		if !datasourceFailure(err) {
+			continue
+		}
+
+		errs[t] = &DatasourceError{Datasource: ds, Err: err}
+
+		if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 			continue
 		}
 
@@ -280,13 +285,18 @@ func (s *Service) wrapFailures(ds string, errs map[TargetRef]error) {
 		}
 
 		n++
-		errs[t] = &DatasourceError{Datasource: ds, Err: err}
 	}
 
 	if n > 0 {
 		s.log.Warn("metrics: datasource request failed",
 			zap.String("datasource", ds), zap.Int("targets", n), zap.Error(first))
 	}
+}
+
+// datasourceFailure reports whether err came from a datasource request rather
+// than from resolving the target.
+func datasourceFailure(err error) bool {
+	return !errors.Is(err, ErrTargetNotMapped) && !errors.Is(err, ErrTargetRebound)
 }
 
 // CurrentRaw returns the instant signals as health.RawMetrics with the
@@ -315,7 +325,7 @@ func (s *Service) InstantMany(ctx context.Context, targets []TargetRef, sigs ...
 
 	eachShard(shards, func(sh Shard) {
 		got, shErrs := s.backends[sh.Datasource].collector.InstantMany(ctx, sh.Targets, at, sigs...)
-		s.wrapFailures(sh.Datasource, shErrs)
+		s.wrapFailures(ctx, sh.Datasource, shErrs)
 
 		mu.Lock()
 		defer mu.Unlock()
@@ -353,7 +363,7 @@ func (s *Service) CurrentRawMany(ctx context.Context, targets []TargetRef) map[T
 
 func (s *Service) currentRawShard(ctx context.Context, b *backend, targets []TargetRef) map[TargetRef]RawResult {
 	sigs, errs := b.collector.InstantMany(ctx, targets, time.Now())
-	s.wrapFailures(b.name, errs)
+	s.wrapFailures(ctx, b.name, errs)
 
 	out := make(map[TargetRef]RawResult, len(targets))
 	ok := make([]TargetRef, 0, len(sigs))
