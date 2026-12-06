@@ -38,6 +38,7 @@ type Container struct {
 
 func NewContainer() *Container {
 	i := do.New()
+	bindings := &bindingsLog{}
 
 	do.Provide(i, func(i *do.Injector) (*zap.Logger, error) {
 		cfg := do.MustInvoke[*config.Config](i)
@@ -84,7 +85,12 @@ func NewContainer() *Container {
 		registry := do.MustInvoke[*yandex.Registry](i)
 		logger := do.MustInvoke[*zap.Logger](i)
 
-		return provideDiscovery(cfg, clusters, registry, logger), nil
+		engine := provideDiscovery(cfg, clusters, registry, logger)
+		if engine != nil {
+			engine.OnUpdate = metricsBindingsHook(i, clusters, bindings, logger)
+		}
+
+		return engine, nil
 	})
 
 	do.Provide(i, func(i *do.Injector) (*source.Registry, error) {
@@ -117,7 +123,14 @@ func NewContainer() *Container {
 		clusters := do.MustInvoke[config.Clusters](i)
 		logger := do.MustInvoke[*zap.Logger](i)
 
-		return metrics.NewService(cfg.HealthScore.Metrics, clusterMetaProvider{clusters: clusters}, logger)
+		svc, err := metrics.NewService(cfg.HealthScore.Metrics, clusterMetaProvider{clusters: clusters}, logger)
+		if err != nil {
+			return nil, err
+		}
+
+		bindings.log(svc, cfg.Clusters, logger)
+
+		return svc, nil
 	})
 
 	provideServices(i)
@@ -133,33 +146,123 @@ type clusterMetaProvider struct {
 	clusters config.Clusters
 }
 
+// clusterFinder is implemented by registries that can look a cluster up
+// without copying the list; LookupMeta runs for every target of a fleet pass.
+type clusterFinder interface {
+	Find(name config.ClusterName) (config.Cluster, bool)
+}
+
 func (p clusterMetaProvider) LookupMeta(cluster, instance string) (metrics.DiscoveryMeta, bool) {
-	all, err := p.clusters.Get(context.Background())
-	if err != nil {
+	c, ok := p.find(config.ClusterName(cluster))
+	if !ok {
 		return metrics.DiscoveryMeta{}, false
 	}
 
-	for i := range all {
-		c := &all[i]
-		if string(c.Name) != cluster {
-			continue
-		}
-
-		for _, h := range c.Hosts {
-			if string(h) == instance {
-				return metrics.DiscoveryMeta{
-					Source:     c.Source,
-					ProviderID: c.ProviderID,
-					Labels:     c.Labels,
-					Alias:      c.HostMeta[h].Alias,
-					Address:    c.HostMeta[h].Address,
-					Port:       cmp.Or(c.HostMeta[h].Port, c.Port),
-				}, true
-			}
+	for _, h := range c.Hosts {
+		if string(h) == instance {
+			return metrics.DiscoveryMeta{
+				Source:     c.Source,
+				ProviderID: c.ProviderID,
+				Labels:     c.Labels,
+				Alias:      c.HostMeta[h].Alias,
+				Address:    c.HostMeta[h].Address,
+				Port:       cmp.Or(c.HostMeta[h].Port, c.Port),
+				Datasource: c.MetricsDatasource,
+			}, true
 		}
 	}
 
 	return metrics.DiscoveryMeta{}, false
+}
+
+func (p clusterMetaProvider) find(name config.ClusterName) (config.Cluster, bool) {
+	if f, ok := p.clusters.(clusterFinder); ok {
+		return f.Find(name)
+	}
+
+	all, err := p.clusters.Get(context.Background())
+	if err != nil {
+		return config.Cluster{}, false
+	}
+
+	for i := range all {
+		if all[i].Name == name {
+			return all[i], true
+		}
+	}
+
+	return config.Cluster{}, false
+}
+
+// bindingsLog reports how many clusters each metrics datasource serves. Counts
+// equal to the last reported ones go to Debug, so periodic discovery passes
+// log at Info only when a binding changed.
+type bindingsLog struct {
+	mu   sync.Mutex
+	last *metrics.BindingStats
+}
+
+func (b *bindingsLog) log(svc *metrics.Service, clusters []config.Cluster, logger *zap.Logger, fields ...zap.Field) {
+	if !svc.Enabled() {
+		return
+	}
+
+	byCluster := make(map[string][]string, len(clusters))
+
+	for _, c := range clusters {
+		instances := make([]string, 0, len(c.Hosts))
+		for _, h := range c.Hosts {
+			instances = append(instances, string(h))
+		}
+
+		byCluster[c.Name.String()] = instances
+	}
+
+	stats := svc.Bindings(byCluster)
+
+	b.mu.Lock()
+	changed := b.last == nil || !b.last.Equal(stats)
+	b.last = &stats
+	b.mu.Unlock()
+
+	write := logger.Debug
+	if changed {
+		write = logger.Info
+	}
+
+	write("metrics: datasource bindings", append(fields,
+		zap.Any("clusters", stats.Clusters),
+		zap.Int("unmapped", stats.Unmapped),
+	)...)
+}
+
+// metricsBindingsHook logs the bindings of the whole cluster list after a
+// discovery pass. The metrics service is resolved on the first call, so
+// building the engine does not build the service.
+func metricsBindingsHook(i *do.Injector, clusters config.Clusters, bindings *bindingsLog, logger *zap.Logger) func(entry string) {
+	return func(entry string) {
+		svc, err := do.Invoke[*metrics.Service](i)
+		if err != nil {
+			logger.Warn("metrics: datasource bindings not logged, metrics service unavailable",
+				zap.String("entry", entry), zap.Error(err))
+
+			return
+		}
+
+		if !svc.Enabled() {
+			return
+		}
+
+		all, err := clusters.Get(context.Background())
+		if err != nil {
+			logger.Warn("metrics: datasource bindings not logged, cluster list unavailable",
+				zap.String("entry", entry), zap.Error(err))
+
+			return
+		}
+
+		bindings.log(svc, all, logger, zap.String("entry", entry))
+	}
 }
 
 func (c *Container) Config() *config.Config {
@@ -547,6 +650,46 @@ func restoreRoleMappingCase(c *config.Config, raw []byte) error {
 	return nil
 }
 
+// restoreDatasourceNameCase renames health_score.metrics.datasources keys back
+// to their YAML spelling: viper lower-cases them, which would let a name like
+// "Onprem" pass the name check and then fail every binding as undefined.
+func restoreDatasourceNameCase(c *config.Config, raw []byte) error {
+	if len(c.HealthScore.Metrics.Datasources) == 0 {
+		return nil
+	}
+
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return fmt.Errorf("parse: %w", err)
+	}
+
+	node := any(doc)
+	for _, key := range []string{"health_score", "metrics", "datasources"} {
+		section, ok := node.(map[string]any)
+		if !ok {
+			return nil
+		}
+
+		node = foldLookup(section, key)
+	}
+
+	section, ok := node.(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	named := c.HealthScore.Metrics.Datasources
+	for orig := range section {
+		lower := strings.ToLower(orig)
+		if ds, ok := named[lower]; ok && lower != orig {
+			delete(named, lower)
+			named[orig] = ds
+		}
+	}
+
+	return nil
+}
+
 // foldLookup matches a section name the way viper does: exact first, then
 // case-insensitively.
 func foldLookup(m map[string]any, key string) any {
@@ -589,6 +732,10 @@ func provideConfig() (*config.Config, error) {
 
 	if err := restoreRoleMappingCase(&c, raw); err != nil {
 		return nil, fmt.Errorf("provideConfig | auth.oidc.role_mapping: %w", err)
+	}
+
+	if err := restoreDatasourceNameCase(&c, raw); err != nil {
+		return nil, fmt.Errorf("provideConfig | health_score.metrics.datasources: %w", err)
 	}
 
 	c.BasePath, err = config.NormalizeBasePath(c.BasePath)
@@ -636,6 +783,18 @@ func provideConfig() (*config.Config, error) {
 		c.HealthScore.Metrics.Datasource.Auth.Password = os.Getenv(env)
 	}
 
+	for name, ds := range c.HealthScore.Metrics.Datasources {
+		if ds.Auth.TokenFromEnv != "" {
+			ds.Auth.Token = os.Getenv(ds.Auth.TokenFromEnv)
+		}
+
+		if ds.Auth.PasswordFromEnv != "" {
+			ds.Auth.Password = os.Getenv(ds.Auth.PasswordFromEnv)
+		}
+
+		c.HealthScore.Metrics.Datasources[name] = ds
+	}
+
 	for name, src := range c.LogSearch.Sources {
 		// An unset variable leaves an inline value alone; the credential checks
 		// in LogSearch.Validate then report whatever is still missing.
@@ -673,6 +832,10 @@ func provideConfig() (*config.Config, error) {
 	}
 
 	if err := c.HealthScore.Metrics.Validate(); err != nil {
+		return nil, fmt.Errorf("provideConfig | health_score.metrics: %w", err)
+	}
+
+	if err := c.HealthScore.ValidateBindings(c.Clusters, c.Discovery); err != nil {
 		return nil, fmt.Errorf("provideConfig | health_score.metrics: %w", err)
 	}
 

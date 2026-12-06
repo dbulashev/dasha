@@ -382,6 +382,30 @@ Consul не отказывает токену без права `read` на name
 [Роль мониторинга](#роль-мониторинга)): создайте её на основном узле каждого кластера и разрешите в
 `pg_hba` через конфиг Patroni (`postgresql.pg_hba`), иначе discovery найдёт хосты, но не базы.
 
+## Метрики из нескольких VictoriaMetrics (опционально)
+
+Если Health Score читает метрики из нескольких VictoriaMetrics, кластер привязывается к своей полем
+`metrics_datasource`: у статического кластера в `clusters[]`, у найденных через discovery в записи
+`discovery` рядом с `type`. Привязка записи действует на все её кластеры.
+
+```yaml
+clusters:
+  - name: billing
+    metrics_datasource: onprem
+    hosts: [pg-billing-1.dc.local, pg-billing-2.dc.local]
+
+discovery:
+  dc-patroni:
+    type: patroni
+    metrics_datasource: onprem
+    config: { … }
+```
+
+Значение — имя из `health_score.metrics.datasources` или `default`. Без поля кластер читается из
+datasource по умолчанию. Ссылка на неописанный datasource останавливает запуск. Сами datasource,
+порядок выбора и поведение при отказе одного из них описаны в
+[README Health Score](../../README-health-score.ru.md#несколько-victoriametrics).
+
 ## Поиск по логам (опционально)
 
 Страница `/logs` ищет по существующему хранилищу логов. Dasha логи не собирает.

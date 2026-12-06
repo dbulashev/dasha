@@ -304,3 +304,57 @@ health_score:
 
 Datasource auth supports `token_from_env` (bearer) and `username` + `password_from_env` (basic), resolved from the environment like the other `*_from_env` secrets — so credentials are injected from a Secret rather than stored inline. `type: none` (default) needs no credentials.
 
+### Several VictoriaMetrics instances
+
+If each environment is scraped by its own VictoriaMetrics (say, the cloud and your own data center), describe the extra datasources under `datasources` and bind clusters to them:
+
+```yaml
+health_score:
+  metrics:
+    enabled: true
+    providers_default: { core: pgscv, pooler: yc_native, host: yc_native }
+    datasource:                       # the default datasource, named default
+      url: http://vmselect-prod:8481/select/0/prometheus
+      auth: { type: bearer, token_from_env: VM_PROD_TOKEN }
+    datasources:
+      onprem:
+        url: http://vmselect-dc:8481/select/0/prometheus
+        auth: { type: basic, username: dasha, password_from_env: VM_DC_PASSWORD }
+        max_concurrency: 8
+        providers_default: { core: postgres_exporter, pooler: none, host: node_exporter }
+    targets:
+      - cluster: billing
+        instance: pg-billing-3.dc.local
+        datasource: default           # this host is scraped by the prod VM
+        env: prod                     # pgscv labels; explicit targets get no defaults
+        service: billing
+        container: pg-billing-3
+
+clusters:
+  - name: billing
+    metrics_datasource: onprem
+    hosts: [pg-billing-1.dc.local, pg-billing-2.dc.local, pg-billing-3.dc.local]
+
+discovery:
+  dc-patroni:
+    type: patroni
+    metrics_datasource: onprem        # every cluster of this entry
+    config: { … }
+```
+
+**Names.** The key under `datasources` is the datasource name: lowercase Latin letters, digits, `_` and `-`, starting with a letter or a digit. The name `default` belongs to the `datasource` block.
+
+**What is inherited.** Unset `timeout`, `max_query_bytes` and `max_concurrency` come from the `datasource` block. `url` and `auth` are per datasource and must be given. Limits apply to each datasource separately: a glued query never mixes instances of different environments.
+
+**Which datasource an instance uses.** Dasha takes the first one set:
+
+1. `datasource` in the `targets[]` entry, `default` included, so a single host can be sent back to the default datasource;
+2. the cluster's `metrics_datasource`: from `clusters[]` for a static cluster, from its `discovery` entry for a discovered one;
+3. `default`.
+
+**Providers** are picked per role: the global `providers_default`, then the datasource's `providers_default`, then `providers` in the `targets[]` entry. A role the datasource leaves unset comes from the global block. A static cluster needs no `targets:` entry when the effective `core` of its datasource is `postgres_exporter`.
+
+**If one environment is down**, the score and recommendations of its instances come from the SQL snapshot (`source: snapshot`); instances of the other environments are scored from metrics as usual. No trend is drawn for instances of the unavailable environment. In the fleet overview `metrics_unavailable` is set only when no datasource answered. While one environment is down or slow, the fleet overview may take longer and come back `incomplete` more often.
+
+**Checks and logs.** A reference to a datasource missing from `datasources` stops startup and names the place: `clusters.billing`, `discovery.dc-patroni` or `targets[3]`. At startup and after every discovery pass Dasha logs `metrics: datasource bindings`: how many clusters each datasource serves and how many match none. The datasource name appears only in the log, never in the API or the UI.
+

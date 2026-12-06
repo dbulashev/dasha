@@ -385,6 +385,30 @@ On the PostgreSQL side the role is the same as for static clusters (see
 `pg_hba` through the Patroni config (`postgresql.pg_hba`), otherwise discovery finds the hosts but
 not the databases.
 
+## Metrics from several VictoriaMetrics instances (optional)
+
+When Health Score reads metrics from several VictoriaMetrics instances, a cluster is bound to its
+own with `metrics_datasource`: in `clusters[]` for a static cluster, in the `discovery` entry next
+to `type` for discovered ones. An entry's binding applies to all of its clusters.
+
+```yaml
+clusters:
+  - name: billing
+    metrics_datasource: onprem
+    hosts: [pg-billing-1.dc.local, pg-billing-2.dc.local]
+
+discovery:
+  dc-patroni:
+    type: patroni
+    metrics_datasource: onprem
+    config: { … }
+```
+
+The value is a name from `health_score.metrics.datasources`, or `default`. Without the field the
+cluster is read from the default datasource. A reference to an undefined datasource stops startup.
+The datasources themselves, the selection order and what happens when one of them is down are
+described in the [Health Score README](../../README-health-score.md#several-victoriametrics-instances).
+
 ## Log Search (optional)
 
 The `/logs` page reads an existing log store; Dasha never collects or parses logs itself. For clusters

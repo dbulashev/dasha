@@ -304,5 +304,59 @@ health_score:
 
 Auth datasource поддерживает `token_from_env` (bearer) и `username` + `password_from_env` (basic) — резолвятся из окружения как остальные `*_from_env`-секреты, поэтому креды инжектятся из Secret, а не лежат инлайн. `type: none` (по умолчанию) кредов не требует.
 
+### Несколько VictoriaMetrics
+
+Если у каждого окружения своя VictoriaMetrics (например, облако и свой ДЦ), опишите дополнительные datasource в `datasources`, а кластеры привяжите к нужному:
+
+```yaml
+health_score:
+  metrics:
+    enabled: true
+    providers_default: { core: pgscv, pooler: yc_native, host: yc_native }
+    datasource:                       # datasource по умолчанию, имя default
+      url: http://vmselect-prod:8481/select/0/prometheus
+      auth: { type: bearer, token_from_env: VM_PROD_TOKEN }
+    datasources:
+      onprem:
+        url: http://vmselect-dc:8481/select/0/prometheus
+        auth: { type: basic, username: dasha, password_from_env: VM_DC_PASSWORD }
+        max_concurrency: 8
+        providers_default: { core: postgres_exporter, pooler: none, host: node_exporter }
+    targets:
+      - cluster: billing
+        instance: pg-billing-3.dc.local
+        datasource: default           # этот хост снимает прод-VM
+        env: prod                     # метки pgscv: у явного target значений по умолчанию нет
+        service: billing
+        container: pg-billing-3
+
+clusters:
+  - name: billing
+    metrics_datasource: onprem
+    hosts: [pg-billing-1.dc.local, pg-billing-2.dc.local, pg-billing-3.dc.local]
+
+discovery:
+  dc-patroni:
+    type: patroni
+    metrics_datasource: onprem        # все кластеры этой записи
+    config: { … }
+```
+
+**Имена.** Ключ в `datasources` — имя datasource: строчные латинские буквы, цифры, `_` и `-`; начинаться имя должно с буквы или цифры. Имя `default` занято блоком `datasource`.
+
+**Что наследуется.** Незаданные `timeout`, `max_query_bytes` и `max_concurrency` берутся из блока `datasource`. `url` и `auth` у каждого datasource свои, их нужно указать. Лимиты действуют на каждый datasource отдельно: склеенный запрос не смешивает инстансы разных окружений.
+
+**Какой datasource у инстанса.** Dasha берёт первое заданное:
+
+1. `datasource` в записи `targets[]`, в том числе `default`: так отдельный хост можно вернуть на datasource по умолчанию;
+2. `metrics_datasource` кластера: у статического из `clusters[]`, у найденного через discovery из его записи `discovery`;
+3. `default`.
+
+**Провайдеры** выбираются по ролям: глобальный `providers_default`, поверх него `providers_default` datasource, поверх них `providers` в записи `targets[]`. Роль, не заданная у datasource, берётся из глобального блока. Статический кластер не нужно перечислять в `targets:`, если итоговый `core` его datasource — `postgres_exporter`.
+
+**Если одно окружение недоступно**, балл и рекомендации его инстансов считаются по SQL-снимку (`source: snapshot`), инстансы остальных окружений считаются по метрикам как обычно. Тренд по инстансам недоступного окружения не строится. В обзоре флота `metrics_unavailable` ставится, только когда не ответил ни один datasource. Пока одно окружение недоступно или медленно отвечает, обзор флота может считаться дольше обычного и чаще возвращаться с `incomplete`.
+
+**Проверка и лог.** Ссылка на datasource, которого нет в `datasources`, останавливает запуск с указанием места: `clusters.billing`, `discovery.dc-patroni` или `targets[3]`. При старте и после каждого прохода discovery Dasha пишет в лог строку `metrics: datasource bindings`: сколько кластеров обслуживает каждый datasource и сколько не сопоставлено ни с одним. Имя datasource есть только в логе, в API и интерфейсе его нет.
+
 
 
