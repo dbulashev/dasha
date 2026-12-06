@@ -1,6 +1,6 @@
 ## test targets
 
-POSTGRES_VERSION ?= 18
+POSTGRES_VERSION ?= 19
 
 # Integration suites by the container they need: PostgreSQL ones run per
 # POSTGRES_VERSION, log sources and DCS bring their own store and run once.

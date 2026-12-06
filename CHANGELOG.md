@@ -10,6 +10,7 @@
   - VACUUM and ANALYZE progress: who started the run and the VACUUM mode, with a warning for failsafe and anti-wraparound runs. CLUSTER and VACUUM FULL progress comes from `pg_stat_progress_repack`.
 
   On the Load profile page buffer waits are now grouped into the `Buffer` class, as PostgreSQL 19 names this wait type. On PostgreSQL 19 it includes buffer content locks, on older versions the former `BufferPin` waits. Otherwise PostgreSQL 14–18 works as before. See [features](doc/en/features.md).
+- **Health Score reads metrics from several VictoriaMetrics instances.** If each environment has its own VictoriaMetrics, list them under `health_score.metrics.datasources` and bind clusters with `metrics_datasource` (on a cluster or a `discovery` entry). Each environment can have its own exporters (`providers_default`) and query limits. When one environment is down, its instances are scored from the SQL snapshot and the rest from metrics. Existing configs work unchanged. See the [Health Score README](README-health-score.md#several-victoriametrics-instances).
 - **Demo labs moved to PostgreSQL 19**; clusters and hosts are now named `pg19-*`.
 
 ### UX

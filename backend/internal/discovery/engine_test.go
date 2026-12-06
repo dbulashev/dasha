@@ -127,6 +127,31 @@ func TestDiscoverKeepsPreviousStateOnError(t *testing.T) {
 	}
 }
 
+func TestDiscoverCallsOnUpdate(t *testing.T) {
+	t.Parallel()
+
+	engine, _ := newTestEngine(t)
+
+	var got []string
+
+	engine.OnUpdate = func(entry string) { got = append(got, entry) }
+
+	provider := &fakeProvider{ //nolint:exhaustruct
+		clusters: []config.Cluster{{Name: "prod"}}, //nolint:exhaustruct
+	}
+
+	engine.discover(t.Context(), "folder_a", provider)
+	engine.discover(t.Context(), "folder_a", provider)
+
+	provider.err = errors.New("api unavailable")
+	engine.discover(t.Context(), "folder_a", provider)
+
+	// An unchanged pass still reports, a failed one does not.
+	if len(got) != 2 || got[0] != "folder_a" || got[1] != "folder_a" {
+		t.Fatalf("OnUpdate calls = %v, want [folder_a folder_a]", got)
+	}
+}
+
 func TestNewProviderUnknownType(t *testing.T) {
 	t.Parallel()
 

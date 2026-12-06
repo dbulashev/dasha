@@ -84,7 +84,12 @@ func NewContainer() *Container {
 		registry := do.MustInvoke[*yandex.Registry](i)
 		logger := do.MustInvoke[*zap.Logger](i)
 
-		return provideDiscovery(cfg, clusters, registry, logger), nil
+		engine := provideDiscovery(cfg, clusters, registry, logger)
+		if engine != nil {
+			engine.OnUpdate = metricsBindingsHook(i, clusters, logger)
+		}
+
+		return engine, nil
 	})
 
 	do.Provide(i, func(i *do.Injector) (*source.Registry, error) {
@@ -117,7 +122,14 @@ func NewContainer() *Container {
 		clusters := do.MustInvoke[config.Clusters](i)
 		logger := do.MustInvoke[*zap.Logger](i)
 
-		return metrics.NewService(cfg.HealthScore.Metrics, clusterMetaProvider{clusters: clusters}, logger)
+		svc, err := metrics.NewService(cfg.HealthScore.Metrics, clusterMetaProvider{clusters: clusters}, logger)
+		if err != nil {
+			return nil, err
+		}
+
+		logMetricsBindings(svc, cfg.Clusters, logger)
+
+		return svc, nil
 	})
 
 	provideServices(i)
@@ -179,6 +191,47 @@ func (p clusterMetaProvider) find(name config.ClusterName) (config.Cluster, bool
 	}
 
 	return config.Cluster{}, false
+}
+
+// logMetricsBindings reports how many clusters each metrics datasource serves.
+func logMetricsBindings(svc *metrics.Service, clusters []config.Cluster, logger *zap.Logger, fields ...zap.Field) {
+	if !svc.Enabled() {
+		return
+	}
+
+	var targets []metrics.TargetRef
+
+	for _, c := range clusters {
+		for _, h := range c.Hosts {
+			targets = append(targets, metrics.TargetRef{Cluster: c.Name.String(), Instance: string(h)})
+		}
+	}
+
+	stats := svc.Bindings(targets)
+
+	logger.Info("metrics: datasource bindings", append(fields,
+		zap.Any("clusters", stats.Clusters),
+		zap.Int("unmapped", stats.Unmapped),
+	)...)
+}
+
+// metricsBindingsHook logs the bindings of the whole cluster list after a
+// discovery pass. The metrics service is resolved on the first call, so
+// building the engine does not build the service.
+func metricsBindingsHook(i *do.Injector, clusters config.Clusters, logger *zap.Logger) func(entry string) {
+	return func(entry string) {
+		svc, err := do.Invoke[*metrics.Service](i)
+		if err != nil || !svc.Enabled() {
+			return
+		}
+
+		all, err := clusters.Get(context.Background())
+		if err != nil {
+			return
+		}
+
+		logMetricsBindings(svc, all, logger, zap.String("entry", entry))
+	}
 }
 
 func (c *Container) Config() *config.Config {

@@ -217,7 +217,19 @@ func TestResolveOn_RefusesReboundTarget(t *testing.T) {
 		t.Errorf("scrape = %q, want %q", rt.Scrape[RoleCore], want)
 	}
 
-	if _, ok := m.anchors[anchorKey{"onprem", ProviderPostgresExporter}]; !ok || len(m.anchors) != 1 {
-		t.Errorf("anchors = %v, want only onprem's", m.anchors)
+	want := []anchorKey{
+		{"onprem", ProviderPostgresExporter},
+		{"onprem", ProviderPgBouncerExporter},
+		{"onprem", ProviderNodeExporter},
+	}
+
+	if len(m.anchors) != len(want) {
+		t.Errorf("anchors = %v, want exactly %v", m.anchors, want)
+	}
+
+	for _, k := range want {
+		if _, ok := m.anchors[k]; !ok {
+			t.Errorf("anchors = %v, missing %v", m.anchors, k)
+		}
 	}
 }

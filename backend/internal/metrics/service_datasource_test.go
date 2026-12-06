@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -102,6 +103,25 @@ func TestService_Shards(t *testing.T) {
 	}
 }
 
+func TestService_Bindings(t *testing.T) {
+	s := twoDatasourceService(t, &exprClient{value: constValue(1)}, &exprClient{value: constValue(1)})
+
+	// billing/b9 has no mapping, but its cluster still counts on onprem via b1.
+	got := s.Bindings([]TargetRef{prodW1, prodW2, dcB1, {Cluster: "billing", Instance: "b9"}, unmapped})
+
+	want := map[string]int{DefaultDatasource: 1, "onprem": 1}
+	if !maps.Equal(got.Clusters, want) || got.Unmapped != 1 {
+		t.Errorf("Bindings = %+v, want clusters %v, unmapped 1", got, want)
+	}
+
+	got = s.Bindings([]TargetRef{prodW1})
+
+	want = map[string]int{DefaultDatasource: 1, "onprem": 0}
+	if !maps.Equal(got.Clusters, want) || got.Unmapped != 0 {
+		t.Errorf("Bindings = %+v, want clusters %v, unmapped 0", got, want)
+	}
+}
+
 func TestService_InstantManyRoutesByDatasource(t *testing.T) {
 	prod := &exprClient{value: constValue(1)}
 	dc := &exprClient{value: constValue(1)}
@@ -168,11 +188,18 @@ func TestService_BaselineCacheKeyedByDatasource(t *testing.T) {
 
 	keys := []batchKey{{Target: prodW1, Signal: SigLatencyMs}}
 
-	s.baselines(context.Background(), s.backends[DefaultDatasource], keys)
-	s.baselines(context.Background(), s.backends["onprem"], keys)
+	// prodW1 is bound to default, so onprem refuses it and must not see default's entry.
+	def := s.baselines(context.Background(), s.backends[DefaultDatasource], keys)[keys[0]]
+	if def == (Baseline{}) {
+		t.Fatal("default datasource built an empty baseline")
+	}
 
-	if len(signalTerms(dc)) == 0 {
+	if got := s.baselines(context.Background(), s.backends["onprem"], keys)[keys[0]]; got == def {
 		t.Error("onprem baseline was served from the default datasource's cache")
+	}
+
+	if n := len(signalTerms(dc)); n != 0 {
+		t.Errorf("onprem was queried for a default-bound target: %d terms", n)
 	}
 
 	for _, ds := range []string{DefaultDatasource, "onprem"} {

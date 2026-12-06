@@ -230,6 +230,50 @@ func (s *Service) Shards(targets []TargetRef) ([]Shard, map[TargetRef]error) {
 	return shards, errs
 }
 
+// BindingStats counts clusters per datasource. A cluster whose instances sit
+// on several datasources counts once in each; Unmapped has no resolvable instance.
+type BindingStats struct {
+	Clusters map[string]int
+	Unmapped int
+}
+
+// Bindings counts where targets are served, every configured datasource
+// included. Like Shards, it does not query any datasource.
+func (s *Service) Bindings(targets []TargetRef) BindingStats {
+	names := s.cfg.datasourceNames()
+	stats := BindingStats{Clusters: make(map[string]int, len(names)), Unmapped: 0}
+
+	for _, name := range names {
+		stats.Clusters[name] = 0
+	}
+
+	shards, _ := s.Shards(targets)
+	mapped := make(map[string]bool)
+
+	for _, sh := range shards {
+		seen := make(map[string]bool)
+
+		for _, t := range sh.Targets {
+			if !seen[t.Cluster] {
+				seen[t.Cluster] = true
+				mapped[t.Cluster] = true
+				stats.Clusters[sh.Datasource]++
+			}
+		}
+	}
+
+	counted := make(map[string]bool)
+
+	for _, t := range targets {
+		if !mapped[t.Cluster] && !counted[t.Cluster] {
+			counted[t.Cluster] = true
+			stats.Unmapped++
+		}
+	}
+
+	return stats
+}
+
 // backendFor resolves the datasource serving t. A binding to a datasource the
 // service does not know leaves the target unmapped.
 func (s *Service) backendFor(t TargetRef) (*backend, error) {

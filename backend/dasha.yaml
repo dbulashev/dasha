@@ -54,3 +54,18 @@ clusters:
 #       password_from_env: DASHA_PG_PASSWORD
 #       overrides:               # per scope
 #         billing: { user: dasha_billing, db: "^app$" }
+
+# health_score:
+#   metrics:
+#     enabled: true
+#     datasource:                # the default datasource
+#       url: http://victoria-metrics:8428
+#     providers_default: { core: postgres_exporter, pooler: none, host: node_exporter }
+#     datasources:               # extra VictoriaMetrics, one per environment
+#       onprem:
+#         url: http://vmselect-dc:8481/select/0/prometheus
+#         auth: { type: basic, username: dasha, password_from_env: DASHA_VM_DC_PASSWORD }
+#         # timeout, max_query_bytes, max_concurrency: inherited from datasource
+#         # providers_default: { host: node_exporter }  # unset roles come from the global block
+# A cluster picks its datasource with metrics_datasource (in clusters[] or in a
+# discovery entry next to type); without it the default datasource is used.

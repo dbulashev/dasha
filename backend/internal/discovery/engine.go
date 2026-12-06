@@ -38,6 +38,10 @@ type Engine struct {
 	clusters config.Clusters
 	registry *yandex.Registry
 	logger   *zap.Logger
+
+	// OnUpdate, if set before Start, is called after every successful pass of
+	// an entry, even when the pass changed nothing.
+	OnUpdate func(entry string)
 }
 
 // NewEngine creates a discovery engine from the config's discovery section.
@@ -54,6 +58,7 @@ func NewEngine(
 		clusters: clusters,
 		registry: registry,
 		logger:   logger,
+		OnUpdate: nil,
 	}
 }
 
@@ -185,4 +190,8 @@ func (e *Engine) discover(ctx context.Context, name string, provider Provider) {
 		zap.String("entry", name),
 		zap.Int("clusters", len(discovered)),
 	)
+
+	if e.OnUpdate != nil {
+		e.OnUpdate(name)
+	}
 }
