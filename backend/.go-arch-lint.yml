@@ -78,6 +78,7 @@ components:
       - internal/version
       - internal/enums
       - internal/dto
+      - internal/httpx
 
 commonComponents:
   - shared

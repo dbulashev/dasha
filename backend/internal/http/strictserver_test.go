@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -21,6 +20,7 @@ import (
 	"github.com/dbulashev/dasha/gen/serverhttp"
 	"github.com/dbulashev/dasha/internal/auth"
 	"github.com/dbulashev/dasha/internal/config"
+	"github.com/dbulashev/dasha/internal/httpx"
 )
 
 func TestMapDatabaseError(t *testing.T) {
@@ -63,7 +63,7 @@ func TestMapDatabaseError(t *testing.T) {
 
 // assertMapped checks one mapping result: wantCode 0 means the error is none of
 // the handler's business and must pass through unmapped.
-func assertMapped(t *testing.T, got *echo.HTTPError, wantCode int, src error) {
+func assertMapped(t *testing.T, got *httpx.Error, wantCode int, src error) {
 	t.Helper()
 
 	if wantCode == 0 {
@@ -82,8 +82,7 @@ func assertMapped(t *testing.T, got *echo.HTTPError, wantCode int, src error) {
 		t.Errorf("expected %d, got %d", wantCode, got.Code)
 	}
 
-	// echo.HTTPError unwraps to Internal, so the original error must still be
-	// reachable — the handler logs it.
+	// The original error must stay reachable: the handler logs it.
 	if !errors.Is(got, src) {
 		t.Error("original error should stay reachable for the log")
 	}
@@ -92,21 +91,26 @@ func assertMapped(t *testing.T, got *echo.HTTPError, wantCode int, src error) {
 func TestExtendDeadlines(t *testing.T) {
 	t.Parallel()
 
-	e := echo.New()
-	e.Use(extendDeadlines("/slow", 5*time.Second, zap.NewNop()))
+	slow := httpx.Route(func(w http.ResponseWriter, r *http.Request) error {
+		body := "ok"
 
-	slow := func(c echo.Context) error {
 		select {
 		case <-time.After(300 * time.Millisecond):
-			return c.String(http.StatusOK, "ok")
-		case <-c.Request().Context().Done():
-			return c.String(http.StatusOK, "cancelled")
+		case <-r.Context().Done():
+			body = "cancelled"
 		}
-	}
-	e.GET("/slow", slow)
-	e.GET("/other", slow)
 
-	srv := httptest.NewUnstartedServer(e)
+		_, err := io.WriteString(w, body)
+
+		return err
+	})
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /slow", slow)
+	mux.Handle("GET /other", slow)
+
+	srv := httptest.NewUnstartedServer(httpx.NewHandler(mux, httpx.WriteError,
+		extendDeadlines("/slow", 5*time.Second, zap.NewNop())))
 	srv.Config.ReadTimeout = 100 * time.Millisecond
 	srv.Config.WriteTimeout = 100 * time.Millisecond
 	srv.Start()
@@ -131,7 +135,7 @@ func TestExtendDeadlines(t *testing.T) {
 func TestWritePIIError(t *testing.T) {
 	t.Parallel()
 
-	bindErr := echo.NewHTTPError(http.StatusBadRequest, "Invalid format for parameter database: bad")
+	bindErr := httpx.NewError(http.StatusBadRequest, "Invalid format for parameter database: bad")
 	sqlErr := fmt.Errorf("GetPiiCatalogColumns | %w",
 		&pgconn.PgError{Code: "42P01", Message: "relation \"pii_catalog_column\" does not exist"}) //nolint:exhaustruct
 	timeoutErr := fmt.Errorf("GetPiiCatalogStatus | %w",
@@ -147,16 +151,16 @@ func TestWritePIIError(t *testing.T) {
 		{"storage timeout", "/api/pii-catalog/status", timeoutErr, http.StatusGatewayTimeout, "timeout"},
 		{"internal error", "/api/pii-catalog/columns", sqlErr, http.StatusInternalServerError, "internal"},
 		{"other path", "/api/clusters", bindErr, 0, ""},
-		{"error before the handler", "/api/pii-catalog/columns", echo.NewHTTPError(http.StatusNotFound), 0, ""},
+		{"error before the handler", "/api/pii-catalog/columns", httpx.NewError(http.StatusNotFound, "Not Found"), 0, ""},
 		{"client gone", "/api/pii-catalog/columns", fmt.Errorf("x | %w", context.Canceled), 0, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			rec := httptest.NewRecorder()
-			c := echo.New().NewContext(httptest.NewRequest(http.MethodGet, tc.path, nil), rec)
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 
-			require.Equal(t, tc.wantStatus != 0, writePIIError(tc.err, c, zap.NewNop()))
+			require.Equal(t, tc.wantStatus != 0, writePIIError(rec, req, tc.err, zap.NewNop()))
 
 			if tc.wantStatus == 0 {
 				return
@@ -172,8 +176,8 @@ func TestWritePIIError(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	c := echo.New().NewContext(httptest.NewRequest(http.MethodGet, "/api/pii-catalog/columns", nil), rec)
-	require.True(t, writePIIError(bindErr, c, zap.NewNop()))
+	req := httptest.NewRequest(http.MethodGet, "/api/pii-catalog/columns", nil)
+	require.True(t, writePIIError(rec, req, bindErr, zap.NewNop()))
 	assert.JSONEq(t, `{"code":"bad_request","message":"Invalid format for parameter database: bad"}`, rec.Body.String())
 }
 
@@ -183,12 +187,10 @@ func TestNew_PIICatalogRateLimitedIsAudited(t *testing.T) {
 	core, logs := observer.New(zap.InfoLevel)
 	logger := zap.New(core)
 
-	pass := func(next echo.HandlerFunc) echo.HandlerFunc { return next }
-	tokenAuth := func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			auth.SetUser(c, &auth.UserContext{Name: "classifier", AuthMethod: auth.MethodToken}) //nolint:exhaustruct
-
-			return next(c)
+	pass := func(next httpx.HandlerFunc) httpx.HandlerFunc { return next }
+	tokenAuth := func(next httpx.HandlerFunc) httpx.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) error {
+			return next(w, auth.SetUser(r, &auth.UserContext{Name: "classifier", AuthMethod: auth.MethodToken})) //nolint:exhaustruct
 		}
 	}
 
@@ -201,11 +203,11 @@ func TestNew_PIICatalogRateLimitedIsAudited(t *testing.T) {
 		Enabled: true, AllowedTokens: []string{"classifier"},
 	}, logger)
 
-	api := New(newPIIHandlers(&fakePIIStore{}), nil, pass, rl.Middleware, pass, tokenAuth, pass, gate, logger) //nolint:exhaustruct
+	api := New(newPIIHandlers(&fakePIIStore{}), pass, rl.Middleware, pass, tokenAuth, pass, gate, logger) //nolint:exhaustruct
 
 	for i, want := range []int{http.StatusOK, http.StatusTooManyRequests} {
 		rec := httptest.NewRecorder()
-		api.Echo.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/pii-catalog/status", nil))
+		api.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/pii-catalog/status", nil))
 
 		require.Equal(t, want, rec.Code, "request %d", i)
 		assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"), "request %d", i)

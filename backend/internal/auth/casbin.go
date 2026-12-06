@@ -2,14 +2,15 @@ package auth
 
 import (
 	"fmt"
+	"net/http"
 
 	"github.com/casbin/casbin/v2"
 	"github.com/casbin/casbin/v2/model"
 	stringadapter "github.com/casbin/casbin/v2/persist/string-adapter"
-	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/internal/config"
+	"github.com/dbulashev/dasha/internal/httpx"
 )
 
 // The effect is allow-and-deny (not plain allow) so a broad grant can be carved
@@ -62,22 +63,24 @@ func NewCasbinEnforcer() (*casbin.Enforcer, error) {
 	return e, nil
 }
 
-func NewCasbinMiddleware(cfg config.AuthConfig, enforcer *casbin.Enforcer, logger *zap.Logger) echo.MiddlewareFunc {
+func NewCasbinMiddleware(cfg config.AuthConfig, enforcer *casbin.Enforcer, logger *zap.Logger) httpx.Middleware {
 	if cfg.Mode == config.AuthModeNone || cfg.Mode == "" || enforcer == nil {
-		return func(next echo.HandlerFunc) echo.HandlerFunc {
-			return next
-		}
+		return noopMiddleware()
 	}
 
-	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			user := GetUser(c)
+	return func(next httpx.HandlerFunc) httpx.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) error {
+			user := GetUser(r)
 			if user == nil {
 				return errUnauthorized
 			}
 
-			path := c.Request().URL.Path
-			method := c.Request().Method
+			path := r.URL.Path
+			method := r.Method
+			// ServeMux answers HEAD with the GET route; the policy names only GET.
+			if method == http.MethodHead {
+				method = http.MethodGet
+			}
 
 			allowed, err := enforcer.Enforce(user.Role, path, method)
 			if err != nil {
@@ -96,7 +99,7 @@ func NewCasbinMiddleware(cfg config.AuthConfig, enforcer *casbin.Enforcer, logge
 				return errForbidden
 			}
 
-			return next(c)
+			return next(w, r)
 		}
 	}
 }

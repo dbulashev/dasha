@@ -5,7 +5,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/internal/config"
@@ -65,118 +64,59 @@ func TestCasbinEnforcer_Policies(t *testing.T) {
 	}
 }
 
-func TestCasbinMiddleware_Noop(t *testing.T) {
-	cfg := config.AuthConfig{Mode: config.AuthModeNone}
-	mw := NewCasbinMiddleware(cfg, nil, zap.NewNop())
+func asUser(method, path, role string) *http.Request {
+	req := httptest.NewRequest(method, path, nil)
+	if role == "" {
+		return req
+	}
 
-	e := echo.New()
-	req := httptest.NewRequest(http.MethodGet, "/api/clusters", nil)
-	rec := httptest.NewRecorder()
-	c := e.NewContext(req, rec)
+	return SetUser(req, &UserContext{Name: "test-" + role, Role: role, AuthMethod: MethodToken})
+}
+
+func TestCasbinMiddleware_Noop(t *testing.T) {
+	mw := NewCasbinMiddleware(config.AuthConfig{Mode: config.AuthModeNone}, nil, zap.NewNop())
 
 	called := false
-	err := mw(func(_ echo.Context) error {
-		called = true
-		return nil
-	})(c)
-
-	if err != nil {
+	if err := runMW(mw, asUser(http.MethodGet, "/api/clusters", ""), okHandler(&called)); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	if !called {
 		t.Fatal("handler not called")
 	}
 }
 
-func TestCasbinMiddleware_ViewerAllowedGET(t *testing.T) {
+func TestCasbinMiddleware_Allowed(t *testing.T) {
 	enforcer, _ := NewCasbinEnforcer()
-	cfg := config.AuthConfig{Mode: config.AuthModeToken}
-	mw := NewCasbinMiddleware(cfg, enforcer, zap.NewNop())
+	mw := NewCasbinMiddleware(config.AuthConfig{Mode: config.AuthModeToken}, enforcer, zap.NewNop())
 
-	e := echo.New()
-	req := httptest.NewRequest(http.MethodGet, "/api/clusters", nil)
-	rec := httptest.NewRecorder()
-	c := e.NewContext(req, rec)
-	SetUser(c, &UserContext{Name: "test", Role: "viewer", AuthMethod: MethodToken})
+	for _, req := range []*http.Request{
+		asUser(http.MethodGet, "/api/clusters", "viewer"),
+		asUser(http.MethodHead, "/api/clusters", "viewer"),
+		asUser(http.MethodHead, "/api/clusters", "admin"),
+		asUser(http.MethodPost, "/api/clusters", "admin"),
+	} {
+		called := false
+		if err := runMW(mw, req, okHandler(&called)); err != nil {
+			t.Fatalf("%s %s: unexpected error: %v", req.Method, req.URL.Path, err)
+		}
 
-	called := false
-	err := mw(func(_ echo.Context) error {
-		called = true
-		return nil
-	})(c)
-
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !called {
-		t.Fatal("handler not called")
+		if !called {
+			t.Fatalf("%s %s: handler not called", req.Method, req.URL.Path)
+		}
 	}
 }
 
 func TestCasbinMiddleware_ViewerDeniedPOST(t *testing.T) {
 	enforcer, _ := NewCasbinEnforcer()
-	cfg := config.AuthConfig{Mode: config.AuthModeToken}
-	mw := NewCasbinMiddleware(cfg, enforcer, zap.NewNop())
+	mw := NewCasbinMiddleware(config.AuthConfig{Mode: config.AuthModeToken}, enforcer, zap.NewNop())
 
-	e := echo.New()
-	req := httptest.NewRequest(http.MethodPost, "/api/clusters", nil)
-	rec := httptest.NewRecorder()
-	c := e.NewContext(req, rec)
-	SetUser(c, &UserContext{Name: "test", Role: "viewer", AuthMethod: MethodToken})
-
-	err := mw(func(_ echo.Context) error { return nil })(c)
-
-	he, ok := err.(*echo.HTTPError)
-	if !ok {
-		t.Fatalf("expected echo.HTTPError, got %T", err)
-	}
-	if he.Code != http.StatusForbidden {
-		t.Errorf("expected 403, got %d", he.Code)
-	}
-}
-
-func TestCasbinMiddleware_AdminAllowedPOST(t *testing.T) {
-	enforcer, _ := NewCasbinEnforcer()
-	cfg := config.AuthConfig{Mode: config.AuthModeToken}
-	mw := NewCasbinMiddleware(cfg, enforcer, zap.NewNop())
-
-	e := echo.New()
-	req := httptest.NewRequest(http.MethodPost, "/api/clusters", nil)
-	rec := httptest.NewRecorder()
-	c := e.NewContext(req, rec)
-	SetUser(c, &UserContext{Name: "admin-user", Role: "admin", AuthMethod: MethodToken})
-
-	called := false
-	err := mw(func(_ echo.Context) error {
-		called = true
-		return nil
-	})(c)
-
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !called {
-		t.Fatal("handler not called")
-	}
+	assertStatus(t, runMW(mw, asUser(http.MethodPost, "/api/clusters", "viewer"), pass), http.StatusForbidden)
 }
 
 func TestCasbinMiddleware_NoUser(t *testing.T) {
 	enforcer, _ := NewCasbinEnforcer()
-	cfg := config.AuthConfig{Mode: config.AuthModeToken}
-	mw := NewCasbinMiddleware(cfg, enforcer, zap.NewNop())
+	mw := NewCasbinMiddleware(config.AuthConfig{Mode: config.AuthModeToken}, enforcer, zap.NewNop())
 
-	e := echo.New()
-	req := httptest.NewRequest(http.MethodGet, "/api/clusters", nil)
-	rec := httptest.NewRecorder()
-	c := e.NewContext(req, rec)
-
-	err := mw(func(_ echo.Context) error { return nil })(c)
-
-	he, ok := err.(*echo.HTTPError)
-	if !ok {
-		t.Fatalf("expected echo.HTTPError, got %T", err)
-	}
-	if he.Code != http.StatusUnauthorized {
-		t.Errorf("expected 401, got %d", he.Code)
-	}
+	assertStatus(t, runMW(mw, asUser(http.MethodGet, "/api/clusters", ""), pass), http.StatusUnauthorized)
 }
