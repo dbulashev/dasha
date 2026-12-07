@@ -104,7 +104,7 @@ func TestOIDCBasePath(t *testing.T) {
 			sm := NewSessionManager(config.AuthConfig{CookieSecret: strings.Repeat("x", 32)}, prefix, zap.NewNop()) //nolint:exhaustruct
 			mux := http.NewServeMux()
 			RegisterBFFRoutes(mux, provider, sm, nil, zap.NewNop())
-			h := httpx.NewHandler(mux, httpx.WriteError)
+			h := httpx.NewHandler(mux, httpx.WriteError, nil)
 			request := func(method, path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 				req := httptest.NewRequest(method, path, nil)
 				req.Header.Set("X-Forwarded-Proto", "https")
@@ -199,7 +199,7 @@ func TestBFFUnavailableBasePath(t *testing.T) {
 			for _, provider := range providers {
 				mux := http.NewServeMux()
 				RegisterBFFRoutes(mux, provider, sm, nil, zap.NewNop())
-				h := httpx.NewHandler(mux, httpx.WriteError)
+				h := httpx.NewHandler(mux, httpx.WriteError, nil)
 				for _, path := range []string{"/auth/login", "/auth/callback"} {
 					rec := httptest.NewRecorder()
 					h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))

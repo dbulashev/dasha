@@ -304,6 +304,7 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 	}
 
 	logsRL := auth.NewPathRateLimiter(
+		auth.LimiterLogs,
 		[]string{
 			"/api/logs", "/api/logs/check", "/api/logs/insights",
 			"/api/logs/plans", "/api/logs/plans/compare",
@@ -322,6 +323,7 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 	// the budget its source is given.
 	compareLimit := container.Config().LogInsights.CompareRateLimit
 	compareRL := auth.NewPathRateLimiter(
+		auth.LimiterLogsCompare,
 		[]string{"/api/logs/plans/compare"},
 		auth.RateLimitGroup{User: compareLimit, Admin: compareLimit},
 		nil,

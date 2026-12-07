@@ -35,7 +35,7 @@ func TestBasePathKeepsAuthentication(t *testing.T) {
 				return noContent(w, r)
 			}))
 			mux.Handle("POST /api/private", httpx.Route(noContent))
-			h := StripBasePath(prefix, httpx.NewHandler(mux, httpx.WriteError,
+			h := StripBasePath(prefix, httpx.NewHandler(mux, httpx.WriteError, nil,
 				auth.NewAuthMiddleware(cfg, nil, nil, nil, zap.NewNop()),
 				auth.NewCasbinMiddleware(cfg, enforcer, zap.NewNop()),
 			))
@@ -77,7 +77,7 @@ func TestBasePathPreservesInternalRoutes(t *testing.T) {
 				mux.Handle(pattern, echoPath)
 			}
 			mux.Handle("POST /auth/logout", httpx.Route(noContent))
-			h := StripBasePath(prefix, httpx.NewHandler(mux, httpx.WriteError))
+			h := StripBasePath(prefix, httpx.NewHandler(mux, httpx.WriteError, nil))
 			for _, canonical := range []string{"/api/auth/info", "/auth/login", "/api/private/123"} {
 				for _, path := range []string{canonical, prefix + canonical} {
 					rec := httptest.NewRecorder()

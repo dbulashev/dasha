@@ -109,7 +109,7 @@ func TestExtendDeadlines(t *testing.T) {
 	mux.Handle("GET /slow", slow)
 	mux.Handle("GET /other", slow)
 
-	srv := httptest.NewUnstartedServer(httpx.NewHandler(mux, httpx.WriteError,
+	srv := httptest.NewUnstartedServer(httpx.NewHandler(mux, httpx.WriteError, nil,
 		extendDeadlines("/slow", 5*time.Second, zap.NewNop())))
 	srv.Config.ReadTimeout = 100 * time.Millisecond
 	srv.Config.WriteTimeout = 100 * time.Millisecond

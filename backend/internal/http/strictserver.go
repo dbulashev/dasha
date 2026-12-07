@@ -84,7 +84,7 @@ func New(
 		)
 	}
 
-	handler := httpx.NewHandler(mux, errorHandler(logger),
+	handler := countInFlight(httpx.NewHandler(mux, errorHandler(logger), observeRequest,
 		piiGate.WrapCheck(httpx.CrossOrigin()),
 		piiGate.WrapCheck(httpx.RequireJSON),
 		extendDeadlines(activityProfilePath, profileWriteTimeout, logger),
@@ -96,7 +96,7 @@ func New(
 		rateLimitMW,
 		logsRateLimitMW,
 		skipPublic(casbinMW),
-	)
+	))
 
 	opts := serveOptions{
 		port:              defaultPort,

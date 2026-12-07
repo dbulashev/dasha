@@ -112,6 +112,7 @@ func NewRateLimiter(cfg config.AuthConfig, logger *zap.Logger) *RateLimiter {
 
 			if !store.get(key).Allow() {
 				logger.Debug("rate limit exceeded", zap.String("key", key))
+				rateLimited.WithLabelValues(LimiterAPI).Inc()
 
 				return errRateLimitExceed
 			}
@@ -150,8 +151,10 @@ type groupStores struct {
 // NewPathRateLimiter builds a middleware limiting requests to paths. Must run
 // after the auth middleware so the admin role is visible. A nil config or
 // requests_per_second <= 0 disables the corresponding limit. group names the
-// request's group; a name with no configured group falls back to def.
+// request's group; a name with no configured group falls back to def. name
+// labels the rejections in dasha_http_rate_limited_total, one of Limiter*.
 func NewPathRateLimiter(
+	name string,
 	paths []string,
 	def RateLimitGroup,
 	groups map[string]RateLimitGroup,
@@ -210,6 +213,7 @@ func NewPathRateLimiter(
 					zap.String("path", path),
 					zap.String("key", key),
 				)
+				rateLimited.WithLabelValues(name).Inc()
 
 				return errRateLimitExceed
 			}

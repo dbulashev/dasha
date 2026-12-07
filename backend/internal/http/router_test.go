@@ -88,7 +88,7 @@ func newRouter(t *testing.T, o routerOpts) router {
 	require.NoError(t, err)
 	t.Cleanup(mws.Stop)
 
-	logsRL := auth.NewPathRateLimiter(
+	logsRL := auth.NewPathRateLimiter(auth.LimiterLogs,
 		[]string{
 			"/api/logs", "/api/logs/check", "/api/logs/insights",
 			"/api/logs/plans", "/api/logs/plans/compare",
@@ -96,7 +96,7 @@ func newRouter(t *testing.T, o routerOpts) router {
 		auth.RateLimitGroup{User: o.logsLimit, Admin: nil}, nil, nil, zap.NewNop())
 	t.Cleanup(logsRL.Stop)
 
-	compareRL := auth.NewPathRateLimiter([]string{"/api/logs/plans/compare"},
+	compareRL := auth.NewPathRateLimiter(auth.LimiterLogsCompare, []string{"/api/logs/plans/compare"},
 		auth.RateLimitGroup{User: o.compareLimit, Admin: nil}, nil, nil, zap.NewNop())
 	t.Cleanup(compareRL.Stop)
 

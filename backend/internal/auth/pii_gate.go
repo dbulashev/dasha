@@ -66,6 +66,7 @@ func (g *PIICatalogGate) Middleware(next httpx.HandlerFunc) httpx.HandlerFunc {
 
 		if !g.enabled {
 			g.log(r, user, false)
+			countRejection(reasonPIIGate)
 
 			return httpx.WriteJSON(w, http.StatusForbidden, piiGateError{
 				Code:    "forbidden",
@@ -75,6 +76,7 @@ func (g *PIICatalogGate) Middleware(next httpx.HandlerFunc) httpx.HandlerFunc {
 
 		if _, listed := g.allowed[piiTokenName(user)]; !listed {
 			g.log(r, user, false)
+			countRejection(reasonPIIGate)
 
 			return httpx.WriteJSON(w, http.StatusForbidden, piiGateError{
 				Code:    "forbidden",
