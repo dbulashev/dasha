@@ -226,6 +226,7 @@ type PgxPool struct {
 	indexAdvisorConfig    indexadvisor.Config
 	sqlParserOnce         sync.Once
 	sqlParser             sqlparse.Parser // built on first use, see indexAdvisorParser
+	retired               poolCounters    // guarded by mu, see retire
 }
 
 // LogCapability answers what the log source bound to a cluster offers.
@@ -260,7 +261,7 @@ func NewRepositoryPgxPool(
 	healthDBConcurrency int,
 	logger *zap.Logger,
 ) Repository {
-	return &PgxPool{
+	p := &PgxPool{
 		clusters:            clusters,
 		logSources:          logSources,
 		planEvidence:        planEvidence,
@@ -274,6 +275,10 @@ func NewRepositoryPgxPool(
 		indexAdvisorConfig:  indexAdvisorCfg,
 		healthDBConcurrency: healthDBConcurrency,
 	}
+
+	clusterPools.add(p)
+
+	return p
 }
 
 // pgssResetFunction returns the configured reset function, or the one of the
@@ -493,6 +498,10 @@ func (p *PgxPool) ensurePool(ctx context.Context) error {
 		}
 	}
 
+	for _, pool := range toClose {
+		p.retire(pool)
+	}
+
 	p.mu.Unlock()
 
 	// Close removed pools in background (Close waits for active queries).
@@ -516,8 +525,10 @@ func (p *PgxPool) ensurePool(ctx context.Context) error {
 		go func(t connTask) {
 			defer wg.Done()
 
-			pool, err := p.getPool(ctx, t.conn.dsn(t.db))
+			pool, err := p.getPool(ctx, t.cluster, t.conn.dsn(t.db))
 			if err != nil {
+				clusterErrors.WithLabelValues(string(t.cluster), kindConnect).Inc()
+
 				p.logger.Warn("failed to connect to database, skipping",
 					zap.String("cluster", string(t.cluster)),
 					zap.String("host", string(t.host)),
@@ -576,6 +587,10 @@ func (p *PgxPool) ensurePool(ctx context.Context) error {
 			next[i] = r.item
 			p.pools[r.clusterName] = next
 		}
+	}
+
+	for _, pool := range dropped {
+		p.retire(pool)
 	}
 
 	p.mu.Unlock()
@@ -675,7 +690,7 @@ const (
 	defaultPoolMaxConnIdleTime = 2 * time.Minute
 )
 
-func (p *PgxPool) getPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+func (p *PgxPool) getPool(ctx context.Context, cluster config.ClusterName, dsn string) (*pgxpool.Pool, error) {
 	databaseConfig, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("pgxpool.ParseConfig | %w", err)
@@ -683,6 +698,7 @@ func (p *PgxPool) getPool(ctx context.Context, dsn string) (*pgxpool.Pool, error
 
 	databaseConfig.ConnConfig.ConnectTimeout = poolConnectTimeout
 	databaseConfig.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	databaseConfig.ConnConfig.Tracer = newClusterTracer(cluster)
 
 	// Conservative defaults (above), overridden per field by db_pool /
 	// autosnapshot_db_pool when set (> 0).

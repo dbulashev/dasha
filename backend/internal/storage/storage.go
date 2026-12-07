@@ -40,7 +40,7 @@ func New(ctx context.Context, cfg config.StorageConfig, logger *zap.Logger) (*St
 	connCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 
-	pool, err := pgxpool.New(connCtx, cfg.DSN)
+	pool, err := connect(connCtx, cfg.DSN)
 	if err != nil {
 		return nil, fmt.Errorf("storage: connect: %w", err)
 	}
@@ -56,7 +56,7 @@ func New(ctx context.Context, cfg config.StorageConfig, logger *zap.Logger) (*St
 	ddlPool := pool
 
 	if cfg.DSNMigration != "" {
-		dp, err := pgxpool.New(connCtx, cfg.DSNMigration)
+		dp, err := connect(connCtx, cfg.DSNMigration)
 		if err != nil {
 			pool.Close()
 
@@ -72,6 +72,8 @@ func New(ctx context.Context, cfg config.StorageConfig, logger *zap.Logger) (*St
 
 		ddlPool = dp
 	}
+
+	storagePool.pool.Store(pool)
 
 	logger.Info("snapshot storage connected")
 
@@ -119,6 +121,7 @@ func (s *Storage) Close() {
 	}
 
 	if s.pool != nil {
+		storagePool.pool.CompareAndSwap(s.pool, nil)
 		s.pool.Close()
 	}
 }
