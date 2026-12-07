@@ -414,6 +414,8 @@ func (f *Fleet) compute(
 
 	counts := stats.Counts()
 
+	recordFleetRun(res, plan)
+
 	if plan.unmapped > 0 || plan.failed > 0 {
 		f.log.Warn("fleet health: targets without prefilter signals",
 			zap.Int("unmapped", plan.unmapped),

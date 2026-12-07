@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 // TargetRef names a Dasha instance.
@@ -37,10 +39,11 @@ type batcher struct {
 	client   DatasourceClient
 	maxBytes int
 	sem      chan struct{}
+	rejects  prometheus.Counter // nil: splits are not counted
 }
 
 func newBatcher(client DatasourceClient, maxBytes, maxConc int) *batcher {
-	return &batcher{client: client, maxBytes: maxBytes, sem: make(chan struct{}, max(maxConc, 1))}
+	return &batcher{client: client, maxBytes: maxBytes, sem: make(chan struct{}, max(maxConc, 1)), rejects: nil}
 }
 
 type batchReq struct {
@@ -169,6 +172,10 @@ func (b *batcher) split(ctx context.Context, r batchReq, err error, fn func(cont
 		fail(r, err)
 
 		return
+	}
+
+	if b.rejects != nil {
+		b.rejects.Inc()
 	}
 
 	mid := len(r.items) / 2
