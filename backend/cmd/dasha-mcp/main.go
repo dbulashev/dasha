@@ -30,12 +30,18 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/internal/mcpserver"
+	"github.com/dbulashev/dasha/internal/telemetry"
 	"github.com/dbulashev/dasha/internal/version"
 )
 
 // httpShutdownTimeout bounds the graceful drain of in-flight requests once
 // SIGTERM/SIGINT arrives (Kubernetes sends SIGTERM on pod stop).
 const httpShutdownTimeout = 10 * time.Second
+
+const (
+	metricsListenFlag    = "metrics-listen"
+	defaultMetricsListen = ":9090"
+)
 
 // options carries the CLI flags; secrets stay in env (DASHA_MCP_TOKEN) so they
 // never appear in process listings.
@@ -46,6 +52,9 @@ type options struct {
 	slowTimeout time.Duration
 	lang        string
 	maxResult   int
+
+	metricsListen    string
+	metricsListenSet bool
 }
 
 func main() {
@@ -70,6 +79,8 @@ func Execute(ctx context.Context) error {
 		// error would be printed twice (once by Execute, once by CheckErr).
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			opts.metricsListenSet = cmd.Flags().Changed(metricsListenFlag)
+
 			return run(cmd.Context(), opts)
 		},
 	}
@@ -84,6 +95,9 @@ func Execute(ctx context.Context) error {
 	f.IntVar(&opts.maxResult, "max-result-bytes", 0,
 		"size budget of one tool result; keep it below the client's inline limit "+
 			"(default: $DASHA_MCP_MAX_RESULT_BYTES or 65536)")
+	f.StringVar(&opts.metricsListen, metricsListenFlag, "",
+		"listen address for Prometheus /metrics; empty turns it off "+
+			"(default: $DASHA_MCP_METRICS_LISTEN, else "+defaultMetricsListen+" with --http and off over stdio)")
 
 	return cmd.ExecuteContext(ctx)
 }
@@ -122,6 +136,23 @@ func run(ctx context.Context, opts options) error {
 	})
 	if err != nil {
 		return fmt.Errorf("build Dasha client: %w", err)
+	}
+
+	if addr := resolveMetricsListen(opts); addr != "" {
+		stop, err := telemetry.Serve(telemetry.ModeMCP, addr, logger)
+		if err != nil {
+			return fmt.Errorf("metrics endpoint: %w; change --%s ($DASHA_MCP_METRICS_LISTEN) or set it empty to turn it off",
+				err, metricsListenFlag)
+		}
+
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), httpShutdownTimeout)
+			defer cancel()
+
+			if err := stop(ctx); err != nil {
+				logger.Warn("stop metrics endpoint", zap.Error(err))
+			}
+		}()
 	}
 
 	if opts.httpAddr != "" {
@@ -168,6 +199,25 @@ func resolveMaxResult(flag int) (int, error) {
 	}
 
 	return n, nil
+}
+
+// resolveMetricsListen: an explicit flag, even empty, wins over the env. Over
+// stdio the endpoint is off unless asked for: the client may start several
+// copies on the user's machine, and the second would fail on a taken port.
+func resolveMetricsListen(opts options) string {
+	if opts.metricsListenSet {
+		return opts.metricsListen
+	}
+
+	if env, ok := os.LookupEnv("DASHA_MCP_METRICS_LISTEN"); ok {
+		return env
+	}
+
+	if opts.httpAddr != "" {
+		return defaultMetricsListen
+	}
+
+	return ""
 }
 
 // serveHTTP runs the streamable-HTTP transport until the context is cancelled,

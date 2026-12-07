@@ -798,6 +798,8 @@ type Config struct {
 	PIICatalog PIICatalogConfig `mapstructure:"pii_catalog"`
 
 	HTTPServer HTTPServerConfig `mapstructure:"http_server"`
+
+	Telemetry TelemetryConfig `mapstructure:"telemetry"`
 }
 
 // PoolConfig tunes a pgx connection pool. Zero MaxConns/MaxConnIdleTime fall back

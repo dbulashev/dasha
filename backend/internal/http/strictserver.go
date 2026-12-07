@@ -51,7 +51,7 @@ func WithTimeouts(c config.HTTPServerConfig) ServeOptFunc {
 	}
 }
 
-const defaultPort = 8000
+const defaultPort = config.APIPort
 
 func New(
 	si serverhttp.StrictServerInterface,

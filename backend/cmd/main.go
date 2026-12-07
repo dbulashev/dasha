@@ -23,12 +23,15 @@ import (
 	"github.com/dbulashev/dasha/internal/piicatalog"
 	"github.com/dbulashev/dasha/internal/repository"
 	"github.com/dbulashev/dasha/internal/storage"
+	"github.com/dbulashev/dasha/internal/telemetry"
 	"github.com/dbulashev/dasha/internal/version"
 )
 
 // shutdownTimeout stays under the Helm chart's terminationGracePeriodSeconds (30s),
 // so in-flight requests are cut by us rather than by SIGKILL.
 const shutdownTimeout = 25 * time.Second
+
+const metricsShutdownTimeout = 5 * time.Second
 
 func main() {
 	ctx, cancel := signal.NotifyContext(
@@ -112,6 +115,15 @@ func autosnapshotExec(cmd *cobra.Command, _ []string) error {
 		zap.String("buildNumber", version.GetBuildNumber()),
 		zap.String("buildDate", version.GetBuildDate()),
 	)
+
+	// Up before runBackground: a replica waiting in leader.Acquire must answer
+	// scrapes as "not the leader".
+	stopMetrics, err := startMetrics(cfg.Telemetry, telemetry.ModeAutosnapshot, logger)
+	if err != nil {
+		return err
+	}
+
+	defer stopMetrics()
 
 	st, err := storage.New(cmd.Context(), cfg.Storage, logger)
 	if err != nil {
@@ -203,6 +215,31 @@ func runBackground(
 	return nil
 }
 
+// startMetrics returns a no-op stop when the endpoint is disabled.
+func startMetrics(cfg config.TelemetryConfig, mode telemetry.Mode, logger *zap.Logger) (func(), error) {
+	if !cfg.Metrics.IsEnabled() {
+		logger.Info("metrics endpoint disabled")
+
+		return func() {}, nil
+	}
+
+	stop, err := telemetry.Serve(mode, cfg.Metrics.Listen, logger)
+	if err != nil {
+		return nil, fmt.Errorf("metrics endpoint: %w; "+
+			"change telemetry.metrics.listen (DASHA_TELEMETRY_METRICS_LISTEN) or turn it off with "+
+			"telemetry.metrics.enabled: false (DASHA_TELEMETRY_METRICS_ENABLED)", err)
+	}
+
+	return func() {
+		ctx, cancel := context.WithTimeout(context.Background(), metricsShutdownTimeout)
+		defer cancel()
+
+		if err := stop(ctx); err != nil {
+			logger.Warn("stop metrics endpoint", zap.Error(err))
+		}
+	}, nil
+}
+
 func dashaExec(cmd *cobra.Command, _ []string) error {
 	container := deps.NewContainer()
 
@@ -222,6 +259,14 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 	)
 
 	serverLogger.Sugar().Infof("starting Dasha")
+
+	// Deferred first, so it stops after the API has drained.
+	stopMetrics, err := startMetrics(container.Config().Telemetry, telemetry.ModeAPI, serverLogger)
+	if err != nil {
+		serverLogger.Fatal("failed to start metrics endpoint", zap.Error(err))
+	}
+
+	defer stopMetrics()
 
 	if engine := container.Discovery(); engine != nil {
 		if err := engine.Start(cmd.Context()); err != nil {

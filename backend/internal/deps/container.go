@@ -606,6 +606,9 @@ func newConfigViper() *viper.Viper {
 	v := viper.NewWithOptions(viper.KeyDelimiter("::"))
 	v.SetDefault("base_path", "")
 	v.MustBindEnv("base_path", "DASHA_BASE_PATH")
+	// The chart sets the metrics port through these, leaving the user's config alone.
+	v.MustBindEnv("telemetry::metrics::enabled", "DASHA_TELEMETRY_METRICS_ENABLED")
+	v.MustBindEnv("telemetry::metrics::listen", "DASHA_TELEMETRY_METRICS_LISTEN")
 	return v
 }
 
@@ -826,6 +829,7 @@ func provideConfig() (*config.Config, error) {
 	c.Activity = c.Activity.WithDefaults()
 	c.PIICatalog = c.PIICatalog.WithDefaults()
 	c.HTTPServer = c.HTTPServer.WithDefaults()
+	c.Telemetry = c.Telemetry.WithDefaults()
 
 	if err := c.HealthScore.Validate(); err != nil {
 		return nil, fmt.Errorf("provideConfig | health_score: %w", err)
@@ -860,6 +864,10 @@ func provideConfig() (*config.Config, error) {
 	}
 
 	if err := c.HTTPServer.Validate(); err != nil {
+		return nil, fmt.Errorf("provideConfig | %w", err)
+	}
+
+	if err := c.Telemetry.Validate(); err != nil {
 		return nil, fmt.Errorf("provideConfig | %w", err)
 	}
 
