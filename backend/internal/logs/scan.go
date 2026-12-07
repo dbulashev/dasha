@@ -3,6 +3,7 @@ package logs
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/dbulashev/dasha/internal/logs/source"
 )
@@ -37,14 +38,16 @@ func (s *service) searchLimits() scanLimits {
 // without consuming.
 func (s *service) scan(
 	ctx context.Context,
-	provider source.Provider,
+	b binding,
 	params source.StreamParams,
 	limits scanLimits,
 	visit func(source.Record) bool,
 ) (scanStats, error) {
 	var st scanStats
 
-	err := provider.Stream(ctx, params, func(rec source.Record) bool {
+	start := time.Now()
+
+	err := b.provider.Stream(ctx, params, func(rec source.Record) bool {
 		if !visit(rec) {
 			return false
 		}
@@ -77,11 +80,12 @@ func (s *service) scan(
 	})
 	if err != nil {
 		st.Partial = errors.Is(err, source.ErrPartial)
-
-		return st, s.classify(ctx, err)
+		err = s.classify(ctx, err)
 	}
 
-	return st, nil
+	recordLogRead(b.sourceName, start, err)
+
+	return st, err
 }
 
 func recordBytes(rec source.Record) int64 {

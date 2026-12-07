@@ -205,7 +205,9 @@ func TestDropIOPartitionsBefore(t *testing.T) {
 
 	require.NoError(t, s.ensureIOPartitions(ctx, old, ioPartitionedTables...))
 
-	require.NoError(t, s.DropIOPartitionsBefore(ctx, now.AddDate(0, 0, -30)))
+	dropped, err := s.DropIOPartitionsBefore(ctx, now.AddDate(0, 0, -30))
+	require.NoError(t, err)
+	assert.Positive(t, dropped)
 
 	for _, table := range []string{"io_snapshot", "lock_stat_snapshot"} {
 		oldName := table + "_" + old.Format("20060102")

@@ -190,7 +190,7 @@ func runBackground(
 
 		defer leader.Release()
 	} else {
-		logger.Info("autosnapshot: leader election disabled, running as single instance")
+		leader.Standalone()
 	}
 
 	// Jobs are cancelled, then waited for, so they stop writing before the

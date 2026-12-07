@@ -12,6 +12,7 @@ import (
 	"github.com/dbulashev/dasha/internal/pkg/cronsched"
 	"github.com/dbulashev/dasha/internal/statio"
 	"github.com/dbulashev/dasha/internal/statlock"
+	"github.com/dbulashev/dasha/internal/telemetry"
 )
 
 // processIOSnapshots runs one pg_stat_io sweep: every cluster×host whose cron
@@ -81,6 +82,7 @@ func (d *Daemon) takeIOSnapshotSafe(ctx context.Context, cl config.Cluster, host
 				zap.String("host", host),
 				zap.Any("panic", r),
 				zap.Stack("stack"))
+			snapshotFailed(string(cl.Name), snapshotIO)
 		}
 	}()
 
@@ -107,6 +109,7 @@ func (d *Daemon) takeIOSnapshot(ctx context.Context, clusterName, host string) (
 		// interval — the neighbours keep theirs.
 		d.logger.Warn("io: sample failed",
 			zap.String("cluster", clusterName), zap.String("host", host), zap.Error(err))
+		snapshotFailed(clusterName, snapshotIO)
 
 		return !hostUnreachable(ctx, err)
 	}
@@ -114,9 +117,12 @@ func (d *Daemon) takeIOSnapshot(ctx context.Context, clusterName, host string) (
 	if err := d.store.InsertIOSnapshot(ctx, clusterName, host, *snap); err != nil {
 		d.logger.Warn("io: store snapshot failed",
 			zap.String("cluster", clusterName), zap.String("host", host), zap.Error(err))
+		snapshotFailed(clusterName, snapshotIO)
 
 		return true
 	}
+
+	snapshotStored(snapshotIO)
 
 	d.logger.Debug("io: snapshot stored",
 		zap.String("cluster", clusterName),
@@ -146,6 +152,7 @@ func (d *Daemon) takeLockSnapshotSafe(ctx context.Context, cl config.Cluster, ho
 				zap.String("host", host),
 				zap.Any("panic", r),
 				zap.Stack("stack"))
+			snapshotFailed(string(cl.Name), snapshotLocks)
 		}
 	}()
 
@@ -168,6 +175,7 @@ func (d *Daemon) takeLockSnapshot(ctx context.Context, clusterName, host string)
 	if err != nil {
 		d.logger.Warn("locks stat: sample failed",
 			zap.String("cluster", clusterName), zap.String("host", host), zap.Error(err))
+		snapshotFailed(clusterName, snapshotLocks)
 
 		return
 	}
@@ -175,9 +183,12 @@ func (d *Daemon) takeLockSnapshot(ctx context.Context, clusterName, host string)
 	if err := d.store.InsertLockSnapshot(ctx, clusterName, host, *snap); err != nil {
 		d.logger.Warn("locks stat: store snapshot failed",
 			zap.String("cluster", clusterName), zap.String("host", host), zap.Error(err))
+		snapshotFailed(clusterName, snapshotLocks)
 
 		return
 	}
+
+	snapshotStored(snapshotLocks)
 
 	d.logger.Debug("locks stat: snapshot stored",
 		zap.String("cluster", clusterName),
@@ -204,7 +215,11 @@ func (d *Daemon) maybeRunIORetention(ctx context.Context, cfg Config) {
 
 	cutoff := time.Now().UTC().AddDate(0, 0, -cfg.IORetentionDays)
 
-	if err := d.store.DropIOPartitionsBefore(ctx, cutoff); err != nil {
+	dropped, err := d.store.DropIOPartitionsBefore(ctx, cutoff)
+	partitionsRetired(partitionsIO, dropped)
+	telemetry.JobDone(telemetry.JobIORetention, err)
+
+	if err != nil {
 		d.logger.Warn("io: retention failed", zap.Error(err))
 	}
 }

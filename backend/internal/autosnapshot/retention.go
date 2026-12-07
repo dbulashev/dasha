@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+
+	"github.com/dbulashev/dasha/internal/telemetry"
 )
 
 const (
@@ -32,6 +34,8 @@ func (d *Daemon) maybeRunRetention(ctx context.Context, cfg Config) {
 	sizes, err := d.store.ComputePartitionSizes(ctx)
 	if err != nil {
 		d.logger.Warn("compute partition sizes failed", zap.Error(err))
+		telemetry.JobFailed(telemetry.JobAutosnapshotRetention)
+
 		return
 	}
 
@@ -41,6 +45,8 @@ func (d *Daemon) maybeRunRetention(ctx context.Context, cfg Config) {
 	}
 
 	if total <= cfg.RetentionBytes {
+		telemetry.JobOK(telemetry.JobAutosnapshotRetention)
+
 		return
 	}
 
@@ -50,6 +56,7 @@ func (d *Daemon) maybeRunRetention(ctx context.Context, cfg Config) {
 		droppedDays  int
 		freedBytes   int64
 		startingSize = total
+		failed       bool
 	)
 
 	for _, s := range sizes {
@@ -61,10 +68,15 @@ func (d *Daemon) maybeRunRetention(ctx context.Context, cfg Config) {
 			break
 		}
 
-		if err := d.store.DropDayPartitions(ctx, s.Day); err != nil {
+		dropped, err := d.store.DropDayPartitions(ctx, s.Day)
+		partitionsRetired(partitionsSnapshots, dropped)
+
+		if err != nil {
 			d.logger.Warn("drop day partitions failed",
 				zap.String("day", s.Day.Format("2006-01-02")),
 				zap.Error(err))
+
+			failed = true
 
 			continue
 		}
@@ -72,6 +84,12 @@ func (d *Daemon) maybeRunRetention(ctx context.Context, cfg Config) {
 		total -= s.TotalSize
 		freedBytes += s.TotalSize
 		droppedDays++
+	}
+
+	if failed {
+		telemetry.JobFailed(telemetry.JobAutosnapshotRetention)
+	} else {
+		telemetry.JobOK(telemetry.JobAutosnapshotRetention)
 	}
 
 	if droppedDays > 0 {
@@ -97,7 +115,10 @@ func (d *Daemon) maybeRunInsightsRetention(ctx context.Context) {
 	d.lastInsightsRetention = time.Now().UTC()
 	d.mu.Unlock()
 
-	if err := d.store.TruncateInsightsScans(ctx); err != nil {
+	err := d.store.TruncateInsightsScans(ctx)
+	telemetry.JobDone(telemetry.JobInsightsRetention, err)
+
+	if err != nil {
 		d.logger.Warn("log insights retention failed", zap.Error(err))
 
 		// Back-dated so the next tick after insightsRetentionRetry runs it again.

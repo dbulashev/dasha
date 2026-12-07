@@ -166,7 +166,11 @@ func closeProvider(name string, provider Provider, logger *zap.Logger) {
 }
 
 func (e *Engine) discover(ctx context.Context, name string, provider Provider) {
+	start := time.Now()
 	discovered, err := provider.Discover(ctx)
+
+	recordDiscovery(name, start, discovered, err)
+
 	if err != nil {
 		e.logger.Warn("discovery cycle failed", zap.String("entry", name), zap.Error(err))
 

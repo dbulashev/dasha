@@ -7,6 +7,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/internal/storage"
+	"github.com/dbulashev/dasha/internal/telemetry"
 )
 
 const (
@@ -42,6 +43,8 @@ func RunIdleTokenSweeper(ctx context.Context, st *storage.Storage, logger *zap.L
 		}
 
 		revoked, err := st.RevokeIdleAPITokens(sweepCtx)
+		telemetry.JobDone(telemetry.JobPATSweeper, err)
+
 		if err != nil {
 			logger.Warn("idle token sweep failed", zap.Error(err))
 

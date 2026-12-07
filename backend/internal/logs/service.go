@@ -240,9 +240,9 @@ func (s *service) Search(ctx context.Context, q SearchQuery) (SearchResult, erro
 
 	var res SearchResult
 	if q.Dedup {
-		res, err = s.searchDedup(ctx, b.provider, params, q, b.fields)
+		res, err = s.searchDedup(ctx, b, params, q)
 	} else {
-		res, err = s.searchPage(ctx, b.provider, params, q, b.fields)
+		res, err = s.searchPage(ctx, b, params, q)
 	}
 
 	if err != nil {
@@ -485,10 +485,9 @@ func hostInCluster(cluster config.Cluster, host string) bool {
 // exist — never a token that leads to an empty page.
 func (s *service) searchPage(
 	ctx context.Context,
-	provider source.Provider,
+	b binding,
 	params source.StreamParams,
 	q SearchQuery,
-	fm source.FieldMap,
 ) (SearchResult, error) {
 	pageSize := q.PageSize
 	if pageSize <= 0 {
@@ -505,8 +504,8 @@ func (s *service) searchPage(
 		hasMore   bool
 	)
 
-	st, err := s.scan(ctx, provider, params, s.searchLimits(), func(rec source.Record) bool {
-		e, ok := s.toEntry(rec, q, fm)
+	st, err := s.scan(ctx, b, params, s.searchLimits(), func(rec source.Record) bool {
+		e, ok := s.toEntry(rec, q, b.fields)
 
 		if ok && len(items) >= pageSize {
 			// Lookahead match: do not consume it — the resume token must point
@@ -569,15 +568,14 @@ func (s *service) searchPage(
 // searchDedup scans up to MaxScan records and groups matches by normalized text.
 func (s *service) searchDedup(
 	ctx context.Context,
-	provider source.Provider,
+	b binding,
 	params source.StreamParams,
 	q SearchQuery,
-	fm source.FieldMap,
 ) (SearchResult, error) {
 	groups := make(map[string]*Entry)
 
-	st, err := s.scan(ctx, provider, params, s.searchLimits(), func(rec source.Record) bool {
-		if e, ok := s.toEntry(rec, q, fm); ok {
+	st, err := s.scan(ctx, b, params, s.searchLimits(), func(rec source.Record) bool {
+		if e, ok := s.toEntry(rec, q, b.fields); ok {
 			key := pattern.Key(e.Text)
 
 			if g, exists := groups[key]; exists {

@@ -700,13 +700,14 @@ func (s *Storage) ComputePartitionSizes(ctx context.Context) ([]PartitionSize, e
 	return out, rows.Err()
 }
 
-// DropDayPartitions drops all partitioned-table partitions for the given day.
-func (s *Storage) DropDayPartitions(ctx context.Context, day time.Time) error {
+// DropDayPartitions drops all partitioned-table partitions for the given day
+// in one transaction and returns how many tables it dropped.
+func (s *Storage) DropDayPartitions(ctx context.Context, day time.Time) (int, error) {
 	dayStr := day.Format("20060102")
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("storage: begin drop: %w", err)
+		return 0, fmt.Errorf("storage: begin drop: %w", err)
 	}
 
 	defer tx.Rollback(ctx) //nolint:errcheck
@@ -714,15 +715,15 @@ func (s *Storage) DropDayPartitions(ctx context.Context, day time.Time) error {
 	for _, table := range partitionedTables {
 		q := fmt.Sprintf(`DROP TABLE IF EXISTS %s_%s`, table, dayStr)
 		if _, err := tx.Exec(ctx, q); err != nil {
-			return fmt.Errorf("storage: drop %s_%s: %w", table, dayStr, err)
+			return 0, fmt.Errorf("storage: drop %s_%s: %w", table, dayStr, err)
 		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("storage: commit drop: %w", err)
+		return 0, fmt.Errorf("storage: commit drop: %w", err)
 	}
 
-	return nil
+	return len(partitionedTables), nil
 }
 
 func nullStringPtr(s string) *string {

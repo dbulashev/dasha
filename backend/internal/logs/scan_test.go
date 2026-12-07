@@ -34,6 +34,10 @@ func newScanService(t *testing.T, p *fakeProvider) *service {
 	return svc
 }
 
+func testBinding(p *fakeProvider) binding {
+	return binding{cluster: config.Cluster{}, provider: p, sourceName: "main", fields: p.fields} //nolint:exhaustruct
+}
+
 func TestScanStopsAtTheRecordLimit(t *testing.T) {
 	t.Parallel()
 
@@ -42,7 +46,7 @@ func TestScanStopsAtTheRecordLimit(t *testing.T) {
 
 	visited := 0
 
-	st, err := svc.scan(context.Background(), p, scanParams(),
+	st, err := svc.scan(context.Background(), testBinding(p), scanParams(),
 		scanLimits{MaxRecords: 3, MaxBytes: 0},
 		func(source.Record) bool {
 			visited++
@@ -70,7 +74,7 @@ func TestScanStopsAtTheByteBudget(t *testing.T) {
 
 	budget := recordBytes(p.records[0]) + recordBytes(p.records[1])
 
-	st, err := svc.scan(context.Background(), p, scanParams(),
+	st, err := svc.scan(context.Background(), testBinding(p), scanParams(),
 		scanLimits{MaxRecords: 0, MaxBytes: budget},
 		func(source.Record) bool { return true })
 	if err != nil {
@@ -95,7 +99,7 @@ func TestScanChargesAHugeRecordOnlyUpToTheRecordCap(t *testing.T) {
 	p := &fakeProvider{fields: testFieldMap(t), records: recs}
 	svc := newScanService(t, p)
 
-	st, err := svc.scan(context.Background(), p, scanParams(),
+	st, err := svc.scan(context.Background(), testBinding(p), scanParams(),
 		scanLimits{
 			MaxRecords:     0,
 			MaxBytes:       1 << 16,
@@ -121,7 +125,7 @@ func TestScanChargesAHugeRecordInFullOutsideCapRecord(t *testing.T) {
 	p := &fakeProvider{fields: testFieldMap(t), records: recs}
 	svc := newScanService(t, p)
 
-	st, err := svc.scan(context.Background(), p, scanParams(),
+	st, err := svc.scan(context.Background(), testBinding(p), scanParams(),
 		scanLimits{
 			MaxRecords:     0,
 			MaxBytes:       1 << 16,
@@ -152,7 +156,7 @@ func TestScanKeepsWhatAPartialSourceDelivered(t *testing.T) {
 	}
 	svc := newScanService(t, p)
 
-	st, err := svc.scan(context.Background(), p, scanParams(),
+	st, err := svc.scan(context.Background(), testBinding(p), scanParams(),
 		scanLimits{MaxRecords: 100, MaxBytes: 0},
 		func(source.Record) bool { return true })
 
@@ -178,7 +182,7 @@ func TestScanTimeoutKeepsTheCountAndSaysSo(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 
-	st, err := svc.scan(ctx, p, scanParams(),
+	st, err := svc.scan(ctx, testBinding(p), scanParams(),
 		scanLimits{MaxRecords: 100, MaxBytes: 0},
 		func(source.Record) bool { return true })
 
@@ -201,7 +205,7 @@ func TestScanDoesNotChargeARejectedRecord(t *testing.T) {
 
 	seen := 0
 
-	st, err := svc.scan(context.Background(), p, scanParams(),
+	st, err := svc.scan(context.Background(), testBinding(p), scanParams(),
 		scanLimits{MaxRecords: 100, MaxBytes: 1 << 20},
 		func(source.Record) bool {
 			seen++

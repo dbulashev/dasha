@@ -46,18 +46,18 @@ type Store interface {
 	DeletePendingSnapshot(ctx context.Context, clusterName, instance string) error
 
 	ComputePartitionSizes(ctx context.Context) ([]PartitionSize, error)
-	DropDayPartitions(ctx context.Context, day time.Time) error
+	DropDayPartitions(ctx context.Context, day time.Time) (int, error)
 
 	LastHotSnapshotAt(ctx context.Context) (map[string]time.Time, error)
 	GetHotAnchors(ctx context.Context, clusterName, instance, database string) (map[hotobjects.ObjectKey]hotobjects.AnchorRow, error)
 	GetLatestHotWindows(ctx context.Context, clusterName, database string, instances []string, since time.Time) (map[string]hotobjects.HostWindow, error)
 	InsertHotSnapshotWithAnchors(ctx context.Context, snap hotobjects.Snapshot, anchors map[string][]hotobjects.AnchorRow) (uuid.UUID, error)
-	DropHotPartitionsBefore(ctx context.Context, cutoff time.Time) error
+	DropHotPartitionsBefore(ctx context.Context, cutoff time.Time) (int, error)
 
 	LastIOSnapshotAt(ctx context.Context) (map[string]time.Time, error)
 	InsertIOSnapshot(ctx context.Context, clusterName, instance string, snap statio.Snapshot) error
 	InsertLockSnapshot(ctx context.Context, clusterName, instance string, snap statlock.Snapshot) error
-	DropIOPartitionsBefore(ctx context.Context, cutoff time.Time) error
+	DropIOPartitionsBefore(ctx context.Context, cutoff time.Time) (int, error)
 
 	TruncateInsightsScans(ctx context.Context) error
 }
@@ -232,6 +232,8 @@ func NewDaemon(
 	store Store,
 	logger *zap.Logger,
 ) *Daemon {
+	registerDaemonMetrics()
+
 	return &Daemon{
 		clusters:       clusters,
 		repo:           repo,
@@ -297,9 +299,13 @@ func (d *Daemon) loop(ctx context.Context) error {
 		case <-timer.C:
 		}
 
+		start := time.Now()
+
 		cfg, err := d.store.GetAutosnapshotConfig(ctx)
 		if err != nil {
 			d.logger.Warn("read config failed", zap.Error(err))
+			tickErrors.Inc()
+			observeTick(start)
 			timer.Reset(interval)
 
 			continue
@@ -322,6 +328,7 @@ func (d *Daemon) loop(ctx context.Context) error {
 		d.maybeRunIORetention(ctx, cfg)
 		d.maybeRunInsightsRetention(ctx)
 
+		observeTick(start)
 		timer.Reset(interval)
 	}
 }
@@ -341,12 +348,15 @@ func (d *Daemon) tick(ctx context.Context, cfg Config) {
 	overrides, err := d.store.ListClusterOverrides(ctx)
 	if err != nil {
 		d.logger.Warn("list cluster overrides failed", zap.Error(err))
+		tickErrors.Inc()
 		overrides = map[string]map[string]any{}
 	}
 
 	cls, err := d.clusters.Get(ctx)
 	if err != nil {
 		d.logger.Warn("get clusters failed", zap.Error(err))
+		tickErrors.Inc()
+
 		return
 	}
 
@@ -435,6 +445,7 @@ func (d *Daemon) takePendingSafe(ctx context.Context, cfg Config, cl config.Clus
 				zap.String("instance", p.Instance),
 				zap.Any("panic", r),
 				zap.Stack("stack"))
+			snapshotFailed(p.ClusterName, snapshotActivity)
 		}
 	}()
 

@@ -236,7 +236,9 @@ func TestDropHotPartitionsBefore(t *testing.T) {
 	require.NoError(t, s.pool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, name).Scan(&exists))
 	require.True(t, exists)
 
-	require.NoError(t, s.DropHotPartitionsBefore(ctx, time.Now().UTC().AddDate(0, 0, -180)))
+	dropped, err := s.DropHotPartitionsBefore(ctx, time.Now().UTC().AddDate(0, 0, -180))
+	require.NoError(t, err)
+	assert.Positive(t, dropped)
 
 	require.NoError(t, s.pool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, name).Scan(&exists))
 	assert.False(t, exists)

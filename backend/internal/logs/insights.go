@@ -131,7 +131,7 @@ func (s *service) Insights(ctx context.Context, q InsightsQuery) (ScanResult, er
 	categories := insights.NewCategoryCounts()
 	plans := s.newPlans()
 
-	st, scanErr := s.scan(scanCtx, b.provider, params, limits, func(rec source.Record) bool {
+	st, scanErr := s.scan(scanCtx, b, params, limits, func(rec source.Record) bool {
 		text := rec.Fields[fm.Text]
 		code := classify(rec)
 
