@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"go.uber.org/zap"
+
+	"github.com/dbulashev/dasha/internal/dto"
 )
 
 type fakeLeaderStorage struct {
@@ -135,6 +137,48 @@ func TestTickTelemetry(t *testing.T) {
 	})
 }
 
+type lastCaptureFakeStore struct {
+	Store
+}
+
+func (lastCaptureFakeStore) LastHotSnapshotAt(context.Context) (map[string]time.Time, error) {
+	return nil, errors.New("storage down")
+}
+
+func (lastCaptureFakeStore) LastIOSnapshotAt(context.Context) (map[string]time.Time, error) {
+	return nil, errors.New("storage down")
+}
+
+// Not parallel: tickErrors has no labels, a parallel test would skew the delta.
+func TestHotIOTickErrors(t *testing.T) {
+	d := &Daemon{ //nolint:exhaustruct
+		store:  lastCaptureFakeStore{Store: nil},
+		logger: zap.NewNop(),
+		hosts:  map[hostKey]*hostState{},
+	}
+	cfg := Config{HotEnabled: true, HotSchedule: "0 3 * * *", IOEnabled: true, IOSchedule: "0 3 * * *"} //nolint:exhaustruct
+
+	before := testutil.ToFloat64(tickErrors)
+
+	d.processHotSnapshots(t.Context(), cfg)
+	d.processIOSnapshots(t.Context(), cfg)
+
+	if got := testutil.ToFloat64(tickErrors) - before; got != 2 {
+		t.Errorf("tick errors grew by %v, want 2", got)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	before = testutil.ToFloat64(tickErrors)
+
+	d.processHotSnapshots(ctx, cfg)
+
+	if got := testutil.ToFloat64(tickErrors) - before; got != 0 {
+		t.Errorf("tick errors grew by %v on shutdown, want 0", got)
+	}
+}
+
 func TestSnapshotErrorTelemetry(t *testing.T) {
 	t.Parallel()
 
@@ -150,6 +194,26 @@ func TestSnapshotErrorTelemetry(t *testing.T) {
 		if got := testutil.ToFloat64(snapshotErrors.WithLabelValues(cluster, kind)); got != 1 {
 			t.Errorf("snapshot errors{kind=%q} = %v, want 1", kind, got)
 		}
+	}
+}
+
+func TestSnapshotPanicTelemetry(t *testing.T) {
+	t.Parallel()
+
+	const cluster = "tel-panic"
+
+	repo := &fakeRepo{report: func(context.Context) ([]dto.QueryReport, error) {
+		panic("boom")
+	}}
+	d := newTestDaemon(repo, zap.NewNop())
+	cl := oneHostCluster()
+	cl.Name = cluster
+	p := PendingSnapshot{ClusterName: cluster, Instance: "h1", Database: "db1", Reason: "auto:deferred"}
+
+	d.takePendingSafe(context.Background(), validConfig(), cl, p)
+
+	if got := testutil.ToFloat64(snapshotErrors.WithLabelValues(cluster, snapshotActivity)); got != 1 {
+		t.Errorf("snapshot errors{kind=activity} = %v, want 1", got)
 	}
 }
 

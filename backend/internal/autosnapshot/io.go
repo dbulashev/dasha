@@ -39,6 +39,7 @@ func (d *Daemon) processIOSnapshots(ctx context.Context, cfg Config) {
 	last, err := d.store.LastIOSnapshotAt(ctx)
 	if err != nil {
 		d.logger.Warn("io: load last snapshot times failed", zap.Error(err))
+		tickFailed(ctx)
 
 		return
 	}
@@ -46,6 +47,7 @@ func (d *Daemon) processIOSnapshots(ctx context.Context, cfg Config) {
 	cls, err := d.clusters.Get(ctx)
 	if err != nil {
 		d.logger.Warn("io: get clusters failed", zap.Error(err))
+		tickFailed(ctx)
 
 		return
 	}
@@ -217,7 +219,7 @@ func (d *Daemon) maybeRunIORetention(ctx context.Context, cfg Config) {
 
 	dropped, err := d.store.DropIOPartitionsBefore(ctx, cutoff)
 	partitionsRetired(partitionsIO, dropped)
-	telemetry.JobDone(telemetry.JobIORetention, err)
+	telemetry.JobDone(ctx, telemetry.JobIORetention, err)
 
 	if err != nil {
 		d.logger.Warn("io: retention failed", zap.Error(err))

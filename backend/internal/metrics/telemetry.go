@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"sync"
 	"time"
 
@@ -18,6 +19,8 @@ const (
 	kindRange   = "range"
 
 	statusOK       = "2xx"
+	statusThrottle = "429"
+	statusBusy     = "503"
 	statusTimeout  = "timeout"
 	statusCanceled = "canceled"
 	statusError    = "error"
@@ -45,13 +48,21 @@ var (
 )
 
 // vmStatus reduces a datasource request outcome to a label. A non-200 answer
-// keeps its class; 1xx and 3xx never reach here, http.Client follows redirects.
+// keeps its class, except 429 and 503: the datasource pushing back on load.
+// 1xx and 3xx never reach here, http.Client follows redirects.
 func vmStatus(err error) string {
 	if err == nil {
 		return statusOK
 	}
 
 	if se, ok := errors.AsType[*StatusError](err); ok {
+		switch se.Code {
+		case http.StatusTooManyRequests:
+			return statusThrottle
+		case http.StatusServiceUnavailable:
+			return statusBusy
+		}
+
 		switch class := telemetry.CodeClass(se.Code); class {
 		case "2xx", "4xx", "5xx":
 			return class

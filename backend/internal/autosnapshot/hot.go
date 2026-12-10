@@ -34,6 +34,7 @@ func (d *Daemon) processHotSnapshots(ctx context.Context, cfg Config) {
 	last, err := d.store.LastHotSnapshotAt(ctx)
 	if err != nil {
 		d.logger.Warn("hot: load last snapshot times failed", zap.Error(err))
+		tickFailed(ctx)
 
 		return
 	}
@@ -41,6 +42,7 @@ func (d *Daemon) processHotSnapshots(ctx context.Context, cfg Config) {
 	cls, err := d.clusters.Get(ctx)
 	if err != nil {
 		d.logger.Warn("hot: get clusters failed", zap.Error(err))
+		tickFailed(ctx)
 
 		return
 	}
@@ -232,7 +234,7 @@ func (d *Daemon) maybeRunHotRetention(ctx context.Context, cfg Config) {
 
 	dropped, err := d.store.DropHotPartitionsBefore(ctx, cutoff)
 	partitionsRetired(partitionsHot, dropped)
-	telemetry.JobDone(telemetry.JobHotRetention, err)
+	telemetry.JobDone(ctx, telemetry.JobHotRetention, err)
 
 	if err != nil {
 		d.logger.Warn("hot: retention failed", zap.Error(err))

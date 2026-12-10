@@ -34,7 +34,7 @@ func (d *Daemon) maybeRunRetention(ctx context.Context, cfg Config) {
 	sizes, err := d.store.ComputePartitionSizes(ctx)
 	if err != nil {
 		d.logger.Warn("compute partition sizes failed", zap.Error(err))
-		telemetry.JobFailed(telemetry.JobAutosnapshotRetention)
+		telemetry.JobFailed(ctx, telemetry.JobAutosnapshotRetention)
 
 		return
 	}
@@ -45,7 +45,7 @@ func (d *Daemon) maybeRunRetention(ctx context.Context, cfg Config) {
 	}
 
 	if total <= cfg.RetentionBytes {
-		telemetry.JobOK(telemetry.JobAutosnapshotRetention)
+		telemetry.JobOK(ctx, telemetry.JobAutosnapshotRetention)
 
 		return
 	}
@@ -87,9 +87,9 @@ func (d *Daemon) maybeRunRetention(ctx context.Context, cfg Config) {
 	}
 
 	if failed {
-		telemetry.JobFailed(telemetry.JobAutosnapshotRetention)
+		telemetry.JobFailed(ctx, telemetry.JobAutosnapshotRetention)
 	} else {
-		telemetry.JobOK(telemetry.JobAutosnapshotRetention)
+		telemetry.JobOK(ctx, telemetry.JobAutosnapshotRetention)
 	}
 
 	if droppedDays > 0 {
@@ -116,7 +116,7 @@ func (d *Daemon) maybeRunInsightsRetention(ctx context.Context) {
 	d.mu.Unlock()
 
 	err := d.store.TruncateInsightsScans(ctx)
-	telemetry.JobDone(telemetry.JobInsightsRetention, err)
+	telemetry.JobDone(ctx, telemetry.JobInsightsRetention, err)
 
 	if err != nil {
 		d.logger.Warn("log insights retention failed", zap.Error(err))

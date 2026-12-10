@@ -99,10 +99,7 @@ func (r *Runner) now() time.Time {
 // cluster list or a panic. A database that cannot be collected is recorded in
 // its status instead.
 func (r *Runner) runOnce(ctx context.Context) {
-	err := r.sweep(ctx)
-	if ctx.Err() == nil {
-		telemetry.JobDone(telemetry.JobPIICatalog, err)
-	}
+	telemetry.JobDone(ctx, telemetry.JobPIICatalog, r.sweep(ctx))
 }
 
 func (r *Runner) sweep(ctx context.Context) error {
@@ -230,7 +227,7 @@ func (r *Runner) collectDatabaseSafe(
 				zap.String("cluster", cluster), zap.String("database", database),
 				zap.Any("panic", rec), zap.Stack("stack"))
 
-			r.recordFailure(ctx, k, attemptAt, "internal error")
+			_ = r.recordFailure(ctx, k, attemptAt, "internal error")
 		}
 	}()
 
@@ -249,9 +246,8 @@ func (r *Runner) collectDatabaseSafe(
 
 		r.logger.Warn("pii_catalog: collect failed",
 			zap.String("cluster", cluster), zap.String("database", database), zap.Error(err))
-		r.recordFailure(ctx, k, attemptAt, err.Error())
-
-		return true
+		// The status write failing is Dasha's fault, the database's error is not.
+		return r.recordFailure(ctx, k, attemptAt, err.Error()) == nil
 	}
 
 	// A storage failure is not recorded as an attempt: the database stays due
@@ -276,11 +272,14 @@ func (r *Runner) collectDatabaseSafe(
 	return true
 }
 
-func (r *Runner) recordFailure(ctx context.Context, k Key, attemptAt time.Time, msg string) {
-	if err := r.store.RecordPIIFailure(ctx, k, attemptAt, msg); err != nil {
+func (r *Runner) recordFailure(ctx context.Context, k Key, attemptAt time.Time, msg string) error {
+	err := r.store.RecordPIIFailure(ctx, k, attemptAt, msg)
+	if err != nil {
 		r.logger.Warn("pii_catalog: record failure failed",
 			zap.String("cluster", k.Cluster), zap.String("database", k.Database), zap.Error(err))
 	}
+
+	return err //nolint:wrapcheck
 }
 
 func (r *Runner) maybeRunRetention(ctx context.Context, now time.Time) error {

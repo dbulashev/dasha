@@ -61,6 +61,7 @@ type fakeStore struct {
 	failures   map[Key]string
 	retentions int
 	applyErr   error
+	recordErr  error
 }
 
 func newFakeStore() *fakeStore {
@@ -96,6 +97,10 @@ func (f *fakeStore) ApplyPIISnapshot(_ context.Context, k Key, snap Snapshot) (b
 func (f *fakeStore) RecordPIIFailure(_ context.Context, k Key, at time.Time, msg string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if f.recordErr != nil {
+		return f.recordErr
+	}
 
 	st := f.status[k]
 	st.LastAttemptAt = &at
@@ -272,6 +277,20 @@ func TestRunner_StoreFailureKeepsDatabaseDue(t *testing.T) {
 
 	assert.Equal(t, []string{"h/app", "h/app"}, repo.attempts)
 	assert.Contains(t, store.applied, Key{Cluster: "c1", Database: "app"})
+}
+
+// An unreachable database is not Dasha's failure; failing to write that down is.
+func TestRunner_FailureStatusWriteFailsRun(t *testing.T) {
+	cls := []config.Cluster{{Name: "c1", Hosts: []config.Host{"h"}, Databases: []config.Database{"app"}}}
+	repo := &fakeRepo{catalogErr: map[string]error{"h/app": errors.New("connection refused")}}
+	store := newFakeStore()
+	r := newTestRunner(t, cls, repo, store, &clock{t: time.Now()})
+
+	assert.True(t, r.collectClusterSafe(t.Context(), cls[0], []string{"app"}, time.Now()))
+
+	store.recordErr = errors.New("storage down")
+
+	assert.False(t, r.collectClusterSafe(t.Context(), cls[0], []string{"app"}, time.Now()))
 }
 
 // Attempt times are compared after a round trip through storage, which keeps

@@ -37,3 +37,26 @@ func TestResolveMetricsListen(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+func TestSharePort(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{":9090", ":9090", true},
+		{"0.0.0.0:9090", ":9090", true},
+		{"127.0.0.1:9090", "[::]:9090", true},
+		{"127.0.0.1:9090", "127.0.0.1:9090", true},
+		{"127.0.0.1:9090", "10.0.0.1:9090", false},
+		{":8765", ":9090", false},
+		{":0", ":0", false},
+		{":8765", "", false},
+		{"", ":9090", false},
+	} {
+		if got := sharePort(tc.a, tc.b); got != tc.want {
+			t.Errorf("sharePort(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+	}
+}

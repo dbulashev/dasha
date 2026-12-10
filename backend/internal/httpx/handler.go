@@ -79,27 +79,42 @@ func NewHandler(mux *http.ServeMux, onErr ErrorHandler, observe func(Observation
 		rw := &responseWriter{ResponseWriter: w, committed: false, status: 0}
 		r = r.WithContext(context.WithValue(r.Context(), stateKey{}, st))
 
+		if observe != nil {
+			defer func() {
+				rec := recover()
+
+				status := rw.status
+				if rec != nil {
+					// net/http aborts the connection; the client sees a failure.
+					status = http.StatusInternalServerError
+				}
+
+				observe(newObservation(pattern, st.pattern, r.Method, status, time.Since(start)))
+
+				if rec != nil {
+					panic(rec)
+				}
+			}()
+		}
+
 		if err := h(rw, r); err != nil {
 			onErr(rw, r, err)
 		}
-
-		if observe == nil {
-			return
-		}
-
-		method := patternMethod(pattern)
-		if method == "" {
-			method = r.Method
-		}
-
-		status := rw.status
-		if status == 0 {
-			// net/http answers 200 to a handler that wrote nothing.
-			status = http.StatusOK
-		}
-
-		observe(Observation{Pattern: st.pattern, Method: method, Status: status, Duration: time.Since(start)})
 	})
+}
+
+func newObservation(pattern, route, reqMethod string, status int, d time.Duration) Observation {
+	method := patternMethod(pattern)
+	if method == "" {
+		method = reqMethod
+	}
+
+	if status == 0 {
+		// net/http answers 200 to a handler that wrote nothing.
+		status = http.StatusOK
+	}
+
+	return Observation{Pattern: route, Method: method, Status: status, Duration: d}
 }
 
 // Route adapts h for registration on the mux behind NewHandler.

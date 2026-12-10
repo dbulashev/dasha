@@ -168,11 +168,12 @@ func closeProvider(name string, provider Provider, logger *zap.Logger) {
 func (e *Engine) discover(ctx context.Context, name string, provider Provider) {
 	start := time.Now()
 	discovered, err := provider.Discover(ctx)
-
-	recordDiscovery(name, start, discovered, err)
-
 	if err != nil {
-		e.logger.Warn("discovery cycle failed", zap.String("entry", name), zap.Error(err))
+		// A pass cut by the shutdown says nothing about the provider.
+		if ctx.Err() == nil {
+			recordDiscovery(name, start, nil, err)
+			e.logger.Warn("discovery cycle failed", zap.String("entry", name), zap.Error(err))
+		}
 
 		return
 	}
@@ -183,12 +184,15 @@ func (e *Engine) discover(ctx context.Context, name string, provider Provider) {
 		}
 	}
 
-	if rejected := e.clusters.UpdateSource(name, discovered); len(rejected) > 0 {
+	rejected := e.clusters.UpdateSource(name, discovered)
+	if len(rejected) > 0 {
 		e.logger.Warn("discovered clusters skipped, name already in use",
 			zap.String("entry", name),
 			zap.Strings("clusters", rejected),
 		)
 	}
+
+	recordDiscovery(name, start, published(discovered, rejected), nil)
 
 	e.logger.Debug("discovery cycle completed",
 		zap.String("entry", name),

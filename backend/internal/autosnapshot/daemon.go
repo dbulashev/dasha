@@ -304,7 +304,7 @@ func (d *Daemon) loop(ctx context.Context) error {
 		cfg, err := d.store.GetAutosnapshotConfig(ctx)
 		if err != nil {
 			d.logger.Warn("read config failed", zap.Error(err))
-			tickErrors.Inc()
+			tickFailed(ctx)
 			observeTick(start)
 			timer.Reset(interval)
 
@@ -348,14 +348,14 @@ func (d *Daemon) tick(ctx context.Context, cfg Config) {
 	overrides, err := d.store.ListClusterOverrides(ctx)
 	if err != nil {
 		d.logger.Warn("list cluster overrides failed", zap.Error(err))
-		tickErrors.Inc()
+		tickFailed(ctx)
 		overrides = map[string]map[string]any{}
 	}
 
 	cls, err := d.clusters.Get(ctx)
 	if err != nil {
 		d.logger.Warn("get clusters failed", zap.Error(err))
-		tickErrors.Inc()
+		tickFailed(ctx)
 
 		return
 	}
@@ -375,6 +375,7 @@ func (d *Daemon) processClusterSafe(ctx context.Context, cfg Config, effective T
 				zap.String("cluster", string(cl.Name)),
 				zap.Any("panic", r),
 				zap.Stack("stack"))
+			tickFailed(ctx)
 		}
 	}()
 
@@ -410,6 +411,8 @@ func (d *Daemon) processPending(ctx context.Context, cfg Config) {
 	cls, err := d.clusters.Get(ctx)
 	if err != nil {
 		d.logger.Warn("pending: get clusters failed", zap.Error(err))
+		tickFailed(ctx)
+
 		return
 	}
 
@@ -421,6 +424,8 @@ func (d *Daemon) processPending(ctx context.Context, cfg Config) {
 	pending, err := d.store.ClaimDuePendingSnapshots(ctx)
 	if err != nil {
 		d.logger.Warn("claim pending snapshots failed", zap.Error(err))
+		tickFailed(ctx)
+
 		return
 	}
 
@@ -445,7 +450,6 @@ func (d *Daemon) takePendingSafe(ctx context.Context, cfg Config, cl config.Clus
 				zap.String("instance", p.Instance),
 				zap.Any("panic", r),
 				zap.Stack("stack"))
-			snapshotFailed(p.ClusterName, snapshotActivity)
 		}
 	}()
 

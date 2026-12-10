@@ -43,7 +43,7 @@ func RunIdleTokenSweeper(ctx context.Context, st *storage.Storage, logger *zap.L
 		}
 
 		revoked, err := st.RevokeIdleAPITokens(sweepCtx)
-		telemetry.JobDone(telemetry.JobPATSweeper, err)
+		telemetry.JobDone(ctx, telemetry.JobPATSweeper, err)
 
 		if err != nil {
 			logger.Warn("idle token sweep failed", zap.Error(err))

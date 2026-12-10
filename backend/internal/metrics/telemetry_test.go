@@ -36,8 +36,9 @@ func TestVMStatus(t *testing.T) {
 	}{
 		{"ok", nil, "2xx"},
 		{"400", &StatusError{Code: http.StatusBadRequest}, "4xx"},
-		{"429", fmt.Errorf("wrapped: %w", &StatusError{Code: http.StatusTooManyRequests}), "4xx"},
-		{"503", &StatusError{Code: http.StatusServiceUnavailable}, "5xx"},
+		{"429", fmt.Errorf("wrapped: %w", &StatusError{Code: http.StatusTooManyRequests}), "429"},
+		{"503", &StatusError{Code: http.StatusServiceUnavailable}, "503"},
+		{"500", &StatusError{Code: http.StatusInternalServerError}, "5xx"},
 		{"204", &StatusError{Code: http.StatusNoContent}, "2xx"},
 		{"302", &StatusError{Code: http.StatusFound}, "error"},
 		{"canceled", fmt.Errorf("metrics: request failed: %w", context.Canceled), "canceled"},
@@ -67,7 +68,7 @@ func TestInstrumentedClient(t *testing.T) {
 	const ds = "test-instrumented"
 
 	ok := newInstrumentedClient(stubClient{}, ds)
-	bad := newInstrumentedClient(stubClient{err: &StatusError{Code: http.StatusServiceUnavailable}}, ds)
+	bad := newInstrumentedClient(stubClient{err: &StatusError{Code: http.StatusBadGateway}}, ds)
 
 	_, _ = ok.QueryInstant(context.Background(), "up", time.Time{})
 	_, _ = ok.QueryInstant(context.Background(), "up", time.Time{})

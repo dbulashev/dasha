@@ -232,3 +232,23 @@ func TestNewHandler_Observe(t *testing.T) {
 func obs(pattern, method string, status int) Observation {
 	return Observation{Pattern: pattern, Method: method, Status: status, Duration: 0}
 }
+
+func TestNewHandler_ObservePanic(t *testing.T) {
+	t.Parallel()
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /boom", Route(func(w http.ResponseWriter, _ *http.Request) error {
+		_, _ = w.Write([]byte("partial"))
+
+		panic("boom")
+	}))
+
+	var got Observation
+
+	h := NewHandler(mux, WriteError, func(o Observation) { got = o })
+
+	assert.PanicsWithValue(t, "boom", func() { serve(h, http.MethodGet, "/boom") })
+	assert.Equal(t, obs("/boom", "GET", http.StatusInternalServerError), Observation{
+		Pattern: got.Pattern, Method: got.Method, Status: got.Status, Duration: 0,
+	})
+}

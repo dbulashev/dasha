@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"context"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -30,23 +31,35 @@ var (
 	}, []string{"job"})
 )
 
+// A run of a job cut short by the shutdown of the process says nothing about
+// the job. Each helper takes the process context, not a per-run one with its
+// own deadline, and records nothing once that context is done.
+
 // JobOK records a run of job that finished without an error.
-func JobOK(job string) {
+func JobOK(ctx context.Context, job string) {
+	if ctx.Err() != nil {
+		return
+	}
+
 	jobLastSuccess.WithLabelValues(job).Set(float64(time.Now().UnixNano()) / 1e9)
 }
 
 // JobFailed records a run of job that ended with an error.
-func JobFailed(job string) {
+func JobFailed(ctx context.Context, job string) {
+	if ctx.Err() != nil {
+		return
+	}
+
 	jobErrors.WithLabelValues(job).Inc()
 }
 
 // JobDone records a run of job by its error.
-func JobDone(job string, err error) {
+func JobDone(ctx context.Context, job string, err error) {
 	if err != nil {
-		JobFailed(job)
+		JobFailed(ctx, job)
 
 		return
 	}
 
-	JobOK(job)
+	JobOK(ctx, job)
 }

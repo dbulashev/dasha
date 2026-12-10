@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -126,6 +127,12 @@ func run(ctx context.Context, opts options) error {
 		return err
 	}
 
+	metricsAddr := resolveMetricsListen(opts)
+	if sharePort(opts.httpAddr, metricsAddr) {
+		return fmt.Errorf("--http %s and the metrics endpoint %s use the same port; change --%s ($DASHA_MCP_METRICS_LISTEN) or set it empty to turn it off",
+			opts.httpAddr, metricsAddr, metricsListenFlag)
+	}
+
 	client, err := mcpserver.NewDashaClient(mcpserver.Config{
 		DashaURL:       opts.dashaURL,
 		Token:          os.Getenv("DASHA_MCP_TOKEN"),
@@ -138,8 +145,8 @@ func run(ctx context.Context, opts options) error {
 		return fmt.Errorf("build Dasha client: %w", err)
 	}
 
-	if addr := resolveMetricsListen(opts); addr != "" {
-		stop, err := telemetry.Serve(telemetry.ModeMCP, addr, logger)
+	if metricsAddr != "" {
+		stop, err := telemetry.Serve(telemetry.ModeMCP, metricsAddr, logger)
 		if err != nil {
 			return fmt.Errorf("metrics endpoint: %w; change --%s ($DASHA_MCP_METRICS_LISTEN) or set it empty to turn it off",
 				err, metricsListenFlag)
@@ -218,6 +225,21 @@ func resolveMetricsListen(opts options) string {
 	}
 
 	return ""
+}
+
+// sharePort reports whether two listen addresses would collide on bind. A
+// malformed address is left for the bind to report.
+func sharePort(a, b string) bool {
+	hostA, portA, errA := net.SplitHostPort(a)
+	hostB, portB, errB := net.SplitHostPort(b)
+
+	if errA != nil || errB != nil || portA != portB || portA == "0" {
+		return false
+	}
+
+	wildcard := func(h string) bool { return h == "" || h == "0.0.0.0" || h == "::" }
+
+	return hostA == hostB || wildcard(hostA) || wildcard(hostB)
 }
 
 // serveHTTP runs the streamable-HTTP transport until the context is cancelled,

@@ -320,6 +320,13 @@ func (d *Daemon) takeSnapshot(
 ) error {
 	triggerFired(string(cl.Name), trigType)
 
+	defer func() {
+		if r := recover(); r != nil {
+			snapshotFailed(string(cl.Name), snapshotActivity)
+			panic(r)
+		}
+	}()
+
 	req := CaptureRequest{ //nolint:exhaustruct
 		Cluster:        string(cl.Name),
 		Instance:       instance,

@@ -1,6 +1,7 @@
 package autosnapshot
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -50,7 +51,7 @@ var (
 
 	tickErrors = prometheus.NewCounter(prometheus.CounterOpts{ //nolint:exhaustruct
 		Name: "dasha_autosnapshot_tick_errors_total",
-		Help: "Tick-level failures: reading the config, the cluster list or the cluster overrides.",
+		Help: "Tick-level failures: reading the config, the cluster list, the cluster overrides, deferred snapshots or last capture times; a panic in a cluster sweep.",
 	})
 
 	registerDaemonMetrics = sync.OnceFunc(func() {
@@ -86,6 +87,13 @@ func observeTick(start time.Time) {
 	end := time.Now()
 	tickDuration.Observe(end.Sub(start).Seconds())
 	setTimestamp(lastTickTimestamp, end)
+}
+
+// tickFailed skips failures caused by the shutdown of the process.
+func tickFailed(ctx context.Context) {
+	if ctx.Err() == nil {
+		tickErrors.Inc()
+	}
 }
 
 func triggerFired(cluster string, trigger TriggerType) {

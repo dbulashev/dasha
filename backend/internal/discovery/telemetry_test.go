@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -42,5 +43,44 @@ func TestDiscoverTelemetry(t *testing.T) {
 		if c.got != c.want {
 			t.Errorf("%s = %v, want %v", name, c.got, c.want)
 		}
+	}
+}
+
+func TestDiscoverTelemetrySkipsShutdown(t *testing.T) {
+	t.Parallel()
+
+	const entry = "tel-entry-shutdown"
+
+	engine, _ := newTestEngine(t)
+	provider := &fakeProvider{err: context.Canceled} //nolint:exhaustruct
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	engine.discover(ctx, entry, provider)
+
+	if got := testutil.ToFloat64(discoveryRuns.WithLabelValues(entry, "error")); got != 0 {
+		t.Errorf("runs error = %v after a pass cut by shutdown, want 0", got)
+	}
+}
+
+func TestPublished(t *testing.T) {
+	t.Parallel()
+
+	cl := func(name string, hosts int) config.Cluster {
+		return config.Cluster{Name: config.ClusterName(name), Hosts: make([]config.Host, hosts)} //nolint:exhaustruct
+	}
+
+	discovered := []config.Cluster{cl("a", 1), cl("taken", 2), cl("a", 3), cl("b", 4)}
+
+	got := published(discovered, []string{"taken", "a"})
+
+	hosts := 0
+	for _, c := range got {
+		hosts += len(c.Hosts)
+	}
+
+	if len(got) != 2 || hosts != 5 {
+		t.Errorf("published %d clusters with %d hosts, want 2 with 5", len(got), hosts)
 	}
 }
