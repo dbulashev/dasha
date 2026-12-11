@@ -727,7 +727,7 @@ func (s *Storage) DropDayPartitions(ctx context.Context, day time.Time) (int, er
 			continue
 		}
 
-		if _, err := tx.Exec(ctx, "DROP TABLE "+name); err != nil {
+		if _, err := tx.Exec(ctx, "DROP TABLE IF EXISTS "+name); err != nil {
 			return 0, fmt.Errorf("storage: drop %s: %w", name, err)
 		}
 

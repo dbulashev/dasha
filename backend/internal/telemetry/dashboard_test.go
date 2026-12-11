@@ -66,7 +66,7 @@ func TestDashboardMetrics(t *testing.T) {
 
 	for name := range names {
 		if !known(telemetry.Registry, name) {
-			t.Errorf("dashboard queries %s, which is not registered", name)
+			t.Errorf("dashboard queries %s, which is not registered (a new histogram goes into histograms)", name)
 		}
 	}
 
@@ -101,10 +101,27 @@ func walkQueries(v any, exprs, queries *[]string) {
 	}
 }
 
+// histograms lists the histograms and summaries the dashboard may query by
+// their _bucket, _count and _sum series. The registry does not tell a metric's
+// type, and without the list a typo like dasha_http_requests_total_count would
+// pass as a series of a registered counter.
+//
+//nolint:gochecknoglobals
+var histograms = map[string]bool{
+	"dasha_autosnapshot_tick_duration_seconds": true,
+	"dasha_cluster_query_duration_seconds":     true,
+	"dasha_http_request_duration_seconds":      true,
+	"dasha_log_request_duration_seconds":       true,
+	"dasha_mcp_api_request_duration_seconds":   true,
+	"dasha_mcp_tool_result_bytes":              true,
+	"dasha_vm_request_duration_seconds":        true,
+	"go_gc_duration_seconds":                   true,
+}
+
 func known(reg *prometheus.Registry, name string) bool {
 	for _, suffix := range []string{"_bucket", "_count", "_sum"} {
-		if base, ok := strings.CutSuffix(name, suffix); ok && registered(reg, base) {
-			return true
+		if base, ok := strings.CutSuffix(name, suffix); ok && histograms[base] {
+			return registered(reg, base)
 		}
 	}
 

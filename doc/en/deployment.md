@@ -106,6 +106,8 @@ backend:
 
 Both exist on `autosnapshot` as well; the daemon reads the same config, so it needs the same variables. On a name collision `extraEnv` wins over anything from `envFrom`, and within `envFrom` later sources win over earlier ones — the chart's own Secret is listed first, so `extraEnvFrom` overrides it.
 
+The chart sets `DASHA_TELEMETRY_METRICS_*` itself. Do not repeat them in `extraEnv`: change the metrics port with `metrics.port` and turn metrics off with `metrics.enabled`. Server-side apply (Helm 4, Argo CD with `ServerSideApply`) rejects a duplicate name in the `env` list, and with a client-side apply the process would listen on a port other than the one `containerPort` and the metrics Service point at, breaking the scrape.
+
 ### With Yandex MDB service discovery
 
 ```yaml

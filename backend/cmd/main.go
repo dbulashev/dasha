@@ -113,7 +113,7 @@ func autosnapshotExec(cmd *cobra.Command, _ []string) error {
 
 	logger.Info("starting Dasha autosnapshot",
 		zap.String("buildNumber", version.GetBuildNumber()),
-		zap.String("buildDate", version.GetBuildDate()),
+		zap.String("buildDate", version.ResolvedBuildDate()),
 	)
 
 	// Up before runBackground: a replica waiting in leader.Acquire must answer
@@ -255,7 +255,7 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 
 	serverLogger := logger.With(
 		zap.String("buildNumber", version.GetBuildNumber()),
-		zap.String("buildDate", version.GetBuildDate()),
+		zap.String("buildDate", version.ResolvedBuildDate()),
 	)
 
 	serverLogger.Sugar().Infof("starting Dasha")

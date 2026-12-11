@@ -412,6 +412,8 @@ backend:
   # the key can be renamed on the way in. Use this when the Secret is owned by
   # someone else (Dex, an operator, a neighbouring chart) and its key names are not
   # the ones *_from_env expects. On a name collision these win over envFrom.
+  # DASHA_TELEMETRY_METRICS_* come from the chart: set metrics.enabled and
+  # metrics.port instead, a duplicate name here breaks server-side apply.
   extraEnv: []
   #  - name: DASHA_OIDC_SECRET    # variable name in the pod (config: client_secret_from_env)
   #    valueFrom:

@@ -91,7 +91,7 @@
     {
       "type": "stat",
       "id": 3,
-      "title": "Up",
+      "title": "Targets down",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -108,8 +108,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(up{job=~\"$job\"})",
-          "legendFormat": "up",
+          "expr": "count(up{job=~\"$job\"} == 0) or vector(0)",
+          "legendFormat": "down",
           "range": true,
           "instant": false,
           "refId": "A"
@@ -143,7 +143,32 @@
           },
           "mappings": []
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "colorMode": "value",
@@ -159,7 +184,7 @@
           "values": false
         }
       },
-      "description": "Targets that served /metrics on the last scrape, out of all targets of the selected jobs."
+      "description": "Targets of the selected jobs that failed the last scrape (red from 1), and all targets."
     },
     {
       "type": "stat",
@@ -2828,7 +2853,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "time() - max by (entry) (dasha_discovery_last_success_timestamp_seconds{job=~\"$job\"})",
+          "expr": "(time() - max by (entry) (dasha_discovery_last_success_timestamp_seconds{job=~\"$job\"}))\nor\n(time() - max by (entry) (dasha_discovery_runs_total{job=~\"$job\", result=\"error\"} * 0 + on (job, instance) group_left () process_start_time_seconds{job=~\"$job\"}))",
           "legendFormat": "{{entry}}",
           "range": true,
           "instant": false,
@@ -2863,7 +2888,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "An entry that has not succeeded since its process started shows the process uptime, a lower bound of the real age."
     },
     {
       "type": "timeseries",
@@ -3231,7 +3257,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "time() - max by (task) (dasha_job_last_success_timestamp_seconds{job=~\"$job\"})",
+          "expr": "(time() - max by (task) (dasha_job_last_success_timestamp_seconds{job=~\"$job\"}))\nor\n(time() - max by (task) (dasha_job_errors_total{job=~\"$job\"} * 0 + on (job, instance) group_left () process_start_time_seconds{job=~\"$job\"}))",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -3318,7 +3344,7 @@
           }
         }
       ],
-      "description": "A run cut short by process shutdown counts as neither success nor error."
+      "description": "A run cut short by process shutdown counts as neither success nor error. A task that has not succeeded since its process started shows the process uptime in Since last success, a lower bound of the real age."
     },
     {
       "type": "row",

@@ -14,12 +14,17 @@ import (
 func lastInstances(t *testing.T) map[string]float64 {
 	t.Helper()
 
-	out := make(map[string]float64)
-	for _, state := range []string{"total", "metrics", "sql_fallback", "uncomputed"} {
-		out[state] = testutil.ToFloat64(fleetLastInstances.WithLabelValues(state))
+	run := fleetLast.snapshot()
+	if !run.set {
+		t.Fatal("no fleet pass recorded")
 	}
 
-	return out
+	return map[string]float64{
+		"total":        float64(run.total),
+		"metrics":      float64(run.withMetrics),
+		"sql_fallback": float64(run.sqlFallback),
+		"uncomputed":   float64(run.uncomputed),
+	}
 }
 
 func checkInstances(t *testing.T, want map[string]float64) {
@@ -52,12 +57,12 @@ func TestFleetTelemetry_DatasourceUnavailable(t *testing.T) {
 
 	checkInstances(t, map[string]float64{"total": 12, "metrics": 0, "sql_fallback": 12, "uncomputed": 0})
 
-	if got := testutil.ToFloat64(fleetLastDuration); got != res.Duration.Seconds() {
+	if got := fleetLast.snapshot().duration; got != res.Duration.Seconds() {
 		t.Errorf("last_run_duration_seconds = %v, want %v", got, res.Duration.Seconds())
 	}
 
 	end := res.ComputedAt.Add(res.Duration)
-	if got := testutil.ToFloat64(fleetLastTimestamp); got < float64(end.Unix()) || got > float64(end.Unix()+1) {
+	if got := fleetLast.snapshot().timestamp; got < float64(end.Unix()) || got > float64(end.Unix()+1) {
 		t.Errorf("last_run_timestamp_seconds = %v, want %v", got, end.Unix())
 	}
 }
