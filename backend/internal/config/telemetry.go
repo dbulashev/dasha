@@ -9,7 +9,12 @@ import (
 // APIPort is the fixed port of the HTTP API.
 const APIPort = 8000
 
-const DefaultMetricsListen = ":9090"
+// Default metrics addresses differ by process, so that dasha and dasha
+// autosnapshot run from one config on one host.
+const (
+	DefaultMetricsListen             = ":9090"
+	DefaultAutosnapshotMetricsListen = ":9091"
+)
 
 // TelemetryConfig covers Dasha's own metrics, apart from health_score.metrics
 // about the fleet.
@@ -19,24 +24,26 @@ type TelemetryConfig struct {
 
 type MetricsEndpointConfig struct {
 	// Enabled is a pointer because the endpoint is on unless set to false.
-	Enabled *bool  `mapstructure:"enabled"`
-	Listen  string `mapstructure:"listen"`
+	Enabled *bool `mapstructure:"enabled"`
+	// Listen is empty for the process default.
+	Listen string `mapstructure:"listen"`
 }
 
 func (c MetricsEndpointConfig) IsEnabled() bool {
 	return c.Enabled == nil || *c.Enabled
 }
 
-func (c TelemetryConfig) WithDefaults() TelemetryConfig {
-	if c.Metrics.Listen == "" {
-		c.Metrics.Listen = DefaultMetricsListen
+// ListenOr returns the configured address, or def when none is set.
+func (c MetricsEndpointConfig) ListenOr(def string) string {
+	if c.Listen == "" {
+		return def
 	}
 
-	return c
+	return c.Listen
 }
 
 func (c TelemetryConfig) Validate() error {
-	if !c.Metrics.IsEnabled() {
+	if !c.Metrics.IsEnabled() || c.Metrics.Listen == "" {
 		return nil
 	}
 

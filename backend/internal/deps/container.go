@@ -829,7 +829,6 @@ func provideConfig() (*config.Config, error) {
 	c.Activity = c.Activity.WithDefaults()
 	c.PIICatalog = c.PIICatalog.WithDefaults()
 	c.HTTPServer = c.HTTPServer.WithDefaults()
-	c.Telemetry = c.Telemetry.WithDefaults()
 
 	if err := c.HealthScore.Validate(); err != nil {
 		return nil, fmt.Errorf("provideConfig | health_score: %w", err)

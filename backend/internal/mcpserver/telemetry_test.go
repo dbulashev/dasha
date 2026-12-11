@@ -70,38 +70,34 @@ func TestToolTelemetry(t *testing.T) { //nolint:paralleltest
 	unknownCalls := testutil.ToFloat64(toolCalls.WithLabelValues(unknownTool))
 	unknownErrors := testutil.ToFloat64(toolErrors.WithLabelValues(unknownTool))
 
+	cases := []struct {
+		tool string
+		want toolSample
+	}{
+		{tool: "tel_ok", want: toolSample{calls: 1, resultCount: 1, resultSum: 5000}},
+		{tool: "tel_is_error", want: toolSample{calls: 1, errs: 1, resultCount: 1}},
+		{tool: "tel_shrunk", want: toolSample{calls: 1, shrunk: 1, resultCount: 1}},
+		{tool: "tel_refused", want: toolSample{calls: 1, errs: 1, refused: 1, resultCount: 1}},
+	}
+	before := make([]toolSample, len(cases))
+
+	for i, tc := range cases {
+		before[i] = sampleTool(t, tc.tool)
+	}
+
 	for _, name := range []string{"tel_ok", "tel_is_error", "tel_shrunk", "tel_refused", "tel_missing"} {
 		_, _ = cs.CallTool(ctx, &mcp.CallToolParams{Name: name}) //nolint:exhaustruct
 	}
 
-	for _, tc := range []struct {
-		tool                             string
-		calls, errs, shrunk, refused, rb float64
-	}{
-		{tool: "tel_ok", calls: 1, rb: 1},
-		{tool: "tel_is_error", calls: 1, errs: 1, rb: 1},
-		{tool: "tel_shrunk", calls: 1, shrunk: 1, rb: 1},
-		{tool: "tel_refused", calls: 1, errs: 1, refused: 1, rb: 1},
-	} {
-		for _, m := range []struct {
-			name string
-			got  float64
-			want float64
-		}{
-			{"calls", testutil.ToFloat64(toolCalls.WithLabelValues(tc.tool)), tc.calls},
-			{"errors", testutil.ToFloat64(toolErrors.WithLabelValues(tc.tool)), tc.errs},
-			{"shrunk", testutil.ToFloat64(toolShrunk.WithLabelValues(tc.tool)), tc.shrunk},
-			{"refused", testutil.ToFloat64(toolRefused.WithLabelValues(tc.tool)), tc.refused},
-			{"result_bytes count", float64(resultBytes(t, tc.tool).GetSampleCount()), tc.rb},
-		} {
-			if m.got != m.want {
-				t.Errorf("%s{tool=%q} = %v, want %v", m.name, tc.tool, m.got, m.want)
-			}
+	for i, tc := range cases {
+		got := sampleTool(t, tc.tool).minus(before[i])
+		if tc.tool != "tel_ok" {
+			got.resultSum = 0 // only tel_ok returns a known size
 		}
-	}
 
-	if got := resultBytes(t, "tel_ok").GetSampleSum(); got != 5000 {
-		t.Errorf("result_bytes sum{tool=tel_ok} = %v, want 5000", got)
+		if got != tc.want {
+			t.Errorf("tool %q grew by %+v, want %+v", tc.tool, got, tc.want)
+		}
 	}
 
 	if got := testutil.ToFloat64(toolCalls.WithLabelValues("tel_missing")); got != 0 {
@@ -114,6 +110,32 @@ func TestToolTelemetry(t *testing.T) { //nolint:paralleltest
 
 	if got := testutil.ToFloat64(toolErrors.WithLabelValues(unknownTool)) - unknownErrors; got != 1 {
 		t.Errorf("errors{tool=unknown} grew by %v, want 1", got)
+	}
+}
+
+type toolSample struct {
+	calls, errs, shrunk, refused, resultCount, resultSum float64
+}
+
+func (a toolSample) minus(b toolSample) toolSample {
+	return toolSample{
+		calls: a.calls - b.calls, errs: a.errs - b.errs, shrunk: a.shrunk - b.shrunk, refused: a.refused - b.refused,
+		resultCount: a.resultCount - b.resultCount, resultSum: a.resultSum - b.resultSum,
+	}
+}
+
+func sampleTool(t *testing.T, tool string) toolSample {
+	t.Helper()
+
+	rb := resultBytes(t, tool)
+
+	return toolSample{
+		calls:       testutil.ToFloat64(toolCalls.WithLabelValues(tool)),
+		errs:        testutil.ToFloat64(toolErrors.WithLabelValues(tool)),
+		shrunk:      testutil.ToFloat64(toolShrunk.WithLabelValues(tool)),
+		refused:     testutil.ToFloat64(toolRefused.WithLabelValues(tool)),
+		resultCount: float64(rb.GetSampleCount()),
+		resultSum:   rb.GetSampleSum(),
 	}
 }
 

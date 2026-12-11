@@ -67,6 +67,10 @@ func TestInstrumentedClient(t *testing.T) {
 
 	const ds = "test-instrumented"
 
+	// The series belong to this test; -count=N must start each run from zero.
+	vmRequests.DeletePartialMatch(prometheus.Labels{"datasource": ds})
+	vmDuration.DeletePartialMatch(prometheus.Labels{"datasource": ds})
+
 	ok := newInstrumentedClient(stubClient{}, ds)
 	bad := newInstrumentedClient(stubClient{err: &StatusError{Code: http.StatusBadGateway}}, ds)
 
@@ -120,6 +124,8 @@ func TestBatcher_RejectionsCounted(t *testing.T) {
 
 	const ds = "test-rejected"
 
+	vmRejected.DeleteLabelValues(ds)
+
 	client := &exprClient{
 		value: valueByPrefix,
 		fail: func(q string) error {
@@ -171,7 +177,7 @@ func TestBatcherCollector(t *testing.T) {
 	c.set("main", b)
 
 	want := `
-# HELP dasha_vm_in_flight Requests to the datasource running now.
+# HELP dasha_vm_in_flight Batched requests to the datasource holding a max_concurrency slot now; Health Score history queries bypass the limit and are not counted.
 # TYPE dasha_vm_in_flight gauge
 dasha_vm_in_flight{datasource="main"} 1
 # HELP dasha_vm_max_concurrency The datasource's max_concurrency: the limit on requests running at once.

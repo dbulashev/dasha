@@ -64,9 +64,10 @@ func TestTelemetryEnvironment(t *testing.T) {
 			if err := v.Unmarshal(&c); err != nil {
 				t.Fatal(err)
 			}
-			got := c.Telemetry.WithDefaults().Metrics
-			if got.IsEnabled() != tc.wantEnabled || got.Listen != tc.wantListen {
-				t.Fatalf("metrics = enabled %v, listen %q; want %v, %q", got.IsEnabled(), got.Listen, tc.wantEnabled, tc.wantListen)
+			got := c.Telemetry.Metrics
+			listen := got.ListenOr(config.DefaultMetricsListen)
+			if got.IsEnabled() != tc.wantEnabled || listen != tc.wantListen {
+				t.Fatalf("metrics = enabled %v, listen %q; want %v, %q", got.IsEnabled(), listen, tc.wantEnabled, tc.wantListen)
 			}
 		})
 	}

@@ -8,11 +8,13 @@ follow them out.
 {{- if .Values.autosnapshot.enabled }}{{ $components = append $components "autosnapshot" }}{{ end }}
 {{- if .Values.mcp.enabled }}{{ $components = append $components "mcp" }}{{ end }}
 {{- range $component := $components }}
+{{- /* The suffix is kept whole: a long fullname gives way, the Service name fits 63. */ -}}
+{{- $suffix := printf "-%s-metrics" $component }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ template "dasha.fullname" $ }}-{{ $component }}-metrics
+  name: {{ include "dasha.fullname" $ | trunc (int (sub 63 (len $suffix))) | trimSuffix "-" }}{{ $suffix }}
   namespace: {{ template "dasha.namespace" $ }}
   labels:
     {{- include "dasha.labels" $ | nindent 4 }}

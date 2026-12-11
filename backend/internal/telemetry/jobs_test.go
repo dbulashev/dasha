@@ -15,10 +15,13 @@ func TestJobDoneSkipsShutdown(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 
+	errorsBefore := testutil.ToFloat64(jobErrors.WithLabelValues(job))
+	successBefore := testutil.ToFloat64(jobLastSuccess.WithLabelValues(job))
+
 	JobDone(ctx, job, errors.New("storage down"))
 
-	if got := testutil.ToFloat64(jobErrors.WithLabelValues(job)); got != 1 {
-		t.Fatalf("job errors = %v, want 1", got)
+	if got := testutil.ToFloat64(jobErrors.WithLabelValues(job)) - errorsBefore; got != 1 {
+		t.Fatalf("job errors grew by %v, want 1", got)
 	}
 
 	cancel()
@@ -26,11 +29,11 @@ func TestJobDoneSkipsShutdown(t *testing.T) {
 	JobDone(ctx, job, context.Canceled)
 	JobDone(ctx, job, nil)
 
-	if got := testutil.ToFloat64(jobErrors.WithLabelValues(job)); got != 1 {
-		t.Errorf("job errors after shutdown = %v, want 1", got)
+	if got := testutil.ToFloat64(jobErrors.WithLabelValues(job)) - errorsBefore; got != 1 {
+		t.Errorf("job errors after shutdown grew by %v, want 1", got)
 	}
 
-	if got := testutil.ToFloat64(jobLastSuccess.WithLabelValues(job)); got != 0 {
-		t.Errorf("last success after shutdown = %v, want 0", got)
+	if got := testutil.ToFloat64(jobLastSuccess.WithLabelValues(job)); got != successBefore {
+		t.Errorf("last success after shutdown = %v, want %v", got, successBefore)
 	}
 }

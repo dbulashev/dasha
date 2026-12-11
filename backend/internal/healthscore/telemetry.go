@@ -1,6 +1,8 @@
 package healthscore
 
 import (
+	"sync"
+
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
@@ -26,9 +28,12 @@ var (
 
 	fleetLastInstances = promauto.With(telemetry.Registry).NewGaugeVec(prometheus.GaugeOpts{ //nolint:exhaustruct
 		Name: "dasha_fleet_last_run_instances",
-		Help: "Instances of the last fleet overview pass: total, prefiltered by metrics, " +
-			"scored from SQL without metrics, and left without a score.",
+		Help: "Instances of the last fleet overview pass: total; planned with metrics and planned for SQL " +
+			"without them, which add up to total; and left without a score within the budget.",
 	}, []string{"state"})
+
+	// fleetPublish keeps the gauges of one pass together: passes run concurrently.
+	fleetPublish sync.Mutex
 )
 
 // recordFleetRun writes the outcome of a pass; the detailed breakdown stays in
@@ -39,11 +44,15 @@ func recordFleetRun(res FleetResult, plan fleetPlan) {
 		result = "incomplete"
 	}
 
+	withMetrics, sqlFallback := fleetSplit(plan)
+
 	fleetRuns.WithLabelValues(result).Inc()
+
+	fleetPublish.Lock()
+	defer fleetPublish.Unlock()
+
 	fleetLastDuration.Set(res.Duration.Seconds())
 	fleetLastTimestamp.Set(float64(res.ComputedAt.Add(res.Duration).UnixNano()) / 1e9)
-
-	withMetrics, sqlFallback := fleetSplit(plan)
 
 	fleetLastInstances.WithLabelValues("total").Set(float64(res.InstancesTotal))
 	fleetLastInstances.WithLabelValues("metrics").Set(float64(withMetrics))

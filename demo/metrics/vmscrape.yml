@@ -16,7 +16,7 @@ scrape_configs:
       - targets: ["backend:9090"]
   - job_name: dasha-autosnapshot
     static_configs:
-      - targets: ["autosnapshot:9090"]
+      - targets: ["autosnapshot:9091"]
   - job_name: dasha-mcp
     static_configs:
       - targets: ["dasha-mcp:9090"]

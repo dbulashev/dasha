@@ -8,7 +8,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
-// Background jobs; the label set is closed, see JobOK and JobFailed.
+// Background jobs; the label set is closed, see JobOK and JobFailed. The label
+// is "task": "job" belongs to the scrape target and would become exported_job.
 const (
 	JobPATSweeper            = "pat_sweeper"
 	JobPIICatalog            = "pii_catalog"
@@ -23,12 +24,12 @@ var (
 	jobLastSuccess = promauto.With(Registry).NewGaugeVec(prometheus.GaugeOpts{ //nolint:exhaustruct
 		Name: "dasha_job_last_success_timestamp_seconds",
 		Help: "Unix time the background job last finished without an error.",
-	}, []string{"job"})
+	}, []string{"task"})
 
 	jobErrors = promauto.With(Registry).NewCounterVec(prometheus.CounterOpts{ //nolint:exhaustruct
 		Name: "dasha_job_errors_total",
 		Help: "Runs of the background job that ended with an error.",
-	}, []string{"job"})
+	}, []string{"task"})
 )
 
 // A run of a job cut short by the shutdown of the process says nothing about

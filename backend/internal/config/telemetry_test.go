@@ -8,8 +8,13 @@ func TestTelemetryConfig(t *testing.T) {
 	off := false
 	on := true
 
-	if c := (TelemetryConfig{}).WithDefaults(); !c.Metrics.IsEnabled() || c.Metrics.Listen != ":9090" {
-		t.Fatalf("defaults = %+v, want enabled on :9090", c.Metrics)
+	if c := (TelemetryConfig{}); !c.Metrics.IsEnabled() || c.Validate() != nil ||
+		c.Metrics.ListenOr(DefaultAutosnapshotMetricsListen) != ":9091" {
+		t.Fatalf("defaults = %+v, want enabled on the process default", c.Metrics)
+	}
+
+	if got := (MetricsEndpointConfig{Listen: ":9100"}).ListenOr(DefaultMetricsListen); got != ":9100" {
+		t.Errorf("explicit listen = %q, want :9100", got)
 	}
 
 	for _, listen := range []string{":9090", "127.0.0.1:9100", "[::1]:9090"} {

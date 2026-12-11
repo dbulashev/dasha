@@ -1,6 +1,6 @@
 module github.com/dbulashev/dasha
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/casbin/casbin/v2 v2.135.0

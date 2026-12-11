@@ -42,4 +42,4 @@ clusters:
 # telemetry:
 #   metrics:
 #     enabled: true    # default
-#     listen: ":9090"  # default
+#     listen: ":9090"  # default; dasha autosnapshot defaults to ":9091"

@@ -86,28 +86,34 @@ func New(ctx context.Context, cfg config.StorageConfig, logger *zap.Logger) (*St
 // latches once true (the table is never dropped), so this hits the DB only while
 // the table is still missing — cheap enough for the per-page GetAuthInfo call.
 func (s *Storage) APITokensReady(ctx context.Context) bool {
+	ready, err := s.CheckAPITokens(ctx)
+	if err != nil && s != nil && s.logger != nil {
+		s.logger.Debug("api_tokens readiness check failed", zap.Error(err))
+	}
+
+	return ready
+}
+
+// CheckAPITokens is APITokensReady that tells a failed check from a missing table.
+func (s *Storage) CheckAPITokens(ctx context.Context) (bool, error) {
 	if s == nil {
-		return false
+		return false, nil
 	}
 
 	if s.apiTokensReady.Load() {
-		return true
+		return true, nil
 	}
 
 	var exists bool
 	if err := s.pool.QueryRow(ctx, `SELECT to_regclass('api_tokens') IS NOT NULL`).Scan(&exists); err != nil {
-		if s.logger != nil {
-			s.logger.Debug("api_tokens readiness check failed", zap.Error(err))
-		}
-
-		return false
+		return false, fmt.Errorf("storage: check api_tokens: %w", err)
 	}
 
 	if exists {
 		s.apiTokensReady.Store(true)
 	}
 
-	return exists
+	return exists, nil
 }
 
 // Close closes the underlying connection pools.

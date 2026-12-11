@@ -34,6 +34,7 @@ const (
 	scrapeTimeout      = 5 * time.Second
 	maxScrapesInFlight = 4
 	readHeaderTimeout  = 5 * time.Second
+	readTimeout        = 10 * time.Second
 	writeTimeout       = 2 * scrapeTimeout
 	idleTimeout        = time.Minute
 )
@@ -82,6 +83,7 @@ func serve(g prometheus.Gatherer, listen string, logger *zap.Logger) (func(conte
 	srv := &http.Server{ //nolint:exhaustruct
 		Handler:           handler(g, logger),
 		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
 		ErrorLog:          zap.NewStdLog(logger),

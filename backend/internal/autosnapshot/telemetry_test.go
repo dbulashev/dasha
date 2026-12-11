@@ -187,12 +187,19 @@ func TestSnapshotErrorTelemetry(t *testing.T) {
 	refused := errors.New("connection refused")
 	repo := &ioFakeRepo{err: refused, lockErr: refused}      //nolint:exhaustruct
 	d := newIOTestDaemon(repo, &ioFakeStore{}, zap.NewNop()) //nolint:exhaustruct
+	kinds := []string{snapshotIO, snapshotLocks}
+	before := make(map[string]float64, len(kinds))
+
+	for _, kind := range kinds {
+		before[kind] = testutil.ToFloat64(snapshotErrors.WithLabelValues(cluster, kind))
+	}
+
 	d.takeIOSnapshot(context.Background(), cluster, "h1")
 	d.takeLockSnapshot(context.Background(), cluster, "h1")
 
-	for _, kind := range []string{snapshotIO, snapshotLocks} {
-		if got := testutil.ToFloat64(snapshotErrors.WithLabelValues(cluster, kind)); got != 1 {
-			t.Errorf("snapshot errors{kind=%q} = %v, want 1", kind, got)
+	for _, kind := range kinds {
+		if got := testutil.ToFloat64(snapshotErrors.WithLabelValues(cluster, kind)) - before[kind]; got != 1 {
+			t.Errorf("snapshot errors{kind=%q} grew by %v, want 1", kind, got)
 		}
 	}
 }
@@ -209,11 +216,12 @@ func TestSnapshotPanicTelemetry(t *testing.T) {
 	cl := oneHostCluster()
 	cl.Name = cluster
 	p := PendingSnapshot{ClusterName: cluster, Instance: "h1", Database: "db1", Reason: "auto:deferred"}
+	before := testutil.ToFloat64(snapshotErrors.WithLabelValues(cluster, snapshotActivity))
 
 	d.takePendingSafe(context.Background(), validConfig(), cl, p)
 
-	if got := testutil.ToFloat64(snapshotErrors.WithLabelValues(cluster, snapshotActivity)); got != 1 {
-		t.Errorf("snapshot errors{kind=activity} = %v, want 1", got)
+	if got := testutil.ToFloat64(snapshotErrors.WithLabelValues(cluster, snapshotActivity)) - before; got != 1 {
+		t.Errorf("snapshot errors{kind=activity} grew by %v, want 1", got)
 	}
 }
 

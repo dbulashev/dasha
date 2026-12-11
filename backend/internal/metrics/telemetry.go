@@ -142,7 +142,7 @@ func registerBatcherCollector(reg prometheus.Registerer) *batcherCollector {
 	c := &batcherCollector{ //nolint:exhaustruct
 		batchers: make(map[string]*batcher),
 		inFlight: prometheus.NewDesc("dasha_vm_in_flight",
-			"Requests to the datasource running now.", []string{"datasource"}, nil),
+			"Batched requests to the datasource holding a max_concurrency slot now; Health Score history queries bypass the limit and are not counted.", []string{"datasource"}, nil),
 		maxConc: prometheus.NewDesc("dasha_vm_max_concurrency",
 			"The datasource's max_concurrency: the limit on requests running at once.", []string{"datasource"}, nil),
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/dbulashev/dasha/internal/config"
@@ -14,6 +15,8 @@ func TestDiscoverTelemetry(t *testing.T) {
 	t.Parallel()
 
 	const entry = "tel-entry"
+
+	forgetEntry(entry)
 
 	engine, _ := newTestEngine(t)
 	provider := &fakeProvider{ //nolint:exhaustruct
@@ -51,6 +54,8 @@ func TestDiscoverTelemetrySkipsShutdown(t *testing.T) {
 
 	const entry = "tel-entry-shutdown"
 
+	forgetEntry(entry)
+
 	engine, _ := newTestEngine(t)
 	provider := &fakeProvider{err: context.Canceled} //nolint:exhaustruct
 
@@ -61,6 +66,18 @@ func TestDiscoverTelemetrySkipsShutdown(t *testing.T) {
 
 	if got := testutil.ToFloat64(discoveryRuns.WithLabelValues(entry, "error")); got != 0 {
 		t.Errorf("runs error = %v after a pass cut by shutdown, want 0", got)
+	}
+}
+
+// forgetEntry drops the series of a test-owned entry, so that -count=N starts
+// each run from zero.
+func forgetEntry(entry string) {
+	discoveryRuns.DeletePartialMatch(prometheus.Labels{"entry": entry})
+
+	for _, g := range []*prometheus.GaugeVec{
+		discoveryLastDuration, discoveryLastSuccess, discoveryClusters, discoveryInstances,
+	} {
+		g.DeleteLabelValues(entry)
 	}
 }
 

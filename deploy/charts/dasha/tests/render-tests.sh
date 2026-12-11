@@ -225,6 +225,16 @@ expect "metrics: no values block, backend port" "$d" 'containerPort: 9090'
   || { echo "FAIL: metrics: no values block, backend listen is not :9090"; FAILED=1; }
 expect "metrics: no values block, mcp flag" "$(doc "$out" Deployment test-dasha-mcp)" '- "--metrics-listen=:9090"'
 expect "metrics: no values block, service" "$(doc "$out" Service test-dasha-autosnapshot-metrics)" 'port: 9090'
+
+# A Service name is at most 63 characters; the metrics suffix must survive a long fullname.
+long=$(printf 'a%.0s' {1..60})
+out=$(helm template test "$CHART" "${ALL[@]}" --set fullnameOverride="$long")
+for c in backend autosnapshot mcp; do
+  name=$(printf '%s\n' "$out" | grep -A3 '^kind: Service$' | sed -n "s/^  name: \(.*-$c-metrics\)$/\1/p")
+  if [[ -z "$name" || ${#name} -gt 63 ]]; then
+    echo "FAIL: metrics: long fullname, $c service name '$name' (${#name} chars)"; FAILED=1
+  fi
+done
 expect_not "metrics: no values block, ServiceMonitor" "$out" 'kind: ServiceMonitor'
 render_ok "metrics: serviceMonitor block missing" --set metrics.serviceMonitor=null
 

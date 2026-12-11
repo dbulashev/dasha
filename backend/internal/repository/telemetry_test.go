@@ -77,8 +77,10 @@ func TestPoolTracer(t *testing.T) {
 	tr.TraceQueryEnd(tr.TraceQueryStart(ctx, nil, pgx.TraceQueryStartData{}), nil, pgx.TraceQueryEndData{}) //nolint:exhaustruct
 	tr.TraceQueryEnd(tr.TraceQueryStart(ctx, nil, pgx.TraceQueryStartData{}), nil,                          //nolint:exhaustruct
 		pgx.TraceQueryEndData{Err: pgErr(insufficientPrivilegeCode)}) //nolint:exhaustruct
-	tr.TraceBatchEnd(tr.TraceBatchStart(ctx, nil, pgx.TraceBatchStartData{}), nil, //nolint:exhaustruct
-		pgx.TraceBatchEndData{Err: context.DeadlineExceeded})
+	// A batch that fails while being sent ends twice: in SendBatch and in Close.
+	batchCtx := tr.TraceBatchStart(ctx, nil, pgx.TraceBatchStartData{}) //nolint:exhaustruct
+	tr.TraceBatchEnd(batchCtx, nil, pgx.TraceBatchEndData{Err: context.DeadlineExceeded})
+	tr.TraceBatchEnd(batchCtx, nil, pgx.TraceBatchEndData{Err: context.DeadlineExceeded})
 	tr.TraceCopyFromEnd(tr.TraceCopyFromStart(ctx, nil, pgx.TraceCopyFromStartData{}), nil, //nolint:exhaustruct
 		pgx.TraceCopyFromEndData{}) //nolint:exhaustruct
 	tr.TraceConnectEnd(tr.TraceConnectStart(ctx, pgx.TraceConnectStartData{}), //nolint:exhaustruct

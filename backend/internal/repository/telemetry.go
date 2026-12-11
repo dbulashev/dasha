@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -153,13 +154,22 @@ func (t *PoolTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.Tr
 	t.end(ctx, data.Err)
 }
 
+type batchEndKey struct{}
+
+// TraceBatchStart marks the batch so that it is counted once: when the batch
+// fails while being sent, pgx calls TraceBatchEnd from SendBatch and again from
+// Close of its results.
 func (t *PoolTracer) TraceBatchStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceBatchStartData) context.Context {
-	return t.start(ctx)
+	return context.WithValue(t.start(ctx), batchEndKey{}, new(atomic.Bool))
 }
 
 func (t *PoolTracer) TraceBatchQuery(context.Context, *pgx.Conn, pgx.TraceBatchQueryData) {}
 
 func (t *PoolTracer) TraceBatchEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceBatchEndData) {
+	if ended, ok := ctx.Value(batchEndKey{}).(*atomic.Bool); ok && ended.Swap(true) {
+		return
+	}
+
 	t.end(ctx, data.Err)
 }
 

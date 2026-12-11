@@ -118,7 +118,7 @@ func autosnapshotExec(cmd *cobra.Command, _ []string) error {
 
 	// Up before runBackground: a replica waiting in leader.Acquire must answer
 	// scrapes as "not the leader".
-	stopMetrics, err := startMetrics(cfg.Telemetry, telemetry.ModeAutosnapshot, logger)
+	stopMetrics, err := startMetrics(cfg.Telemetry, telemetry.ModeAutosnapshot, config.DefaultAutosnapshotMetricsListen, logger)
 	if err != nil {
 		return err
 	}
@@ -216,14 +216,14 @@ func runBackground(
 }
 
 // startMetrics returns a no-op stop when the endpoint is disabled.
-func startMetrics(cfg config.TelemetryConfig, mode telemetry.Mode, logger *zap.Logger) (func(), error) {
+func startMetrics(cfg config.TelemetryConfig, mode telemetry.Mode, defaultListen string, logger *zap.Logger) (func(), error) {
 	if !cfg.Metrics.IsEnabled() {
 		logger.Info("metrics endpoint disabled")
 
 		return func() {}, nil
 	}
 
-	stop, err := telemetry.Serve(mode, cfg.Metrics.Listen, logger)
+	stop, err := telemetry.Serve(mode, cfg.Metrics.ListenOr(defaultListen), logger)
 	if err != nil {
 		return nil, fmt.Errorf("metrics endpoint: %w; "+
 			"change telemetry.metrics.listen (DASHA_TELEMETRY_METRICS_LISTEN) or turn it off with "+
@@ -261,7 +261,7 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 	serverLogger.Sugar().Infof("starting Dasha")
 
 	// Deferred first, so it stops after the API has drained.
-	stopMetrics, err := startMetrics(container.Config().Telemetry, telemetry.ModeAPI, serverLogger)
+	stopMetrics, err := startMetrics(container.Config().Telemetry, telemetry.ModeAPI, config.DefaultMetricsListen, serverLogger)
 	if err != nil {
 		serverLogger.Fatal("failed to start metrics endpoint", zap.Error(err))
 	}

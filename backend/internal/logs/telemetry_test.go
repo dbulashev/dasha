@@ -39,18 +39,25 @@ func TestScanTelemetry(t *testing.T) {
 			b := testBinding(tc.p)
 			b.sourceName = tc.name
 
+			results := []string{"ok", "error", "timeout", "canceled"}
+			before := make(map[string]float64, len(results))
+
+			for _, result := range results {
+				before[result] = testutil.ToFloat64(logRequests.WithLabelValues(tc.name, result))
+			}
+
 			_, _ = svc.scan(tc.ctx, b, scanParams(),
 				scanLimits{MaxRecords: 3, MaxBytes: 0},
 				func(source.Record) bool { return true })
 
-			for _, result := range []string{"ok", "error", "timeout", "canceled"} {
+			for _, result := range results {
 				want := 0.0
 				if result == tc.result {
 					want = 1
 				}
 
-				if got := testutil.ToFloat64(logRequests.WithLabelValues(tc.name, result)); got != want {
-					t.Errorf("log_requests_total{result=%q} = %v, want %v", result, got, want)
+				if got := testutil.ToFloat64(logRequests.WithLabelValues(tc.name, result)) - before[result]; got != want {
+					t.Errorf("log_requests_total{result=%q} grew by %v, want %v", result, got, want)
 				}
 			}
 		})

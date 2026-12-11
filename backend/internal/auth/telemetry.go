@@ -30,7 +30,7 @@ var (
 
 	authRejections = promauto.With(telemetry.Registry).NewCounterVec(prometheus.CounterOpts{ //nolint:exhaustruct
 		Name: "dasha_http_auth_rejections_total",
-		Help: "API requests refused by authentication or authorization, by reason.",
+		Help: "Requests refused by authentication or authorization, by reason; an OIDC redirect to the login page counts as unauthenticated.",
 	}, []string{"reason"})
 )
 
