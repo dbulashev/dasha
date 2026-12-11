@@ -8,13 +8,22 @@ follow them out.
 {{- if .Values.autosnapshot.enabled }}{{ $components = append $components "autosnapshot" }}{{ end }}
 {{- if .Values.mcp.enabled }}{{ $components = append $components "mcp" }}{{ end }}
 {{- range $component := $components }}
-{{- /* The suffix is kept whole: a long fullname gives way, the Service name fits 63. */ -}}
+{{- /*
+The suffix is kept whole and the name fits 63. A fullname too long for it is
+cut and gets a hash of itself: releases that differ only in the cut-off tail
+must not end up with the same Service.
+*/ -}}
 {{- $suffix := printf "-%s-metrics" $component }}
+{{- $fullname := include "dasha.fullname" $ }}
+{{- $name := printf "%s%s" $fullname $suffix }}
+{{- if gt (len $name) 63 }}
+{{- $name = printf "%s-%s%s" ($fullname | trunc (int (sub 54 (len $suffix))) | trimSuffix "-") ($fullname | sha256sum | trunc 8) $suffix }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "dasha.fullname" $ | trunc (int (sub 63 (len $suffix))) | trimSuffix "-" }}{{ $suffix }}
+  name: {{ $name }}
   namespace: {{ template "dasha.namespace" $ }}
   labels:
     {{- include "dasha.labels" $ | nindent 4 }}

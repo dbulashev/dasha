@@ -226,6 +226,8 @@ expect "metrics: no values block, backend port" "$d" 'containerPort: 9090'
 expect "metrics: no values block, mcp flag" "$(doc "$out" Deployment test-dasha-mcp)" '- "--metrics-listen=:9090"'
 expect "metrics: no values block, service" "$(doc "$out" Service test-dasha-autosnapshot-metrics)" 'port: 9090'
 
+expect_not "metrics: no values block, ServiceMonitor" "$out" 'kind: ServiceMonitor'
+
 # A Service name is at most 63 characters; the metrics suffix must survive a long fullname.
 long=$(printf 'a%.0s' {1..60})
 out=$(helm template test "$CHART" "${ALL[@]}" --set fullnameOverride="$long")
@@ -235,7 +237,19 @@ for c in backend autosnapshot mcp; do
     echo "FAIL: metrics: long fullname, $c service name '$name' (${#name} chars)"; FAILED=1
   fi
 done
-expect_not "metrics: no values block, ServiceMonitor" "$out" 'kind: ServiceMonitor'
+
+# Two releases that differ only in the part the cut drops keep distinct Services.
+stem=$(printf 'a%.0s' {1..47})
+for c in backend autosnapshot mcp; do
+  names=()
+  for rel in "${stem}b" "${stem}c"; do
+    names+=("$(helm template "$rel" "$CHART" "${ALL[@]}" | grep -A3 '^kind: Service$' \
+      | sed -n "s/^  name: \(.*-$c-metrics\)$/\1/p")")
+  done
+  if [[ -z "${names[0]}" || "${names[0]}" == "${names[1]}" || ${#names[0]} -gt 63 || ${#names[1]} -gt 63 ]]; then
+    echo "FAIL: metrics: long release names, $c services '${names[0]}' and '${names[1]}'"; FAILED=1
+  fi
+done
 render_ok "metrics: serviceMonitor block missing" --set metrics.serviceMonitor=null
 
 render_fails "metrics: port of the API" "backend.port" --set metrics.port=8000

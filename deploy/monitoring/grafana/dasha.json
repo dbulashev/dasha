@@ -276,8 +276,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(dasha_autosnapshot_leader{job=~\"$job\"})",
-          "legendFormat": "__auto",
+          "expr": "sum by (job) (dasha_autosnapshot_leader{job=~\"$job\"})",
+          "legendFormat": "{{job}}",
           "range": true,
           "instant": false,
           "refId": "A"
@@ -325,7 +325,7 @@
           "values": false
         }
       },
-      "description": "dasha autosnapshot processes holding the leader lock. 1 is normal; 0 means no snapshots are taken, more than 1 means leader election is broken."
+      "description": "dasha autosnapshot processes holding the leader lock, by job: an installation scrapes its autosnapshot processes as one job and has a lock of its own. 1 is normal; 0 means no snapshots are taken, more than 1 means leader election is broken."
     },
     {
       "type": "stat",
@@ -611,7 +611,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (route, method) (increase(dasha_http_request_duration_seconds_count{job=~\"$job\"}[$__range]))",
+          "expr": "sum by (route, method) (increase(dasha_http_request_duration_seconds_count{job=~\"$job\"}[$__range])) and on (route, method) topk(15, histogram_quantile(0.95, sum by (route, method, le) (increase(dasha_http_request_duration_seconds_bucket{job=~\"$job\"}[$__range]))))",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -1515,7 +1515,7 @@
     {
       "type": "timeseries",
       "id": 27,
-      "title": "Rejected over max_query_bytes",
+      "title": "Rejected batches split for retry",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1568,7 +1568,7 @@
           "sort": "desc"
         }
       },
-      "description": "Batched requests the datasource answered with 400 or 422; Dasha splits them in two."
+      "description": "Batched requests the datasource answered with 400 or 422, whatever the reason (max_query_bytes among others); Dasha splits them in two."
     },
     {
       "type": "timeseries",
@@ -1846,7 +1846,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max(dasha_fleet_last_run_instances{job=~\"$job\",state=\"total\"})",
+          "expr": "max(dasha_fleet_last_run_instances{job=~\"$job\",state=\"total\"} and on (job, instance) (dasha_fleet_last_run_timestamp_seconds{job=~\"$job\"} == on () group_left () max(dasha_fleet_last_run_timestamp_seconds{job=~\"$job\"} > 0)))",
           "legendFormat": "__auto",
           "range": true,
           "instant": false,
@@ -2027,7 +2027,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (state) (dasha_fleet_last_run_instances{job=~\"$job\",state!=\"total\"})",
+          "expr": "max by (state) (dasha_fleet_last_run_instances{job=~\"$job\",state!=\"total\"} and on (job, instance) (dasha_fleet_last_run_timestamp_seconds{job=~\"$job\"} == on () group_left () max(dasha_fleet_last_run_timestamp_seconds{job=~\"$job\"} > 0)))",
           "legendFormat": "{{state}}",
           "range": true,
           "instant": false,
@@ -3235,7 +3235,7 @@
           "sort": "desc"
         }
       },
-      "description": "Wait is the share of each second that queries spent waiting for an idle connection."
+      "description": "Wait is the total time queries spent waiting for an idle connection, in seconds per second across the selected processes; concurrent waits add up, so it can exceed 1."
     },
     {
       "type": "table",

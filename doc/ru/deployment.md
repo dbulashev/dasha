@@ -106,7 +106,7 @@ backend:
 
 Оба параметра есть и у `autosnapshot` — демон читает тот же конфиг, значит ему нужны те же переменные. При совпадении имён `extraEnv` побеждает всё, что приходит через `envFrom`, а внутри `envFrom` побеждает источник, указанный позже: собственный Secret чарта идёт первым, поэтому `extraEnvFrom` его перекрывает.
 
-Переменные `DASHA_TELEMETRY_METRICS_*` чарт задаёт сам. Не дублируйте их в `extraEnv`: порт метрик меняется через `metrics.port`, выключаются метрики через `metrics.enabled`. Дубль имени в списке `env` server-side apply (Helm 4, Argo CD с `ServerSideApply`) отвергает, а при обычном apply процесс начнёт слушать другой порт, чем `containerPort` и metrics-Service, и скрейп сломается.
+Переменные `DASHA_TELEMETRY_METRICS_*` чарт задаёт сам. Не дублируйте их в `extraEnv`: порт метрик меняется через `metrics.port`, выключаются метрики через `metrics.enabled`. Дубль имени в списке `env` server-side apply (Helm 4, Argo CD с `ServerSideApply`) отвергает. Обычный apply может его пропустить, и тогда всё зависит от значения: если `DASHA_TELEMETRY_METRICS_LISTEN` расходится с `metrics.port`, процесс слушает не тот порт, на который смотрят `containerPort` и metrics-Service, и скрейп ломается, а `DASHA_TELEMETRY_METRICS_ENABLED` может выключить endpoint совсем.
 
 ### С сервис-дискавери Yandex MDB
 
