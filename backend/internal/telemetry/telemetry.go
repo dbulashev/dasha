@@ -54,7 +54,7 @@ func registerProcess(reg prometheus.Registerer, mode Mode) error {
 		Help: "Dasha build and process mode; always 1.",
 		ConstLabels: prometheus.Labels{
 			"version":    version.Resolved(),
-			"build_date": version.GetBuildDate(),
+			"build_date": version.ResolvedBuildDate(),
 			"mode":       string(mode),
 		},
 	})

@@ -44,7 +44,7 @@ func TestHandler(t *testing.T) {
 
 	body := rec.Body.String()
 	for _, want := range []string{
-		`dasha_build_info{build_date="BUILD_DATE",mode="api",version="dev"} 1`,
+		`dasha_build_info{build_date="unknown",mode="api",version="dev"} 1`,
 		"go_goroutines ",
 	} {
 		if !strings.Contains(body, want) {

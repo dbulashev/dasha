@@ -70,10 +70,15 @@ spec:
           securityContext:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with .Values.autosnapshot.extraEnv }}
-          env:
-            {{- toYaml . | nindent 12 }}
+          {{- with include "dasha.metricsPort" . }}
+          ports:
+            {{- . | nindent 12 }}
           {{- end }}
+          env:
+            {{- include "dasha.metricsEnv" . | nindent 12 }}
+            {{- with .Values.autosnapshot.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           {{- $chartSecret := or .Values.secrets.externalSecret.enabled (ne .Values.secrets.existingSecret "") }}
           {{- if or $chartSecret .Values.autosnapshot.extraEnvFrom }}
           envFrom:

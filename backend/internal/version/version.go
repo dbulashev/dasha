@@ -23,3 +23,13 @@ func Resolved() string {
 
 	return buildNumber
 }
+
+// ResolvedBuildDate returns the stamped build date, or "unknown" when the
+// release ldflags did not set it, as the release Dockerfiles default to.
+func ResolvedBuildDate() string {
+	if buildDate == "BUILD_DATE" {
+		return "unknown"
+	}
+
+	return buildDate
+}

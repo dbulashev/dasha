@@ -493,6 +493,24 @@ mcp:
   # With frontendProxy disabled, expose the MCP endpoint by fronting this Service
   # with your own Ingress/Gateway (TLS terminated there) — the pod speaks plain HTTP/SSE.
 
+# -- Prometheus /metrics of Dasha itself on a separate port of the backend,
+# autosnapshot and mcp containers. The port has no authentication: it gets its own
+# ClusterIP Services (<fullname>-{backend,autosnapshot,mcp}-metrics, label
+# dasha.io/metrics: "true") and is never added to the UI/MCP Services, Ingress or
+# HTTPRoute. false = no port, no Services, and the endpoint is turned off in the
+# processes. Overrides telemetry.metrics in config.
+metrics:
+  enabled: true
+  # -- Must differ from backend.port and mcp.port.
+  port: 9090
+  serviceMonitor:
+    # -- Render a ServiceMonitor selecting the metrics Services. Needs the
+    # Prometheus Operator CRDs (monitoring.coreos.com/v1).
+    enabled: false
+    interval: 30s
+    # -- Extra labels for the Prometheus selector, e.g. release: kube-prometheus-stack
+    labels: {}
+
 service:
   type: ClusterIP
 

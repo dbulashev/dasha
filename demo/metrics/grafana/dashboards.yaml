@@ -1,0 +1,10 @@
+apiVersion: 1
+
+# Dashboards from deploy/monitoring/grafana/, the ones shipped for operators.
+providers:
+  - name: dasha
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/dasha

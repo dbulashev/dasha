@@ -64,6 +64,11 @@ spec:
             - --lang
             - {{ . | quote }}
             {{- end }}
+            {{- if include "dasha.metricsEnabled" . }}
+            - {{ printf "--metrics-listen=:%s" (include "dasha.metricsPortNumber" .) | quote }}
+            {{- else }}
+            - --metrics-listen=
+            {{- end }}
           # No DASHA_MCP_TOKEN here on purpose: HTTP mode is strict per-user
           # passthrough — every request brings its own credential, RBAC and audit
           # stay per-user. A shared fallback identity is not offered by the chart.
@@ -71,6 +76,9 @@ spec:
             - name: http
               containerPort: {{ .Values.mcp.port }}
               protocol: TCP
+            {{- with include "dasha.metricsPort" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
           livenessProbe:
             tcpSocket:
               port: http

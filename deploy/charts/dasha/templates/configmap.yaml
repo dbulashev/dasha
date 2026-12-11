@@ -1,5 +1,6 @@
 {{- include "dasha.validateTrafficMode" . -}}
 {{- include "dasha.validateGatewayAPI" . -}}
+{{- include "dasha.validateMetrics" . -}}
 {{- $config := deepCopy .Values.config -}}
 {{- $_ := set $config "base_path" (include "dasha.basePath" .) -}}
 {{- $auth := default dict (get $config "auth") -}}

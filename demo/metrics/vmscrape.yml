@@ -1,4 +1,5 @@
-# VictoriaMetrics promscrape config for the demo: scrape the pgSCV exporter.
+# VictoriaMetrics promscrape config for the demo: the pgSCV exporter and Dasha's
+# own /metrics.
 global:
   scrape_interval: 15s
   scrape_timeout: 10s
@@ -8,3 +9,14 @@ scrape_configs:
     static_configs:
       - targets:
           - "pgscv:9890"
+
+  # One job per process, like the chart's ServiceMonitor (job = Service name).
+  - job_name: dasha-backend
+    static_configs:
+      - targets: ["backend:9090"]
+  - job_name: dasha-autosnapshot
+    static_configs:
+      - targets: ["autosnapshot:9090"]
+  - job_name: dasha-mcp
+    static_configs:
+      - targets: ["dasha-mcp:9090"]
