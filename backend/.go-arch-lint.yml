@@ -79,6 +79,8 @@ components:
       - internal/enums
       - internal/dto
       - internal/httpx
+      # Every component writes its own metrics into the shared registry.
+      - internal/telemetry
 
 commonComponents:
   - shared
@@ -111,8 +113,9 @@ deps:
 
   repository:
     mayDependOn: [repository, domain, config]
+  # repository for the pgx tracer that counts storage errors by kind.
   storage:
-    mayDependOn: [domain, config]
+    mayDependOn: [domain, config, repository]
   discovery:
     mayDependOn: [discovery, config]
   logsource:

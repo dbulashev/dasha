@@ -38,6 +38,41 @@ func TestBasePathEnvironment(t *testing.T) {
 	}
 }
 
+func TestTelemetryEnvironment(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		yml         string
+		enabled     string
+		listen      string
+		wantEnabled bool
+		wantListen  string
+	}{
+		{name: "defaults", wantEnabled: true, wantListen: ":9090"},
+		{name: "config", yml: "telemetry:\n  metrics:\n    enabled: false\n    listen: :9100\n", wantListen: ":9100"},
+		{name: "env overrides config", yml: "telemetry:\n  metrics:\n    enabled: false\n", enabled: "true", listen: "127.0.0.1:9200", wantEnabled: true, wantListen: "127.0.0.1:9200"},
+		{name: "env disables", enabled: "false", wantListen: ":9090"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DASHA_TELEMETRY_METRICS_ENABLED", tc.enabled)
+			t.Setenv("DASHA_TELEMETRY_METRICS_LISTEN", tc.listen)
+			v := newConfigViper()
+			v.SetConfigType("yaml")
+			if err := v.ReadConfig(strings.NewReader(tc.yml)); err != nil {
+				t.Fatal(err)
+			}
+			var c config.Config
+			if err := v.Unmarshal(&c); err != nil {
+				t.Fatal(err)
+			}
+			got := c.Telemetry.Metrics
+			listen := got.ListenOr(config.DefaultMetricsListen)
+			if got.IsEnabled() != tc.wantEnabled || listen != tc.wantListen {
+				t.Fatalf("metrics = enabled %v, listen %q; want %v, %q", got.IsEnabled(), listen, tc.wantEnabled, tc.wantListen)
+			}
+		})
+	}
+}
+
 func TestConfigViperKeepsDottedMapKeys(t *testing.T) {
 	t.Parallel()
 

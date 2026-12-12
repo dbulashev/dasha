@@ -37,3 +37,9 @@ clusters:
 #   # rate_limit:
 #   #   requests_per_second: 10  # per identity (user/IP)
 #   #   burst: 20
+
+# -- Prometheus /metrics of Dasha itself (separate port, no authentication)
+# telemetry:
+#   metrics:
+#     enabled: true    # default
+#     listen: ":9090"  # default; dasha autosnapshot defaults to ":9091"

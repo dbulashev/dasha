@@ -99,7 +99,7 @@ func newGateEnv(t *testing.T, mode config.AuthMode, enabled bool, allowed []stri
 	mux.Handle("GET /api/pii-catalog/columns", ok)
 	mux.Handle("GET /api/clusters", ok)
 
-	h := httpx.NewHandler(mux, httpx.WriteError, gate.WrapAuth(authMW), gate.Middleware)
+	h := httpx.NewHandler(mux, httpx.WriteError, nil, gate.WrapAuth(authMW), gate.Middleware)
 
 	return gateEnv{h: h, audit: audit, reached: reached}
 }
@@ -207,7 +207,7 @@ func TestPIICatalogGate_OIDCSessionRefused(t *testing.T) {
 	mux.Handle("GET /api/pii-catalog/columns", httpx.Route(pass))
 
 	rec := httptest.NewRecorder()
-	httpx.NewHandler(mux, httpx.WriteError, oidcUser, gate.Middleware).
+	httpx.NewHandler(mux, httpx.WriteError, nil, oidcUser, gate.Middleware).
 		ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/pii-catalog/columns", nil))
 
 	if rec.Code != http.StatusForbidden {
@@ -275,7 +275,7 @@ func TestPIICatalogGate_EarlyRejectionIsAudited(t *testing.T) {
 	req.Header.Set("Content-Type", "text/plain")
 
 	rec := httptest.NewRecorder()
-	httpx.NewHandler(mux, httpx.WriteError, gate.WrapCheck(httpx.RequireJSON), gate.Middleware).ServeHTTP(rec, req)
+	httpx.NewHandler(mux, httpx.WriteError, nil, gate.WrapCheck(httpx.RequireJSON), gate.Middleware).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusUnsupportedMediaType {
 		t.Fatalf("status = %d, want 415", rec.Code)

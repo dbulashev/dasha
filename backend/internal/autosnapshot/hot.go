@@ -9,6 +9,7 @@ import (
 	"github.com/dbulashev/dasha/internal/config"
 	"github.com/dbulashev/dasha/internal/hotobjects"
 	"github.com/dbulashev/dasha/internal/pkg/cronsched"
+	"github.com/dbulashev/dasha/internal/telemetry"
 )
 
 // processHotSnapshots runs one hot-objects sweep: every cluster×database whose
@@ -33,6 +34,7 @@ func (d *Daemon) processHotSnapshots(ctx context.Context, cfg Config) {
 	last, err := d.store.LastHotSnapshotAt(ctx)
 	if err != nil {
 		d.logger.Warn("hot: load last snapshot times failed", zap.Error(err))
+		tickFailed(ctx)
 
 		return
 	}
@@ -40,6 +42,7 @@ func (d *Daemon) processHotSnapshots(ctx context.Context, cfg Config) {
 	cls, err := d.clusters.Get(ctx)
 	if err != nil {
 		d.logger.Warn("hot: get clusters failed", zap.Error(err))
+		tickFailed(ctx)
 
 		return
 	}
@@ -69,6 +72,7 @@ func (d *Daemon) takeHotSnapshotSafe(ctx context.Context, cfg Config, cl config.
 				zap.String("database", database),
 				zap.Any("panic", r),
 				zap.Stack("stack"))
+			snapshotFailed(string(cl.Name), snapshotHot)
 		}
 	}()
 
@@ -137,11 +141,14 @@ func (d *Daemon) takeHotSnapshot(ctx context.Context, cfg Config, cl config.Clus
 	if len(inputs) == 0 {
 		d.logger.Warn("hot: no host sampled, skipping snapshot",
 			zap.String("cluster", clusterName), zap.String("database", database))
+		snapshotFailed(clusterName, snapshotHot)
 
 		return
 	}
 
 	if !d.attachPrevWindows(ctx, cfg, clusterName, database, capturedAt, inputs) {
+		snapshotFailed(clusterName, snapshotHot)
+
 		return
 	}
 
@@ -158,9 +165,12 @@ func (d *Daemon) takeHotSnapshot(ctx context.Context, cfg Config, cl config.Clus
 	if _, err := d.store.InsertHotSnapshotWithAnchors(ctx, snap, anchors); err != nil {
 		d.logger.Warn("hot: store snapshot failed",
 			zap.String("cluster", clusterName), zap.String("database", database), zap.Error(err))
+		snapshotFailed(clusterName, snapshotHot)
 
 		return
 	}
+
+	snapshotStored(snapshotHot)
 
 	d.logger.Info("hot: snapshot stored",
 		zap.String("cluster", clusterName),
@@ -222,7 +232,11 @@ func (d *Daemon) maybeRunHotRetention(ctx context.Context, cfg Config) {
 
 	cutoff := time.Now().UTC().AddDate(0, 0, -cfg.HotRetentionDays)
 
-	if err := d.store.DropHotPartitionsBefore(ctx, cutoff); err != nil {
+	dropped, err := d.store.DropHotPartitionsBefore(ctx, cutoff)
+	partitionsRetired(partitionsHot, dropped)
+	telemetry.JobDone(ctx, telemetry.JobHotRetention, err)
+
+	if err != nil {
 		d.logger.Warn("hot: retention failed", zap.Error(err))
 	}
 }

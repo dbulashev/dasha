@@ -69,6 +69,8 @@ func requireHTTPSMiddleware(enabled bool) httpx.Middleware {
 	return func(next httpx.HandlerFunc) httpx.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) error {
 			if !isSecureRequest(r) {
+				countRejection(reasonHTTPSRequired)
+
 				return errHTTPSRequired
 			}
 
@@ -82,6 +84,8 @@ func tokenMiddleware(tokens []config.AuthToken, resolver PATResolver, logger *za
 		return func(w http.ResponseWriter, r *http.Request) error {
 			user := resolveAPIKey(r, tokens, resolver, logger)
 			if user == nil {
+				countRejection(reasonUnauthenticated)
+
 				return errUnauthorized
 			}
 
@@ -102,6 +106,8 @@ func oidcMiddleware(
 			if r.Header.Get("X-API-Key") != "" {
 				user := resolveAPIKey(r, tokens, resolver, logger)
 				if user == nil {
+					countRejection(reasonUnauthenticated)
+
 					return errUnauthorized
 				}
 
@@ -114,6 +120,8 @@ func oidcMiddleware(
 
 			user, err := sm.ValidateAndRefresh(w, r, provider)
 			if err != nil {
+				countRejection(reasonUnauthenticated)
+
 				if isAPIRequest(r) {
 					return errUnauthorized
 				}

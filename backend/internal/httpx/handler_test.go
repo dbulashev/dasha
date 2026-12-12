@@ -30,7 +30,7 @@ func TestNewHandler_ErrorsAreJSON(t *testing.T) {
 		return NewError(http.StatusConflict, "busy")
 	}))
 
-	h := NewHandler(mux, WriteError)
+	h := NewHandler(mux, WriteError, nil)
 
 	for _, tc := range []struct {
 		method, path string
@@ -99,7 +99,7 @@ func TestNewHandler_MiddlewareSeesRouteErrorAndPattern(t *testing.T) {
 	h := NewHandler(mux, func(w http.ResponseWriter, r *http.Request, err error) {
 		handled = err
 		WriteError(w, r, err)
-	}, mw("outer"), mw("inner"))
+	}, nil, mw("outer"), mw("inner"))
 
 	rec := serve(h, http.MethodGet, "/scans/7/groups")
 
@@ -129,7 +129,7 @@ func TestNewHandler_CommittedResponseIsKept(t *testing.T) {
 	h := NewHandler(mux, func(w http.ResponseWriter, r *http.Request, err error) {
 		committed = Committed(w)
 		WriteError(w, r, err)
-	})
+	}, nil)
 
 	rec := serve(h, http.MethodGet, "/partial")
 
@@ -142,7 +142,7 @@ func TestResponseWriterUnwraps(t *testing.T) {
 	t.Parallel()
 
 	rec := httptest.NewRecorder()
-	w := &responseWriter{ResponseWriter: rec, committed: false}
+	w := &responseWriter{ResponseWriter: rec, committed: false, status: 0}
 
 	require.NoError(t, http.NewResponseController(w).Flush())
 	assert.True(t, rec.Flushed)
@@ -162,4 +162,93 @@ func TestErrorWithInternal(t *testing.T) {
 	code, msg := StatusOf(err)
 	assert.Equal(t, http.StatusLocked, code)
 	assert.Equal(t, "locked", msg)
+}
+
+func TestNewHandler_Observe(t *testing.T) {
+	t.Parallel()
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /ok/{id}", Route(func(w http.ResponseWriter, _ *http.Request) error {
+		_, _ = w.Write([]byte("ok"))
+
+		return nil
+	}))
+	mux.Handle("POST /fail", Route(func(_ http.ResponseWriter, _ *http.Request) error {
+		return NewError(http.StatusConflict, "busy")
+	}))
+	mux.Handle("/any", Route(func(w http.ResponseWriter, _ *http.Request) error {
+		w.WriteHeader(http.StatusAccepted)
+		w.WriteHeader(http.StatusTeapot)
+
+		return nil
+	}))
+	mux.Handle("GET /silent", Route(func(_ http.ResponseWriter, _ *http.Request) error {
+		return nil
+	}))
+
+	denyPrivate := func(next HandlerFunc) HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) error {
+			if r.Header.Get("X-Deny") != "" {
+				return NewError(http.StatusUnauthorized, "unauthorized")
+			}
+
+			return next(w, r)
+		}
+	}
+
+	var got Observation
+
+	h := NewHandler(mux, WriteError, func(o Observation) { got = o }, denyPrivate)
+
+	for _, tc := range []struct {
+		name, method, path string
+		deny               bool
+		want               Observation
+	}{
+		{"write without WriteHeader", http.MethodGet, "/ok/1", false, obs("/ok/{id}", "GET", 200)},
+		{"HEAD on a GET route", http.MethodHead, "/ok/1", false, obs("/ok/{id}", "GET", 200)},
+		{"handler error", http.MethodPost, "/fail", false, obs("/fail", "POST", 409)},
+		{"middleware 401", http.MethodGet, "/ok/1", true, obs("/ok/{id}", "GET", 401)},
+		{"pattern without method", http.MethodPut, "/any", false, obs("/any", "PUT", 202)},
+		{"nothing written", http.MethodGet, "/silent", false, obs("/silent", "GET", 200)},
+		{"unmatched", "PROPFIND", "/nowhere", false, obs("", "PROPFIND", 404)},
+		{"wrong method", http.MethodDelete, "/fail", false, obs("", "DELETE", 405)},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		if tc.deny {
+			req.Header.Set("X-Deny", "1")
+		}
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		assert.Equal(t, tc.want.Status, rec.Code, tc.name)
+		assert.Equal(t, tc.want.Pattern, got.Pattern, tc.name)
+		assert.Equal(t, tc.want.Method, got.Method, tc.name)
+		assert.Equal(t, tc.want.Status, got.Status, tc.name)
+	}
+}
+
+func obs(pattern, method string, status int) Observation {
+	return Observation{Pattern: pattern, Method: method, Status: status, Duration: 0}
+}
+
+func TestNewHandler_ObservePanic(t *testing.T) {
+	t.Parallel()
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /boom", Route(func(w http.ResponseWriter, _ *http.Request) error {
+		_, _ = w.Write([]byte("partial"))
+
+		panic("boom")
+	}))
+
+	var got Observation
+
+	h := NewHandler(mux, WriteError, func(o Observation) { got = o })
+
+	assert.PanicsWithValue(t, "boom", func() { serve(h, http.MethodGet, "/boom") })
+	assert.Equal(t, obs("/boom", "GET", http.StatusInternalServerError), Observation{
+		Pattern: got.Pattern, Method: got.Method, Status: got.Status, Duration: 0,
+	})
 }

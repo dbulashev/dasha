@@ -74,6 +74,9 @@ spec:
             - name: http
               containerPort: {{ .Values.backend.port }}
               protocol: TCP
+            {{- with include "dasha.metricsPort" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
           livenessProbe:
             tcpSocket:
               port: http
@@ -84,10 +87,11 @@ spec:
               port: http
             initialDelaySeconds: 3
             periodSeconds: 10
-          {{- with .Values.backend.extraEnv }}
           env:
+            {{- include "dasha.metricsEnv" . | nindent 12 }}
+            {{- with .Values.backend.extraEnv }}
             {{- toYaml . | nindent 12 }}
-          {{- end }}
+            {{- end }}
           {{- $chartSecret := or .Values.secrets.externalSecret.enabled (ne .Values.secrets.existingSecret "") }}
           {{- if or $chartSecret .Values.backend.extraEnvFrom }}
           envFrom:

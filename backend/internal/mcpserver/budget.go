@@ -66,7 +66,7 @@ func (r *callRecord) lastStep() string {
 }
 
 // budgetMiddleware sets the per-tool result budget for jsonResult and records
-// the outcome of every tools/call in stats.
+// the outcome of every tools/call in stats and in the process metrics.
 func budgetMiddleware(client *DashaClient, stats *toolStats) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -88,10 +88,13 @@ func budgetMiddleware(client *DashaClient, stats *toolStats) mcp.Middleware {
 
 			res, err := next(ctx, method, req)
 
-			if r, ok := res.(*mcp.CallToolResult); ok && r != nil {
+			r, _ := res.(*mcp.CallToolResult)
+			if r != nil {
 				rec.bytes = contentBytes(r)
 				stats.record(rec)
 			}
+
+			recordToolCall(rec, r, err)
 
 			return res, err
 		}

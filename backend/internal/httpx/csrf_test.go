@@ -24,7 +24,7 @@ func TestCrossOriginAndRequireJSON(t *testing.T) {
 		return nil
 	}))
 
-	h := NewHandler(mux, WriteError, CrossOrigin(), RequireJSON)
+	h := NewHandler(mux, WriteError, nil, CrossOrigin(), RequireJSON)
 
 	for _, tc := range []struct {
 		name, method, path, contentType, body string

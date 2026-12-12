@@ -25,6 +25,7 @@ define demo_full_banner
 	@echo "  Dasha:            http://localhost:3000  (Keycloak: admin/admin, viewer/viewer)"
 	@echo "  Keycloak:         http://localhost:8080"
 	@echo "  VictoriaMetrics:  http://localhost:8428/vmui"
+	@echo "  Grafana:          http://localhost:3001  (Dasha's own metrics; admin/admin to edit)"
 	@echo "  VictoriaLogs:     http://localhost:9428/select/vmui"
 	@echo "  MCP:              http://localhost:8765  (header: Authorization: Bearer demo-api-token-for-testing)"
 	@echo "                    claude mcp add --transport http dasha-demo http://localhost:8765 \\"

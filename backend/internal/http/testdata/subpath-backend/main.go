@@ -52,7 +52,7 @@ func main() {
 	mux.Handle("GET /auth/login", httpx.Route(func(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Redirect(w, http.StatusFound, prefix+"/auth/callback?"+r.URL.RawQuery)
 	}))
-	handler := dashahttp.StripBasePath(prefix, httpx.NewHandler(mux, httpx.WriteError,
+	handler := dashahttp.StripBasePath(prefix, httpx.NewHandler(mux, httpx.WriteError, nil,
 		public(auth.NewAuthMiddleware(cfg, nil, nil, nil, zap.NewNop())),
 		public(auth.NewCasbinMiddleware(cfg, enforcer, zap.NewNop())),
 	))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 )
 
 type HandlerFunc func(w http.ResponseWriter, r *http.Request) error
@@ -34,12 +35,24 @@ func state(r *http.Request) *requestState {
 	return st
 }
 
+// Observation describes one served request.
+type Observation struct {
+	// Pattern is the route without the method; empty for an unmatched route.
+	Pattern string
+	// Method comes from the route pattern; the request method when the
+	// pattern names none or the route is unmatched. Not validated.
+	Method   string
+	Status   int
+	Duration time.Duration
+}
+
 // NewHandler runs mws around mux. The route pattern is resolved before the
 // chain, so middleware sees it through Pattern. An error returned by the
 // chain, or reported by a route through Fail, reaches onErr once, after the
 // chain unwinds, so middleware can inspect it as it propagates. Unmatched
-// routes become *Error 404 and 405.
-func NewHandler(mux *http.ServeMux, onErr ErrorHandler, mws ...Middleware) http.Handler {
+// routes become *Error 404 and 405. observe, unless nil, gets every request
+// after onErr, with the final status.
+func NewHandler(mux *http.ServeMux, onErr ErrorHandler, observe func(Observation), mws ...Middleware) http.Handler {
 	h := Chain(func(w http.ResponseWriter, r *http.Request) error {
 		st := state(r)
 
@@ -60,15 +73,48 @@ func NewHandler(mux *http.ServeMux, onErr ErrorHandler, mws ...Middleware) http.
 	}, mws...)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
 		_, pattern := mux.Handler(r)
 		st := &requestState{pattern: stripMethod(pattern), err: nil}
-		rw := &responseWriter{ResponseWriter: w, committed: false}
+		rw := &responseWriter{ResponseWriter: w, committed: false, status: 0}
 		r = r.WithContext(context.WithValue(r.Context(), stateKey{}, st))
+
+		if observe != nil {
+			defer func() {
+				rec := recover()
+
+				status := rw.status
+				if rec != nil {
+					// net/http aborts the connection; the client sees a failure.
+					status = http.StatusInternalServerError
+				}
+
+				observe(newObservation(pattern, st.pattern, r.Method, status, time.Since(start)))
+
+				if rec != nil {
+					panic(rec)
+				}
+			}()
+		}
 
 		if err := h(rw, r); err != nil {
 			onErr(rw, r, err)
 		}
 	})
+}
+
+func newObservation(pattern, route, reqMethod string, status int, d time.Duration) Observation {
+	method := patternMethod(pattern)
+	if method == "" {
+		method = reqMethod
+	}
+
+	if status == 0 {
+		// net/http answers 200 to a handler that wrote nothing.
+		status = http.StatusOK
+	}
+
+	return Observation{Pattern: route, Method: method, Status: status, Duration: d}
 }
 
 // Route adapts h for registration on the mux behind NewHandler.
@@ -102,6 +148,14 @@ func Pattern(r *http.Request) string {
 	return stripMethod(r.Pattern)
 }
 
+func patternMethod(pattern string) string {
+	if i := strings.IndexByte(pattern, ' '); i >= 0 {
+		return pattern[:i]
+	}
+
+	return ""
+}
+
 func stripMethod(pattern string) string {
 	if i := strings.IndexByte(pattern, ' '); i >= 0 {
 		return pattern[i+1:]
@@ -128,26 +182,35 @@ func Committed(w http.ResponseWriter) bool {
 type responseWriter struct {
 	http.ResponseWriter
 	committed bool
+	// status is the code that went out, 0 until the response starts.
+	status int
 }
 
 func (w *responseWriter) WriteHeader(code int) {
 	if code >= http.StatusOK || code == http.StatusSwitchingProtocols {
-		w.committed = true
+		w.commit(code)
 	}
 
 	w.ResponseWriter.WriteHeader(code)
 }
 
 func (w *responseWriter) Write(b []byte) (int, error) {
-	w.committed = true
+	w.commit(http.StatusOK)
 
 	return w.ResponseWriter.Write(b) //nolint:wrapcheck
 }
 
 func (w *responseWriter) Flush() {
-	w.committed = true
+	w.commit(http.StatusOK)
 
 	_ = http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func (w *responseWriter) commit(code int) {
+	if !w.committed {
+		w.committed = true
+		w.status = code
+	}
 }
 
 func (w *responseWriter) Unwrap() http.ResponseWriter {

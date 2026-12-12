@@ -72,6 +72,8 @@ func NewCasbinMiddleware(cfg config.AuthConfig, enforcer *casbin.Enforcer, logge
 		return func(w http.ResponseWriter, r *http.Request) error {
 			user := GetUser(r)
 			if user == nil {
+				countRejection(reasonUnauthenticated)
+
 				return errUnauthorized
 			}
 
@@ -95,6 +97,8 @@ func NewCasbinMiddleware(cfg config.AuthConfig, enforcer *casbin.Enforcer, logge
 					zap.String("path", path),
 					zap.String("method", method),
 				)
+
+				countRejection(reasonCasbin)
 
 				return errForbidden
 			}

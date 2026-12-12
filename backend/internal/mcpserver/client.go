@@ -35,14 +35,16 @@ type DashaClient struct {
 func NewDashaClient(cfg Config) (*DashaClient, error) {
 	cfg = cfg.withDefaults()
 
-	hc := &http.Client{Timeout: cfg.Timeout, CheckRedirect: refuseCrossOriginRedirect} //nolint:exhaustruct
+	rt := instrumentedTransport{inner: http.DefaultTransport}
+
+	hc := &http.Client{Transport: rt, Timeout: cfg.Timeout, CheckRedirect: refuseCrossOriginRedirect} //nolint:exhaustruct
 
 	api, err := apiclient.NewClientWithResponses(cfg.DashaURL, apiclient.WithHTTPClient(hc))
 	if err != nil {
 		return nil, fmt.Errorf("mcp: build dasha client: %w", err)
 	}
 
-	slowHC := &http.Client{Timeout: cfg.SlowTimeout, CheckRedirect: refuseCrossOriginRedirect} //nolint:exhaustruct
+	slowHC := &http.Client{Transport: rt, Timeout: cfg.SlowTimeout, CheckRedirect: refuseCrossOriginRedirect} //nolint:exhaustruct
 
 	slowAPI, err := apiclient.NewClientWithResponses(cfg.DashaURL, apiclient.WithHTTPClient(slowHC))
 	if err != nil {

@@ -985,6 +985,7 @@ func addTool[In, Out any](
 		}
 	}
 
+	knownTools.Store(t.Name, struct{}{})
 	mcp.AddTool(s, t, h)
 }
 

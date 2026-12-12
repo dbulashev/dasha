@@ -243,3 +243,59 @@ nginx proxy_read_timeout for /api/; the entrypoint applies the same check.
 {{- end -}}
 {{- $v -}}
 {{- end -}}
+
+{{/*
+metrics.* with the chart defaults. `helm upgrade --reuse-values` keeps the old
+chart's defaults, which have no metrics block, so every read goes through dig.
+dasha.metricsEnabled is "true" or empty, for use with if.
+*/}}
+{{- define "dasha.metricsEnabled" -}}
+{{- if dig "enabled" true (.Values.metrics | default dict) -}}true{{- end -}}
+{{- end -}}
+
+{{- define "dasha.metricsPortNumber" -}}
+{{- dig "port" 9090 (.Values.metrics | default dict) -}}
+{{- end -}}
+
+{{/*
+Reject a metrics port that collides with a container's own port.
+*/}}
+{{- define "dasha.validateMetrics" -}}
+{{- if include "dasha.metricsEnabled" . -}}
+{{- $raw := include "dasha.metricsPortNumber" . -}}
+{{- $port := int $raw -}}
+{{- if or (lt $port 1) (gt $port 65535) -}}
+{{- fail (printf "metrics.port %s must be a port number from 1 to 65535" $raw) -}}
+{{- end -}}
+{{- if eq $port (int .Values.backend.port) -}}
+{{- fail (printf "metrics.port %d is taken by the backend API (backend.port)" $port) -}}
+{{- end -}}
+{{- if and .Values.mcp.enabled (eq $port (int .Values.mcp.port)) -}}
+{{- fail (printf "metrics.port %d is taken by the MCP endpoint (mcp.port)" $port) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Metrics endpoint env for the dasha binary (backend and autosnapshot).
+*/}}
+{{- define "dasha.metricsEnv" -}}
+{{- $on := include "dasha.metricsEnabled" . -}}
+- name: DASHA_TELEMETRY_METRICS_ENABLED
+  value: {{ ternary "true" "false" (eq $on "true") | quote }}
+{{- if $on }}
+- name: DASHA_TELEMETRY_METRICS_LISTEN
+  value: {{ printf ":%s" (include "dasha.metricsPortNumber" .) | quote }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Container port for the metrics endpoint; empty when metrics are off.
+*/}}
+{{- define "dasha.metricsPort" -}}
+{{- if include "dasha.metricsEnabled" . -}}
+- name: metrics
+  containerPort: {{ include "dasha.metricsPortNumber" . }}
+  protocol: TCP
+{{- end -}}
+{{- end -}}

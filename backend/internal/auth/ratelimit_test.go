@@ -140,15 +140,15 @@ func TestRateLimitKey_IP(t *testing.T) {
 
 func TestPathRateLimiter_ByRoutePattern(t *testing.T) {
 	limit := &config.RateLimitConfig{RequestsPerSecond: 0.001, Burst: 1}
-	p := NewPathRateLimiter([]string{"/api/logs/scans/{scan_id}"}, RateLimitGroup{User: limit, Admin: nil}, nil, nil,
-		zap.NewNop())
+	p := NewPathRateLimiter(LimiterLogs, []string{"/api/logs/scans/{scan_id}"},
+		RateLimitGroup{User: limit, Admin: nil}, nil, nil, zap.NewNop())
 	defer p.Stop()
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/logs/scans/{scan_id}", httpx.Route(pass))
 	mux.Handle("GET /api/clusters", httpx.Route(pass))
 
-	h := httpx.NewHandler(mux, httpx.WriteError, p.Middleware)
+	h := httpx.NewHandler(mux, httpx.WriteError, nil, p.Middleware)
 
 	for i, tc := range []struct {
 		path string

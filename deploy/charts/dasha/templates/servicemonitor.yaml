@@ -1,0 +1,26 @@
+{{- $sm := dig "serviceMonitor" dict (.Values.metrics | default dict) }}
+{{- if and (include "dasha.metricsEnabled" .) (dig "enabled" false $sm) }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ template "dasha.fullname" $ }}
+  namespace: {{ template "dasha.namespace" $ }}
+  labels:
+    {{- include "dasha.labels" $ | nindent 4 }}
+    {{- with dig "labels" dict $sm }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "dasha.selectorLabels" $ | nindent 6 }}
+      dasha.io/metrics: "true"
+  namespaceSelector:
+    matchNames:
+      - {{ template "dasha.namespace" $ }}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ dig "interval" "30s" $sm }}
+{{- end }}

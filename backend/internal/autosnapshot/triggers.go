@@ -318,6 +318,15 @@ func (d *Daemon) takeSnapshot(
 	trigCtx map[string]any,
 	bgPeak *BackgroundPeak,
 ) error {
+	triggerFired(string(cl.Name), trigType)
+
+	defer func() {
+		if r := recover(); r != nil {
+			snapshotFailed(string(cl.Name), snapshotActivity)
+			panic(r)
+		}
+	}()
+
 	req := CaptureRequest{ //nolint:exhaustruct
 		Cluster:        string(cl.Name),
 		Instance:       instance,
@@ -334,6 +343,8 @@ func (d *Daemon) takeSnapshot(
 
 	c, err := NewCapturer(d.repo, d.store, d.logger).Capture(ctx, req)
 	if err != nil {
+		snapshotFailed(string(cl.Name), snapshotActivity)
+
 		eventDB := database
 		if c.Database != "" {
 			eventDB = c.Database
@@ -351,6 +362,8 @@ func (d *Daemon) takeSnapshot(
 
 		return err
 	}
+
+	snapshotStored(snapshotActivity)
 
 	id, createdAt, provenance := c.ID, c.CreatedAt, c.Database
 

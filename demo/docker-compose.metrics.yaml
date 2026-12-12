@@ -1,6 +1,7 @@
 # Additive overlay for the metrics-backed Health Score demo (P5.T5.1).
 # Brings up VictoriaMetrics + pgSCV (PG internals + system collector) + pgbouncer
-# on top of the base demo. Use together with the base file:
+# on top of the base demo, plus Grafana with Dasha's own dashboard: VM also
+# scrapes /metrics of backend, autosnapshot and dasha-mcp. Use together with the base file:
 #   docker compose -f demo/docker-compose.yaml -f demo/docker-compose.metrics.yaml up -d
 # (mk/demo.mk wires both files automatically.)
 #
@@ -64,6 +65,29 @@ services:
       - pg19-master
       - pg17-master
       - pgbouncer
+    networks:
+      - dasha-demo
+    restart: unless-stopped
+
+  # Dasha's own metrics, anonymous Viewer (admin/admin to edit). Dashboards come
+  # from deploy/monitoring/grafana/ as shipped to operators.
+  grafana:
+    image: grafana/grafana:12.3.0
+    container_name: dasha-grafana
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./metrics/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/dasha.yaml:ro
+      - ./metrics/grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/dasha.yaml:ro
+      - ../deploy/monitoring/grafana:/var/lib/grafana/dashboards/dasha:ro
+    ports:
+      - "3001:3000" # http://localhost:3001
+    depends_on:
+      - victoria-metrics
     networks:
       - dasha-demo
     restart: unless-stopped

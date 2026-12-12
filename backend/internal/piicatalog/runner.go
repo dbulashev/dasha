@@ -2,8 +2,10 @@ package piicatalog
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/dbulashev/dasha/internal/config"
 	"github.com/dbulashev/dasha/internal/pkg/cronsched"
+	"github.com/dbulashev/dasha/internal/telemetry"
 )
 
 type Store interface {
@@ -22,6 +25,8 @@ type Store interface {
 	// Deletes databases not attempted since cutoff; returns how many.
 	PIIRetention(ctx context.Context, cutoff time.Time) (int64, error)
 }
+
+var errStoreSnapshot = errors.New("a snapshot was not stored or its collection panicked") //nolint:gochecknoglobals
 
 const (
 	tickInterval       = 60 * time.Second
@@ -90,26 +95,36 @@ func (r *Runner) now() time.Time {
 	return r.clock().UTC().Truncate(time.Microsecond)
 }
 
+// runOnce counts as a failed job run when Dasha itself fails: storage, the
+// cluster list or a panic. A database that cannot be collected is recorded in
+// its status instead.
 func (r *Runner) runOnce(ctx context.Context) {
+	telemetry.JobDone(ctx, telemetry.JobPIICatalog, r.sweep(ctx))
+}
+
+func (r *Runner) sweep(ctx context.Context) error {
 	now := r.now()
 
 	status, err := r.store.ListPIIStatus(ctx)
 	if err != nil {
 		r.logger.Warn("pii_catalog: list status failed", zap.Error(err))
 
-		return
+		return fmt.Errorf("list status: %w", err)
 	}
 
 	cls, err := r.clusters.Get(ctx)
 	if err != nil {
 		r.logger.Warn("pii_catalog: get clusters failed", zap.Error(err))
 
-		return
+		return fmt.Errorf("get clusters: %w", err)
 	}
 
 	sem := make(chan struct{}, clusterConcurrency)
 
-	var wg sync.WaitGroup
+	var (
+		wg     sync.WaitGroup
+		failed atomic.Bool
+	)
 
 	for _, cl := range cls {
 		due := r.dueDatabases(cl, status, now)
@@ -124,7 +139,9 @@ func (r *Runner) runOnce(ctx context.Context) {
 			wg.Go(func() {
 				defer func() { <-sem }()
 
-				r.collectClusterSafe(ctx, cl, due, now)
+				if !r.collectClusterSafe(ctx, cl, due, now) {
+					failed.Store(true)
+				}
 			})
 		}
 	}
@@ -132,8 +149,16 @@ func (r *Runner) runOnce(ctx context.Context) {
 	wg.Wait()
 
 	if ctx.Err() == nil {
-		r.maybeRunRetention(ctx, now)
+		if err := r.maybeRunRetention(ctx, now); err != nil {
+			return err
+		}
 	}
+
+	if failed.Load() {
+		return errStoreSnapshot
+	}
+
+	return nil
 }
 
 func (r *Runner) dueDatabases(cl config.Cluster, status map[Key]Status, now time.Time) []string {
@@ -158,12 +183,19 @@ func (r *Runner) dueDatabases(cl config.Cluster, status map[Key]Status, now time
 }
 
 // collectClusterSafe guards the host probing; per-database panics are caught
-// in collectDatabaseSafe.
-func (r *Runner) collectClusterSafe(ctx context.Context, cl config.Cluster, databases []string, attemptAt time.Time) {
+// in collectDatabaseSafe. It reports false when any database of the cluster
+// failed as collectDatabaseSafe describes.
+func (r *Runner) collectClusterSafe(
+	ctx context.Context, cl config.Cluster, databases []string, attemptAt time.Time,
+) (stored bool) {
+	stored = true
+
 	defer func() {
 		if rec := recover(); rec != nil {
 			r.logger.Error("pii_catalog: recovered panic processing cluster",
 				zap.String("cluster", string(cl.Name)), zap.Any("panic", rec), zap.Stack("stack"))
+
+			stored = false
 		}
 	}()
 
@@ -171,14 +203,22 @@ func (r *Runner) collectClusterSafe(ctx context.Context, cl config.Cluster, data
 
 	for _, db := range databases {
 		if ctx.Err() != nil {
-			return
+			return stored
 		}
 
-		r.collectDatabaseSafe(ctx, string(cl.Name), hosts, db, attemptAt)
+		if !r.collectDatabaseSafe(ctx, string(cl.Name), hosts, db, attemptAt) {
+			stored = false
+		}
 	}
+
+	return stored
 }
 
-func (r *Runner) collectDatabaseSafe(ctx context.Context, cluster string, hosts []string, database string, attemptAt time.Time) {
+// collectDatabaseSafe reports false when Dasha itself failed: the snapshot was
+// not stored or the collection panicked.
+func (r *Runner) collectDatabaseSafe(
+	ctx context.Context, cluster string, hosts []string, database string, attemptAt time.Time,
+) bool {
 	k := Key{Cluster: cluster, Database: database}
 
 	defer func() {
@@ -187,7 +227,7 @@ func (r *Runner) collectDatabaseSafe(ctx context.Context, cluster string, hosts 
 				zap.String("cluster", cluster), zap.String("database", database),
 				zap.Any("panic", rec), zap.Stack("stack"))
 
-			r.recordFailure(ctx, k, attemptAt, "internal error")
+			_ = r.recordFailure(ctx, k, attemptAt, "internal error")
 		}
 	}()
 
@@ -201,14 +241,13 @@ func (r *Runner) collectDatabaseSafe(ctx context.Context, cluster string, hosts 
 	snap, err := r.collector.collect(dctx, cluster, hosts, database, attemptAt)
 	if err != nil {
 		if ctx.Err() != nil {
-			return
+			return true
 		}
 
 		r.logger.Warn("pii_catalog: collect failed",
 			zap.String("cluster", cluster), zap.String("database", database), zap.Error(err))
-		r.recordFailure(ctx, k, attemptAt, err.Error())
-
-		return
+		// The status write failing is Dasha's fault, the database's error is not.
+		return r.recordFailure(ctx, k, attemptAt, err.Error()) == nil
 	}
 
 	// A storage failure is not recorded as an attempt: the database stays due
@@ -218,7 +257,7 @@ func (r *Runner) collectDatabaseSafe(ctx context.Context, cluster string, hosts 
 		r.logger.Warn("pii_catalog: store snapshot failed",
 			zap.String("cluster", cluster), zap.String("database", database), zap.Error(err))
 
-		return
+		return false
 	}
 
 	r.logger.Info("pii_catalog: collected",
@@ -229,18 +268,23 @@ func (r *Runner) collectDatabaseSafe(ctx context.Context, cluster string, hosts 
 		zap.Int("server_version", snap.ServerVersion),
 		zap.Bool("changed", changed),
 		zap.Duration("duration", time.Since(start)))
+
+	return true
 }
 
-func (r *Runner) recordFailure(ctx context.Context, k Key, attemptAt time.Time, msg string) {
-	if err := r.store.RecordPIIFailure(ctx, k, attemptAt, msg); err != nil {
+func (r *Runner) recordFailure(ctx context.Context, k Key, attemptAt time.Time, msg string) error {
+	err := r.store.RecordPIIFailure(ctx, k, attemptAt, msg)
+	if err != nil {
 		r.logger.Warn("pii_catalog: record failure failed",
 			zap.String("cluster", k.Cluster), zap.String("database", k.Database), zap.Error(err))
 	}
+
+	return err //nolint:wrapcheck
 }
 
-func (r *Runner) maybeRunRetention(ctx context.Context, now time.Time) {
+func (r *Runner) maybeRunRetention(ctx context.Context, now time.Time) error {
 	if !r.lastRetention.IsZero() && now.Sub(r.lastRetention) < retentionInterval {
-		return
+		return nil
 	}
 
 	r.lastRetention = now
@@ -249,8 +293,10 @@ func (r *Runner) maybeRunRetention(ctx context.Context, now time.Time) {
 	if err != nil {
 		r.logger.Warn("pii_catalog: retention failed", zap.Error(err))
 
-		return
+		return fmt.Errorf("retention: %w", err)
 	}
 
 	r.logger.Info("pii_catalog: retention done", zap.Int64("orphan_databases", orphans))
+
+	return nil
 }

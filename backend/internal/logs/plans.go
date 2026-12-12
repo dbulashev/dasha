@@ -130,7 +130,7 @@ func (s *service) scanPlans(
 	planRecords := 0
 	plans := s.newPlans()
 
-	st, scanErr := s.scan(scanCtx, b.provider, params, limits, func(rec source.Record) bool {
+	st, scanErr := s.scan(scanCtx, b, params, limits, func(rec source.Record) bool {
 		if q.Database == "" || rec.Fields[fm.Database] == q.Database {
 			if pr, ok := insights.Detect(rec.Fields[fm.Text], rec.Fields[fm.QueryID]); ok {
 				planRecords++

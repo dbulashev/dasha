@@ -215,6 +215,6 @@ func (s *Storage) IOSnapshotRange(
 // DropIOPartitionsBefore removes pg_stat_io day partitions older than the
 // cutoff. Its own age-based retention: I/O history is far denser than the
 // hot-objects one and loses value much faster.
-func (s *Storage) DropIOPartitionsBefore(ctx context.Context, cutoff time.Time) error {
+func (s *Storage) DropIOPartitionsBefore(ctx context.Context, cutoff time.Time) (int, error) {
 	return s.dropPartitionsBefore(ctx, ioPartitionedTables, cutoff)
 }

@@ -7,6 +7,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/internal/storage"
+	"github.com/dbulashev/dasha/internal/telemetry"
 )
 
 const (
@@ -37,11 +38,21 @@ func RunIdleTokenSweeper(ctx context.Context, st *storage.Storage, logger *zap.L
 
 		// Without the migration there is no api_tokens table, and every sweep would
 		// log an error for a feature the deployment is not using.
-		if !st.APITokensReady(sweepCtx) {
+		ready, err := st.CheckAPITokens(sweepCtx)
+		if err != nil {
+			telemetry.JobFailed(ctx, telemetry.JobPATSweeper)
+			logger.Warn("idle token sweep failed", zap.Error(err))
+
+			return
+		}
+
+		if !ready {
 			return
 		}
 
 		revoked, err := st.RevokeIdleAPITokens(sweepCtx)
+		telemetry.JobDone(ctx, telemetry.JobPATSweeper, err)
+
 		if err != nil {
 			logger.Warn("idle token sweep failed", zap.Error(err))
 

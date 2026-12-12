@@ -745,13 +745,14 @@ func (s *Storage) LastHotSnapshotAt(ctx context.Context) (map[string]time.Time, 
 // DropHotPartitionsBefore removes hot-objects day partitions older than the
 // cutoff. The hot group has its own age-based retention, independent from the
 // size-based pgss retention.
-func (s *Storage) DropHotPartitionsBefore(ctx context.Context, cutoff time.Time) error {
+func (s *Storage) DropHotPartitionsBefore(ctx context.Context, cutoff time.Time) (int, error) {
 	return s.dropPartitionsBefore(ctx, hotPartitionedTables, cutoff)
 }
 
 // dropPartitionsBefore drops every day partition of the named parent tables
-// whose day is older than the cutoff.
-func (s *Storage) dropPartitionsBefore(ctx context.Context, parents []string, cutoff time.Time) error {
+// whose day is older than the cutoff and returns how many it dropped, also when
+// it stops on an error.
+func (s *Storage) dropPartitionsBefore(ctx context.Context, parents []string, cutoff time.Time) (int, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.relname
 		FROM pg_class c
@@ -760,7 +761,7 @@ func (s *Storage) dropPartitionsBefore(ctx context.Context, parents []string, cu
 		WHERE p.relname = ANY($1)`,
 		parents)
 	if err != nil {
-		return fmt.Errorf("storage: list partitions: %w", err)
+		return 0, fmt.Errorf("storage: list partitions: %w", err)
 	}
 	defer rows.Close()
 
@@ -769,16 +770,17 @@ func (s *Storage) dropPartitionsBefore(ctx context.Context, parents []string, cu
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
-			return fmt.Errorf("storage: scan partition: %w", err)
+			return 0, fmt.Errorf("storage: scan partition: %w", err)
 		}
 
 		names = append(names, name)
 	}
 
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("storage: list partitions: %w", err)
+		return 0, fmt.Errorf("storage: list partitions: %w", err)
 	}
 
+	dropped := 0
 	cutoffDay := cutoff.UTC().Format("20060102")
 
 	for _, name := range names {
@@ -794,11 +796,13 @@ func (s *Storage) dropPartitionsBefore(ctx context.Context, parents []string, cu
 		}
 
 		if _, err := s.ddlPool.Exec(ctx, fmt.Sprintf(`DROP TABLE IF EXISTS %q`, name)); err != nil {
-			return fmt.Errorf("storage: drop partition %s: %w", name, err)
+			return dropped, fmt.Errorf("storage: drop partition %s: %w", name, err)
 		}
+
+		dropped++
 	}
 
-	return nil
+	return dropped, nil
 }
 
 func isDigits(s string) bool {

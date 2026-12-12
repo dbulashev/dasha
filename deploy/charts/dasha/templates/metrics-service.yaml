@@ -1,0 +1,43 @@
+{{- /*
+Metrics get Services of their own, always ClusterIP: service.type and
+mcp.service.type may be LoadBalancer, and the unauthenticated port must not
+follow them out.
+*/ -}}
+{{- if include "dasha.metricsEnabled" . }}
+{{- $components := list "backend" }}
+{{- if .Values.autosnapshot.enabled }}{{ $components = append $components "autosnapshot" }}{{ end }}
+{{- if .Values.mcp.enabled }}{{ $components = append $components "mcp" }}{{ end }}
+{{- range $component := $components }}
+{{- /*
+The suffix is kept whole and the name fits 63. A fullname too long for it is
+cut and gets a hash of itself: releases that differ only in the cut-off tail
+must not end up with the same Service.
+*/ -}}
+{{- $suffix := printf "-%s-metrics" $component }}
+{{- $fullname := include "dasha.fullname" $ }}
+{{- $name := printf "%s%s" $fullname $suffix }}
+{{- if gt (len $name) 63 }}
+{{- $name = printf "%s-%s%s" ($fullname | trunc (int (sub 54 (len $suffix))) | trimSuffix "-") ($fullname | sha256sum | trunc 8) $suffix }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ template "dasha.namespace" $ }}
+  labels:
+    {{- include "dasha.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+    dasha.io/metrics: "true"
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ include "dasha.metricsPortNumber" $ }}
+      targetPort: metrics
+      protocol: TCP
+      name: metrics
+  selector:
+    {{- include "dasha.selectorLabels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+{{- end }}
+{{- end }}

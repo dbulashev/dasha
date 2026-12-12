@@ -6,6 +6,10 @@ services:
       - ./dasha.yaml:/etc/dasha/dasha.yaml:ro
     ports:
       - "8000:8000"
+      # Prometheus /metrics of Dasha itself (no authentication). A Prometheus in
+      # this compose network scrapes backend:9090 as is; to scrape from the host,
+      # publish it, picking a free host port (Prometheus itself defaults to 9090):
+      # - "127.0.0.1:9091:9090"
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

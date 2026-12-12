@@ -24,6 +24,8 @@ func (p *PgxPool) acquireConn(ctx context.Context, pool *pgxpool.Pool) (*pgxpool
 		return nil, fmt.Errorf("acquire | %w", err)
 	}
 
+	countPoolBusy(pool)
+
 	st := pool.Stat()
 
 	p.logger.Warn("connection pool busy",

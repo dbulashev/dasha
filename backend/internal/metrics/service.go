@@ -114,10 +114,11 @@ func newService(cfg Config, matcher *Matcher, clients map[string]DatasourceClien
 
 	for name, c := range clients {
 		dc := cfg.datasourceConfig(name)
-		client := countingClient{inner: c}
+		client := countingClient{inner: newInstrumentedClient(c, name)}
 		limits := BatchLimits{MaxQueryBytes: dc.MaxQueryBytes, MaxConcurrency: dc.MaxConcurrency}
 		co := NewCollector(matcher, s.catalog, client, "5m", cfg.roleExclusion(), limits, logger.With(zap.String("datasource", name)))
 		co.datasource = name
+		co.batch.instrument(name)
 		s.backends[name] = &backend{name: name, client: client, collector: co}
 	}
 
