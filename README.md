@@ -54,7 +54,8 @@ PostgreSQL 14–19 and Postgres Pro (`pgpro_stats` is picked up automatically).
 [Infrastructure](doc/en/features.md#infrastructure) ·
 [User Preferences](doc/en/features.md#user-preferences) ·
 [Auto-snapshots](doc/en/autosnapshot.md) ·
-[MCP connector](doc/en/mcp.md)
+[MCP connector](doc/en/mcp.md) ·
+[Dasha's own metrics](doc/en/monitoring.md)
 
 The full list with details: [doc/en/features.md](doc/en/features.md).
 

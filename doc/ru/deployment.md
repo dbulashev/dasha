@@ -13,6 +13,8 @@ docker compose up -d
 # Откройте http://localhost:3000
 ```
 
+Prometheus из той же сети собирает метрики самой Dasha с `backend:9090`. На хост этот порт не пробрасывается, см. [Метрики самой Dasha](monitoring.md).
+
 ## Docker-образы
 
 Мультиархитектурные образы (`linux/amd64`, `linux/arm64`) публикуются на Docker Hub при каждом релизе:
@@ -223,6 +225,28 @@ gatewayAPI:
 - Привязку из другого namespace должен разрешать `allowedRoutes` самого Gateway (`from: All` или `Selector` под namespace релиза) — чарт это проверить не может, непривязанный маршрут виден как `Accepted=False` у `HTTPRoute`.
 - Редирект-маршрут рендерится только если `existingGateway.redirectSectionName` указывает на HTTP-listener: без `sectionName` он привязался бы и к HTTPS-listener, зациклив редирект на себя. Ещё требуется заданный `existingGateway.sectionName`, причём другой listener — иначе оба маршрута окажутся на одном listener'е и основной выиграет у редиректа (или редирект зациклится на себя); на таких комбинациях `helm template` падает.
 
+### Метрики
+
+Backend, autosnapshot и MCP отдают метрики Prometheus на порту `metrics.port` (по умолчанию 9090). Для каждого
+компонента чарт создаёт отдельный ClusterIP-сервис `<release>-<компонент>-metrics` с меткой
+`dasha.io/metrics: "true"`. Он остаётся ClusterIP, даже если `service.type` — `LoadBalancer`, а Ingress и
+HTTPRoute на этот порт не ведут.
+
+```yaml
+metrics:
+  enabled: true      # false — ни порта, ни сервисов, эндпоинт выключен
+  port: 9090         # не должен совпадать с backend.port и mcp.port
+  serviceMonitor:
+    enabled: true    # нужны CRD Prometheus Operator
+    interval: 30s
+    labels:
+      release: kube-prometheus-stack
+```
+
+ServiceMonitor один на релиз и выбирает сервисы по `dasha.io/metrics`. Если `mcp.port` был 9090, поменяйте
+его или `metrics.port`, иначе чарт не отрендерится. Каталог метрик и дашборд — в
+[Метриках самой Dasha](monitoring.md).
+
 ### Режим только API (без фронтенда)
 
 ```yaml
@@ -241,5 +265,6 @@ ingress:
 - **Ключи сервисных аккаунтов** — отдельный `authorized_key.json` для каждого фолдера через ESO или существующий Secret
 - **Фронтенд опционален** — можно развернуть только бэкенд для доступа через API
 - **Ingress / Gateway API** — одно правило `/` на фронтенд (который проксирует `/api/` и `/auth/` на бэкенд); редирект HTTP→HTTPS при включённом TLS — через аннотации nginx для Ingress и через отдельный `HTTPRoute` для Gateway, созданного чартом (на существующем Gateway дополнительно нужен `existingGateway.redirectSectionName`); поддержка cert-manager; взаимоисключающий `gatewayAPI.enabled` для K8s Gateway API (`gateway.networking.k8s.io/v1`)
+- **Метрики** — `/metrics` у backend, autosnapshot и MCP на отдельных ClusterIP-сервисах, ServiceMonitor по флагу, см. [Метрики](#метрики)
 - **Безопасность** — `podSecurityContext`, `securityContext`, отдельные настройки для фронтенда и бэкенда
 

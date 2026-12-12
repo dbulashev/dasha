@@ -13,6 +13,8 @@ docker compose up -d
 # Open http://localhost:3000
 ```
 
+A Prometheus in the same network scrapes Dasha's own metrics from `backend:9090`. The port is not published on the host, see [Dasha's own metrics](monitoring.md).
+
 ## Docker Images
 
 Multi-architecture images (`linux/amd64`, `linux/arm64`) are published to Docker Hub on every release:
@@ -223,6 +225,28 @@ Notes:
 - Attachment across namespaces has to be permitted by that Gateway's own `allowedRoutes` (`from: All` or a `Selector` matching the release namespace) — the chart cannot check this, an unattached route shows up as `Accepted=False` on the `HTTPRoute`.
 - The redirect route is rendered only when `existingGateway.redirectSectionName` names the HTTP listener: without a `sectionName` it would attach to the HTTPS listener too and redirect it onto itself. It also requires `existingGateway.sectionName` to be set, and to name a different listener — otherwise both routes land on one listener and the main route wins over the redirect (or the redirect loops onto itself); `helm template` fails on those combinations.
 
+### Metrics
+
+Backend, autosnapshot and MCP serve Prometheus metrics on `metrics.port` (9090 by default). For each component
+the chart creates a separate ClusterIP Service `<release>-<component>-metrics` labelled
+`dasha.io/metrics: "true"`. It stays ClusterIP even when `service.type` is `LoadBalancer`, and Ingress and
+HTTPRoute do not route to it.
+
+```yaml
+metrics:
+  enabled: true      # false: no port, no Services, endpoint off
+  port: 9090         # must differ from backend.port and mcp.port
+  serviceMonitor:
+    enabled: true    # needs the Prometheus Operator CRDs
+    interval: 30s
+    labels:
+      release: kube-prometheus-stack
+```
+
+One ServiceMonitor per release selects the Services by `dasha.io/metrics`. If `mcp.port` was 9090, change it
+or `metrics.port`, otherwise the chart does not render. Metric catalog and dashboard:
+[Dasha's own metrics](monitoring.md).
+
 ### API-only mode (without frontend)
 
 ```yaml
@@ -241,5 +265,6 @@ ingress:
 - **Cloud SA keys** — per-folder `authorized_key.json` via ESO or existing Secret
 - **Frontend optional** — deploy backend only for API access
 - **Ingress / Gateway API** — single `/` rule routes to frontend (which proxies `/api/` and `/auth/` to backend); HTTP→HTTPS redirect when TLS is enabled — via nginx annotations for Ingress, via a redirect `HTTPRoute` for a chart-managed Gateway (on an existing Gateway it additionally needs `existingGateway.redirectSectionName`); cert-manager support; mutually exclusive `gatewayAPI.enabled` for K8s Gateway API (`gateway.networking.k8s.io/v1`)
+- **Metrics** — `/metrics` of backend, autosnapshot and MCP on separate ClusterIP Services, optional ServiceMonitor, see [Metrics](#metrics)
 - **Security** — `podSecurityContext`, `securityContext`, separate settings for frontend/backend
 

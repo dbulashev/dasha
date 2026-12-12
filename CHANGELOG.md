@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Features
+- **Dasha's own Prometheus metrics.** A Grafana dashboard ships in `deploy/monitoring/grafana/dasha.json`. See [Dasha's own metrics](doc/en/monitoring.md).
+
 ## v1.12.0
 
 ### Features

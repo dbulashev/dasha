@@ -230,6 +230,26 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-send-timeout: "180"
 ```
 
+## Метрики самой Dasha
+
+Dasha отдаёт свои метрики для Prometheus на отдельном порту, по умолчанию он включён:
+
+```yaml
+telemetry:
+  metrics:
+    enabled: true   # по умолчанию
+    listen: ":9090" # по умолчанию; у dasha autosnapshot — ":9091"
+```
+
+Блок общий для `dasha` и `dasha autosnapshot`. Если `listen` не задан, процессы слушают разные порты и
+уживаются на одном хосте. Если задан, адрес один на оба процесса, и одному из них его нужно переопределить через
+переменную окружения. Порт не может совпадать с портом API (8000).
+
+Переменные окружения сильнее файла: `DASHA_TELEMETRY_METRICS_ENABLED` (`true`/`false`) и
+`DASHA_TELEMETRY_METRICS_LISTEN`. Через них порт задаёт Helm-чарт.
+
+Каталог метрик, дашборд и как не открыть порт наружу — в [Метриках самой Dasha](monitoring.md).
+
 ## Сервис-дискавери Yandex MDB (опционально)
 
 ```yaml

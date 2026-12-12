@@ -54,7 +54,8 @@
 [Инфраструктура](doc/ru/features.md#инфраструктура) ·
 [Пользовательские настройки](doc/ru/features.md#пользовательские-настройки) ·
 [Автоснимки](doc/ru/autosnapshot.md) ·
-[MCP-коннектор](doc/ru/mcp.md)
+[MCP-коннектор](doc/ru/mcp.md) ·
+[Метрики самой Dasha](doc/ru/monitoring.md)
 
 Полный список с подробностями: [doc/ru/features.md](doc/ru/features.md).
 

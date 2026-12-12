@@ -89,6 +89,18 @@ Point a remote-MCP client at `http://<host>:8765` and send the token as `Authori
 
 The server is read-only (no mutating endpoints are exposed) and runs as a non-root user. Hardening: tool results are size-capped (see Result size above; never truncated into invalid JSON); the per-token server cache is hashed and bounded; tokens are never logged. Put the HTTP transport behind TLS in shared deployments; rate limiting is enforced upstream by Dasha's per-identity limiter (each PAT is a distinct identity), so it applies through the passthrough.
 
+## Metrics
+
+`dasha-mcp` serves Prometheus metrics at `GET /metrics`: calls, errors, narrowed and refused results per
+tool, result size, requests to the Dasha API. Catalog: [Dasha's own metrics](monitoring.md#mcp).
+
+Set the address with `--metrics-listen` or `DASHA_MCP_METRICS_LISTEN`; an empty value turns the port off. In
+HTTP mode it defaults to `:9090` and must differ from the `--http` port. Over stdio it is off by default: there
+the client starts `dasha-mcp` on the user's machine, often several at once, and the second would fail on the
+taken port. Set the address explicitly if you need metrics over stdio.
+
+In the Helm chart the address comes from `metrics.port`, and `mcp.port` must differ from it.
+
 ## Multiple Dasha instances (environments)
 
 Each environment (dev / stage / prod) runs its own Dasha and its own `dasha-mcp`. Register them as separate MCP servers on the client — the server name namespaces everything (tools, prompts and `dasha://kb/*` resources are tracked per server, so URIs never clash):

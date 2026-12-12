@@ -1,5 +1,10 @@
 # История изменений
 
+## Unreleased
+
+### Фичи
+- **Метрики самой Dasha для Prometheus.** Дашборд Grafana лежит в `deploy/monitoring/grafana/dasha.json`.  Подробнее — в [Метриках самой Dasha](doc/ru/monitoring.md).
+
 ## v1.12.0
 
 ### Фичи
