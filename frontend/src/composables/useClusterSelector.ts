@@ -14,7 +14,7 @@ export function useClusterSelector() {
   const router = useRouter()
 
   const { t } = useI18n()
-  const { onError: setGlobalError, clearError } = useViewError()
+  const { onError: setGlobalError, onNotice, clearError } = useViewError()
   const loading = ref(false)
   const initialized = ref(false)
 
@@ -170,7 +170,7 @@ export function useClusterSelector() {
       const res = await getClusters()
       const data = assertOk(res) ?? []
       if (!data.length) {
-        setGlobalError(t('No clusters available. Check backend configuration or wait for service discovery.'), new ApiError(503, ''))
+        onNotice(t('No clusters available. Check backend configuration or wait for service discovery.'))
         clusterStore.invalidateCache()
         return
       }

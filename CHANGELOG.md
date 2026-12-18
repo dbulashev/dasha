@@ -5,6 +5,9 @@
 ### Features
 - **Dasha's own Prometheus metrics.** A Grafana dashboard ships in `deploy/monitoring/grafana/dasha.json`. See [Dasha's own metrics](doc/en/monitoring.md).
 
+### UX
+- **A clear message when an instance is unavailable.** When an instance is starting up, recovering, has run out of connections or does not answer, Dasha says so and names the reason instead of showing an internal server error.
+
 ## v1.12.0
 
 ### Features

@@ -165,6 +165,8 @@ func (s *Handlers) GetActivityProfile(
 		return serverhttp.GetActivityProfile404Response{}, nil
 	case err != nil:
 		return nil, fmt.Errorf("GetActivityProfile | %w", err)
+	case len(col.Samples) == 0 && unavailable(col.LastErr):
+		return nil, fmt.Errorf("GetActivityProfile | all %d samples failed | %w", col.Failed, col.LastErr)
 	case len(col.Samples) == 0 && (col.LastErr == nil || repository.IsTimeout(col.LastErr)):
 		return serverhttp.GetActivityProfile504JSONResponse{
 			Message: fmt.Sprintf("no sample of pg_stat_activity completed in time (%d timed out)", col.Failed)}, nil
@@ -184,6 +186,14 @@ func (s *Handlers) GetActivityProfile(
 	prof := activity.Aggregate(col.Samples, filter, top)
 
 	return serverhttp.GetActivityProfile200JSONResponse(activityProfileToAPI(prof, col.Access, col.Failed)), nil
+}
+
+// unavailable goes before IsTimeout: a connect that ran out of poolConnectTimeout
+// carries DeadlineExceeded too, and errorHandler answers it with 503.
+func unavailable(err error) bool {
+	_, ok := repository.InstanceUnavailable(err)
+
+	return ok
 }
 
 func intOr(p *int, def int) int {

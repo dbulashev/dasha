@@ -7,19 +7,20 @@ import { appURL } from '@/basePath'
 const { t } = useI18n()
 
 const props = defineProps<{
-  code: number
+  code: number | null
   message: string
+  reason?: string | null
 }>()
 
 const text = computed(() => {
-  const key = statusMessageKey(props.code)
+  const key = props.code === null ? undefined : statusMessageKey(props.code, props.reason)
   return key ? t(key) : props.message
 })
 </script>
 
 <template>
   <v-empty-state
-    :headline="String(code)"
+    :headline="code === null ? undefined : String(code)"
     :title="t('Something went wrong')"
     :text="text"
     :image="appURL('/dasha-appology.png')"

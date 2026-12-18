@@ -169,6 +169,8 @@ paths:
                   $ref: '#/components/schemas/CommonSummary'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
   /api/connection/sources:
     get:
       operationId: getConnectionSources
@@ -301,6 +303,8 @@ paths:
                 $ref: '#/components/schemas/HealthScore'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
   /api/common/health-score/fleet:
     get:
       operationId: getHealthScoreFleet
@@ -384,6 +388,8 @@ paths:
                 $ref: '#/components/schemas/HealthScoreRecommendations'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
   /api/common/health-score/details/xid-wraparound-databases:
     get:
       operationId: getHealthScoreXidWraparoundDatabases
@@ -619,6 +625,8 @@ paths:
                 $ref: '#/components/schemas/HealthScoreHistory'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
   /api/common/health-score/weights:
     get:
       operationId: getHealthScoreWeights
@@ -712,6 +720,8 @@ paths:
                 $ref: '#/components/schemas/DatabaseSize'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
   /api/database/pgss-stats-reset-time:
     get:
       operationId: getPgssStatsResetTime
@@ -880,6 +890,8 @@ paths:
                 $ref: '#/components/schemas/IndexAdvisorReport'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
   /api/indexes/bloat:
     get:
       operationId: getIndexesBloat
@@ -1262,6 +1274,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '423':
           $ref: '#/components/responses/ObjectLocked'
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
         '504':
           $ref: '#/components/responses/QueryTimeout'
 
@@ -1293,6 +1307,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '423':
           $ref: '#/components/responses/ObjectLocked'
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
         '504':
           $ref: '#/components/responses/QueryTimeout'
 
@@ -1414,6 +1430,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '423':
           $ref: '#/components/responses/ObjectLocked'
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
         '504':
           $ref: '#/components/responses/QueryTimeout'
 
@@ -1856,6 +1874,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '501':
           description: The host runs PostgreSQL older than 16 and has no pg_stat_io
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
 
   /api/io/history:
     get:
@@ -1925,6 +1945,8 @@ paths:
                 $ref: '#/components/schemas/IOHistory'
         '501':
           description: Snapshot storage not configured
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
 
   /api/locks/stats/history:
     get:
@@ -2021,6 +2043,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '501':
           description: The host runs PostgreSQL older than 14 and has no pg_stat_activity.query_id
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
         '504':
           $ref: '#/components/responses/QueryTimeout'
 
@@ -2092,6 +2116,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '501':
           description: The host runs PostgreSQL older than 14 and has no pg_stat_activity.query_id
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
         '504':
           $ref: '#/components/responses/QueryTimeout'
 
@@ -2507,6 +2533,8 @@ paths:
           $ref: '#/components/responses/IncomparableSnapshots'
         '501':
           description: Storage not configured
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
   /api/progress/analyze:
     get:
       operationId: getProgressAnalyze
@@ -3538,6 +3566,8 @@ paths:
                 $ref: '#/components/schemas/SchemaLintReport'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
         '504':
           $ref: '#/components/responses/QueryTimeout'
 
@@ -3566,6 +3596,8 @@ paths:
                   $ref: '#/components/schemas/SchemaLintDatabaseSummary'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/InstanceUnavailable'
         '504':
           $ref: '#/components/responses/QueryTimeout'
 
@@ -3721,6 +3753,16 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorMessage'
+    InstanceUnavailable:
+      description: >
+        The instance does not accept connections for now: it is starting up,
+        shutting down or recovering, has no free connection slots, or does not
+        answer. Any endpoint that queries an instance may answer with it.
+        Configuration errors (credentials, unknown host or database) stay 500.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/InstanceUnavailableError'
   parameters:
     IncludeRevoked:
       in: query
@@ -3791,6 +3833,33 @@ components:
         message:
           type: string
           description: Human-readable reason the request could not be answered.
+
+    InstanceUnavailableError:
+      type: object
+      required:
+        - message
+        - reason
+      properties:
+        message:
+          type: string
+          description: Human-readable reason the request could not be answered.
+        reason:
+          $ref: '#/components/schemas/InstanceUnavailableReason'
+
+    InstanceUnavailableReason:
+      type: string
+      description: >
+        `starting_up`: starting up, shutting down or recovering (57P03, 57P01,
+        57P02); `too_many_connections`: no free connection slots (53300);
+        `not_responding`: refused, unreachable or timed out connecting.
+      enum:
+        - starting_up
+        - too_many_connections
+        - not_responding
+      x-enum-varnames:
+        - InstanceUnavailableStartingUp
+        - InstanceUnavailableTooManyConnections
+        - InstanceUnavailableNotResponding
 
     PersonalAccessTokenCreate:
       type: object

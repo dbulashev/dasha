@@ -166,24 +166,26 @@ func errorHandler(logger *zap.Logger) httpx.ErrorHandler {
 			return
 		}
 
-		// Running out of time, or giving up on a lock, is not a server fault,
-		// and "500 Internal Server Error" tells the user nothing about what
-		// happened — report the deadline or the lock explicitly instead.
 		if dbErr := mapDatabaseError(err); dbErr != nil {
 			if httpx.Committed(w) {
 				return
 			}
 
-			logger.Warn("request did not complete",
-				zap.Int("status", dbErr.Code),
+			fields := []zap.Field{
+				zap.Int("status", dbErr.code),
 				zap.String("method", r.Method),
 				zap.String("path", r.URL.Path),
 				zap.Error(err),
-			)
+			}
+			if dbErr.reason != "" {
+				fields = append(fields, zap.String("reason", string(dbErr.reason)))
+			}
+
+			logger.Warn("request did not complete", fields...)
 
 			// The cause carries the failing SQL: it belongs in the log above,
 			// not in the answer.
-			if respErr := httpx.WriteMessage(w, r, dbErr.Code, dbErr.Message); respErr != nil {
+			if respErr := dbErr.write(w, r); respErr != nil {
 				logger.Error("failed to write database error response", zap.Error(respErr))
 			}
 
@@ -216,19 +218,65 @@ const (
 	msgObjectLocked = "another transaction holds a lock that blocks reading this table " +
 		"(running ALTER TABLE, VACUUM FULL, REINDEX, or a transaction left open); " +
 		"lock_timeout cancelled the query instead of waiting"
+
+	msgInstanceStartingUp = "the instance is starting up, shutting down or recovering " +
+		"and does not accept connections yet; retry later"
+	msgInstanceNoConnections = "the instance has no free connection slots (max_connections); " +
+		"check the load and the connection pooler"
+	msgInstanceNotResponding = "the instance does not answer connection attempts; " +
+		"check that it is running and reachable over the network"
 )
 
-// mapDatabaseError turns a database stall into its own HTTP status, or returns
-// nil when err is anything else.
-func mapDatabaseError(err error) *httpx.Error {
+type dbFailure struct {
+	code    int
+	message string
+	reason  serverhttp.InstanceUnavailableReason // "" unless 503
+}
+
+func (f *dbFailure) write(w http.ResponseWriter, r *http.Request) error {
 	switch {
-	case repository.IsLockTimeout(err):
-		return &httpx.Error{Code: http.StatusLocked, Message: msgObjectLocked, Internal: err}
-	case repository.IsTimeout(err):
-		return &httpx.Error{Code: http.StatusGatewayTimeout, Message: msgQueryTimeout, Internal: err}
-	default:
+	case f.reason == "":
+		return httpx.WriteMessage(w, r, f.code, f.message)
+	case r.Method == http.MethodHead:
+		w.WriteHeader(f.code)
+
 		return nil
+	default:
+		return httpx.WriteJSON(w, f.code, serverhttp.InstanceUnavailableError{Message: f.message, Reason: f.reason})
 	}
+}
+
+// Unavailability goes before the timeout: a connect that ran out of
+// poolConnectTimeout carries DeadlineExceeded too.
+func mapDatabaseError(err error) *dbFailure {
+	if repository.IsLockTimeout(err) {
+		return &dbFailure{code: http.StatusLocked, message: msgObjectLocked, reason: ""}
+	}
+
+	if u, ok := repository.InstanceUnavailable(err); ok {
+		return instanceUnavailable(u)
+	}
+
+	if repository.IsTimeout(err) {
+		return &dbFailure{code: http.StatusGatewayTimeout, message: msgQueryTimeout, reason: ""}
+	}
+
+	return nil
+}
+
+func instanceUnavailable(u repository.Unavailability) *dbFailure {
+	f := &dbFailure{code: http.StatusServiceUnavailable, message: "", reason: ""}
+
+	switch u {
+	case repository.UnavailableStartingUp:
+		f.message, f.reason = msgInstanceStartingUp, serverhttp.InstanceUnavailableStartingUp
+	case repository.UnavailableNoConnections:
+		f.message, f.reason = msgInstanceNoConnections, serverhttp.InstanceUnavailableTooManyConnections
+	default: // UnavailableNotResponding, and a reason added without its own text
+		f.message, f.reason = msgInstanceNotResponding, serverhttp.InstanceUnavailableNotResponding
+	}
+
+	return f
 }
 
 // extendDeadlines lets one long-polling route outlive the server-wide timeouts.

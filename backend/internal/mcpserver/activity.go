@@ -57,7 +57,7 @@ func (d *DashaClient) ActivityProfile(
 		return nil, errActivityUnsupported
 	}
 
-	return nil, statusError("sample_activity", r.HTTPResponse)
+	return nil, statusError("sample_activity", r.HTTPResponse, r.Body)
 }
 
 func sampleActivity(ctx context.Context, c *DashaClient, a sampleActivityArgs) (any, error) {

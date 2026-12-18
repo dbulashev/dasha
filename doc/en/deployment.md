@@ -225,6 +225,14 @@ Notes:
 - Attachment across namespaces has to be permitted by that Gateway's own `allowedRoutes` (`from: All` or a `Selector` matching the release namespace) — the chart cannot check this, an unattached route shows up as `Accepted=False` on the `HTTPRoute`.
 - The redirect route is rendered only when `existingGateway.redirectSectionName` names the HTTP listener: without a `sectionName` it would attach to the HTTPS listener too and redirect it onto itself. It also requires `existingGateway.sectionName` to be set, and to name a different listener — otherwise both routes land on one listener and the main route wins over the redirect (or the redirect loops onto itself); `helm template` fails on those combinations.
 
+### Retries on the proxy
+
+When an instance is starting up, out of connections or not answering, Dasha answers 503. Proxies and service
+meshes that retry 502/503/504 on their own (for example `retryOn: gateway-error` or `5xx` in Istio and Envoy,
+`proxy_next_upstream http_503` in nginx) will retry such a request too. Each retry is another attempt to
+connect to the instance, which can take up to 5 seconds, so the user waits longer and still gets the same
+error. Better not to enable retries on 503 for Dasha. The chart itself configures no retries.
+
 ### Metrics
 
 Backend, autosnapshot and MCP serve Prometheus metrics on `metrics.port` (9090 by default). For each component

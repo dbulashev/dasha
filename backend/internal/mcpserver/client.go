@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -156,7 +157,7 @@ func (d *DashaClient) Clusters(ctx context.Context) ([]apiclient.Cluster, error)
 	}
 
 	if resp.JSON200 == nil {
-		return nil, statusError("clusters", resp.HTTPResponse)
+		return nil, statusError("clusters", resp.HTTPResponse, resp.Body)
 	}
 
 	return *resp.JSON200, nil
@@ -173,7 +174,7 @@ func (d *DashaClient) HealthScore(ctx context.Context, cluster, instance string)
 	}
 
 	if resp.JSON200 == nil {
-		return nil, statusError("health_score", resp.HTTPResponse)
+		return nil, statusError("health_score", resp.HTTPResponse, resp.Body)
 	}
 
 	return resp.JSON200, nil
@@ -189,7 +190,7 @@ func (d *DashaClient) FleetHealth(ctx context.Context, limit int) (*apiclient.He
 	}
 
 	if resp.JSON200 == nil {
-		return nil, statusError("fleet_health", resp.HTTPResponse)
+		return nil, statusError("fleet_health", resp.HTTPResponse, resp.Body)
 	}
 
 	return resp.JSON200, nil
@@ -212,7 +213,7 @@ func (d *DashaClient) Recommendations(
 	}
 
 	if resp.JSON200 == nil {
-		return nil, statusError("recommendations", resp.HTTPResponse)
+		return nil, statusError("recommendations", resp.HTTPResponse, resp.Body)
 	}
 
 	return resp.JSON200, nil
@@ -237,7 +238,7 @@ func (d *DashaClient) HealthTablesAutovacuumOff(
 		return nil, wrapErr("tables_autovacuum_off", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "tables_autovacuum_off")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "tables_autovacuum_off")
 }
 
 // HealthLowHotUpdateTables lists the tables whose UPDATEs least often take the HOT
@@ -255,7 +256,7 @@ func (d *DashaClient) HealthLowHotUpdateTables(
 		return nil, wrapErr("low_hot_update_tables", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "low_hot_update_tables")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "low_hot_update_tables")
 }
 
 // HealthHighDeadRatioTables lists the tables with the most dead tuples relative to
@@ -272,7 +273,7 @@ func (d *DashaClient) HealthHighDeadRatioTables(
 		return nil, wrapErr("high_dead_ratio_tables", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "high_dead_ratio_tables")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "high_dead_ratio_tables")
 }
 
 // HealthXidWraparoundDatabases lists databases by transaction-id age — evidence for
@@ -289,7 +290,7 @@ func (d *DashaClient) HealthXidWraparoundDatabases(
 		return nil, wrapErr("xid_wraparound_databases", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "xid_wraparound_databases")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "xid_wraparound_databases")
 }
 
 // HealthHorizonBlockingSessions lists the sessions holding back the xmin horizon
@@ -307,7 +308,7 @@ func (d *DashaClient) HealthHorizonBlockingSessions(
 		return nil, wrapErr("horizon_blocking_sessions", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "horizon_blocking_sessions")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "horizon_blocking_sessions")
 }
 
 // InstanceInfo returns server version and recovery state for an instance.
@@ -319,7 +320,7 @@ func (d *DashaClient) InstanceInfo(ctx context.Context, cluster, instance string
 		return nil, wrapErr("instance_info", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "instance_info")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "instance_info")
 }
 
 // TopQueriesByTime lists the top queries by total execution time. A named
@@ -332,7 +333,7 @@ func (d *DashaClient) TopQueriesByTime(ctx context.Context, cluster, instance, d
 		return nil, wrapErr("top_queries", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "top_queries")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "top_queries")
 }
 
 // TopQueriesByWal lists the top queries by WAL volume.
@@ -344,7 +345,7 @@ func (d *DashaClient) TopQueriesByWal(ctx context.Context, cluster, instance, da
 		return nil, wrapErr("top_queries", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "top_queries")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "top_queries")
 }
 
 // RunningQueries lists currently-running queries on a database.
@@ -356,7 +357,7 @@ func (d *DashaClient) RunningQueries(ctx context.Context, cluster, instance, dat
 		return nil, wrapErr("running_queries", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "running_queries")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "running_queries")
 }
 
 // IndexesMissing lists suggested missing indexes for a database.
@@ -368,7 +369,7 @@ func (d *DashaClient) IndexesMissing(ctx context.Context, cluster, instance, dat
 		return nil, wrapErr("list_indexes", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "list_indexes")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "list_indexes")
 }
 
 // IndexesUnused lists never-scanned (unused) indexes for a database.
@@ -385,7 +386,7 @@ func (d *DashaClient) IndexesUnused(ctx context.Context, cluster, instance, data
 		return nil, wrapErr("list_indexes", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "list_indexes")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "list_indexes")
 }
 
 // UnusedIndexReport returns the cluster-wide verdict on every index: whether it can
@@ -400,7 +401,7 @@ func (d *DashaClient) UnusedIndexReport(ctx context.Context, cluster, database s
 		return nil, wrapErr("unused_index_report", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "unused_index_report")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "unused_index_report")
 }
 
 // IndexAdvisor returns the index candidates for one database, derived from the
@@ -439,7 +440,7 @@ func (d *DashaClient) IndexAdvisor(
 	}
 
 	if r.JSON200 == nil {
-		return nil, statusError("index_advisor", r.HTTPResponse)
+		return nil, statusError("index_advisor", r.HTTPResponse, r.Body)
 	}
 
 	return r.JSON200, nil
@@ -477,7 +478,7 @@ func (d *DashaClient) HotTables(ctx context.Context, cluster, database, class st
 		return nil, wrapErr("hot_tables", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "hot_tables")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "hot_tables")
 }
 
 // HotIndexes is HotTables for indexes (classes: reads, io — PostgreSQL keeps
@@ -497,7 +498,7 @@ func (d *DashaClient) HotIndexes(ctx context.Context, cluster, database, class s
 		return nil, wrapErr("hot_indexes", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "hot_indexes")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "hot_indexes")
 }
 
 // IndexesUsage lists index scan statistics for a database.
@@ -509,7 +510,7 @@ func (d *DashaClient) IndexesUsage(ctx context.Context, cluster, instance, datab
 		return nil, wrapErr("list_indexes", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "list_indexes")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "list_indexes")
 }
 
 // TopTables lists the largest tables in a database.
@@ -521,7 +522,7 @@ func (d *DashaClient) TopTables(ctx context.Context, cluster, instance, database
 		return nil, wrapErr("top_tables", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "top_tables")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "top_tables")
 }
 
 // BlockedQueries lists sessions blocked on locks (and their blockers). scope
@@ -535,7 +536,7 @@ func (d *DashaClient) BlockedQueries(ctx context.Context, cluster, instance, dat
 		return nil, wrapErr("blocked_queries", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "blocked_queries")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "blocked_queries")
 }
 
 // HealthTrend returns the health-score time series (points, seasonal baseline,
@@ -551,7 +552,7 @@ func (d *DashaClient) HealthTrend(
 	}
 
 	if r.JSON200 == nil {
-		return nil, statusError("health_trend", r.HTTPResponse)
+		return nil, statusError("health_trend", r.HTTPResponse, r.Body)
 	}
 
 	return r.JSON200, nil
@@ -566,7 +567,7 @@ func (d *DashaClient) HealthDatabases(ctx context.Context, cluster, instance str
 		return nil, wrapErr("health_databases", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "health_databases")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "health_databases")
 }
 
 // ReplicationStatus returns standby state and lag.
@@ -578,7 +579,7 @@ func (d *DashaClient) ReplicationStatus(ctx context.Context, cluster, instance s
 		return nil, wrapErr("replication_status", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "replication_status")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "replication_status")
 }
 
 // ReplicationSlots returns replication slots and their WAL retention.
@@ -590,7 +591,7 @@ func (d *DashaClient) ReplicationSlots(ctx context.Context, cluster, instance st
 		return nil, wrapErr("replication_slots", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "replication_slots")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "replication_slots")
 }
 
 // ReplicationConfig returns synchronous replication settings.
@@ -602,7 +603,7 @@ func (d *DashaClient) ReplicationConfig(ctx context.Context, cluster, instance s
 		return nil, wrapErr("replication_config", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "replication_config")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "replication_config")
 }
 
 // SettingsAnalyze returns configuration findings/suggestions from pg_settings.
@@ -614,7 +615,7 @@ func (d *DashaClient) SettingsAnalyze(ctx context.Context, cluster, instance str
 		return nil, wrapErr("settings_analyze", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "settings_analyze")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "settings_analyze")
 }
 
 // WaitEvents returns current wait events grouped by type/event.
@@ -626,7 +627,7 @@ func (d *DashaClient) WaitEvents(ctx context.Context, cluster, instance string) 
 		return nil, wrapErr("wait_events", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "wait_events")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "wait_events")
 }
 
 // IOHistory returns the pg_stat_io deltas of one host over a period.
@@ -642,7 +643,7 @@ func (d *DashaClient) IOHistory(ctx context.Context, params *apiclient.GetIOHist
 	}
 
 	if r.JSON200 == nil {
-		return nil, statusError("io_history", r.HTTPResponse)
+		return nil, statusError("io_history", r.HTTPResponse, r.Body)
 	}
 
 	return r.JSON200, nil
@@ -662,7 +663,7 @@ func (d *DashaClient) IOSupported(ctx context.Context, cluster, instance string)
 	}
 
 	if r.JSON200 == nil {
-		return false, statusError("io_current", r.HTTPResponse)
+		return false, statusError("io_current", r.HTTPResponse, r.Body)
 	}
 
 	return true, nil
@@ -687,7 +688,7 @@ func (d *DashaClient) SchemaLint(ctx context.Context, cluster, instance, databas
 		return nil, wrapErr("schema_lint", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "schema_lint")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "schema_lint")
 }
 
 // SchemaLintSummary returns per-database finding counts for one instance —
@@ -700,7 +701,7 @@ func (d *DashaClient) SchemaLintSummary(ctx context.Context, cluster, instance s
 		return nil, wrapErr("schema_lint_summary", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "schema_lint_summary")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "schema_lint_summary")
 }
 
 // QueryReport returns the full pg_stat_statements report for an instance,
@@ -719,7 +720,7 @@ func (d *DashaClient) QueryReport(
 		return nil, wrapErr("query_report", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "query_report")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "query_report")
 }
 
 // Snapshots lists the stored pg_stat_statements snapshots of an instance — the
@@ -733,7 +734,7 @@ func (d *DashaClient) Snapshots(ctx context.Context, cluster, instance string) (
 		return nil, wrapErr("list_snapshots", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "list_snapshots")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "list_snapshots")
 }
 
 // QueryCompare diffs two pg_stat_statements snapshots (or snapshotA vs. live
@@ -773,7 +774,7 @@ func (d *DashaClient) QueryCompare(
 	}
 
 	if r.JSON200 == nil {
-		return nil, statusError("query_compare", r.HTTPResponse)
+		return nil, statusError("query_compare", r.HTTPResponse, r.Body)
 	}
 
 	return *r.JSON200, nil
@@ -789,7 +790,7 @@ func (d *DashaClient) TransactionIdDanger(ctx context.Context, cluster, instance
 		return nil, wrapErr("transaction_id_danger", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "transaction_id_danger")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "transaction_id_danger")
 }
 
 // AutovacuumFreezeMaxAge returns the instance-level autovacuum freeze settings
@@ -802,7 +803,7 @@ func (d *DashaClient) AutovacuumFreezeMaxAge(ctx context.Context, cluster, insta
 		return nil, wrapErr("autovacuum_freeze_max_age", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "autovacuum_freeze_max_age")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "autovacuum_freeze_max_age")
 }
 
 // ConnectionStates returns connection counts grouped by backend state.
@@ -814,7 +815,7 @@ func (d *DashaClient) ConnectionStates(ctx context.Context, cluster, instance st
 		return nil, wrapErr("connection_states", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "connection_states")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "connection_states")
 }
 
 // ConnectionSources returns connection counts grouped by client source.
@@ -826,7 +827,7 @@ func (d *DashaClient) ConnectionSources(ctx context.Context, cluster, instance s
 		return nil, wrapErr("connection_sources", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "connection_sources")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "connection_sources")
 }
 
 // ConnectionStatActivity returns a capped slice of live pg_stat_activity rows
@@ -839,7 +840,7 @@ func (d *DashaClient) ConnectionStatActivity(ctx context.Context, cluster, insta
 		return nil, wrapErr("connection_stat_activity", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "connection_stat_activity")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "connection_stat_activity")
 }
 
 // TableDescribe returns the column/index/constraint layout of one table.
@@ -854,7 +855,7 @@ func (d *DashaClient) TableDescribe(
 	}
 
 	if r.JSON200 == nil {
-		return nil, statusError("describe_table", r.HTTPResponse)
+		return nil, statusError("describe_table", r.HTTPResponse, r.Body)
 	}
 
 	return r.JSON200, nil
@@ -883,9 +884,9 @@ func (d *DashaClient) TableDescribeBloat(
 	case r.JSON504 != nil:
 		return nil, fmt.Errorf("%w: %s", errQueryTimeout, r.JSON504.Message)
 	case r.StatusCode() == http.StatusInternalServerError:
-		return nil, fmt.Errorf("%w: %w", errBloatFailed, statusError("describe_table", r.HTTPResponse))
+		return nil, fmt.Errorf("%w: %w", errBloatFailed, statusError("describe_table", r.HTTPResponse, r.Body))
 	default:
-		return nil, statusError("describe_table", r.HTTPResponse)
+		return nil, statusError("describe_table", r.HTTPResponse, r.Body)
 	}
 }
 
@@ -903,7 +904,7 @@ func (d *DashaClient) TableDescribePartitions(
 	}
 
 	if r.JSON200 == nil {
-		return nil, statusError("describe_table", r.HTTPResponse)
+		return nil, statusError("describe_table", r.HTTPResponse, r.Body)
 	}
 
 	return *r.JSON200, nil
@@ -918,7 +919,7 @@ func (d *DashaClient) TableDescribeRowEstimate(ctx context.Context, cluster, ins
 		return nil, wrapErr("describe_table", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "describe_table")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "describe_table")
 }
 
 // TableDescribeVacuumStats returns autovacuum/analyze stats for one table.
@@ -930,7 +931,7 @@ func (d *DashaClient) TableDescribeVacuumStats(ctx context.Context, cluster, ins
 		return nil, wrapErr("describe_table", err)
 	}
 
-	return pick(r.JSON200, r.HTTPResponse, "describe_table")
+	return pick(r.JSON200, r.HTTPResponse, r.Body, "describe_table")
 }
 
 // SearchLogs searches PostgreSQL / connection-pooler logs of a cluster over a
@@ -965,7 +966,7 @@ func (d *DashaClient) SearchLogs(ctx context.Context, params *apiclient.GetLogsP
 	}
 
 	if r.JSON200 == nil {
-		return nil, statusError("search_logs", r.HTTPResponse)
+		return nil, statusError("search_logs", r.HTTPResponse, r.Body)
 	}
 
 	compactDedupFields(r.JSON200, params.ClusterName)
@@ -986,7 +987,7 @@ func (d *DashaClient) LogInsights(ctx context.Context, p *apiclient.GetLogsInsig
 	}
 
 	if r.JSON200 == nil {
-		return nil, planLogsError("plan_insights", r.HTTPResponse)
+		return nil, planLogsError("plan_insights", r.HTTPResponse, r.Body)
 	}
 
 	return r.JSON200, nil
@@ -1000,7 +1001,7 @@ func (d *DashaClient) LogPlans(ctx context.Context, p *apiclient.GetLogsPlansPar
 	}
 
 	if r.JSON200 == nil {
-		return nil, planLogsError("query_plans", r.HTTPResponse)
+		return nil, planLogsError("query_plans", r.HTTPResponse, r.Body)
 	}
 
 	return r.JSON200, nil
@@ -1020,7 +1021,7 @@ func (d *DashaClient) LogPlansCompare(
 			return nil, scanGoneError(*p.ScanId)
 		}
 
-		return nil, planLogsError("plan_regressions", r.HTTPResponse)
+		return nil, planLogsError("plan_regressions", r.HTTPResponse, r.Body)
 	}
 
 	return r.JSON200, nil
@@ -1034,7 +1035,7 @@ func (d *DashaClient) LogScan(ctx context.Context, op string, id uuid.UUID) (*ap
 	}
 
 	if r.JSON200 == nil {
-		return nil, scanError(op, id, r.HTTPResponse)
+		return nil, scanError(op, id, r.HTTPResponse, r.Body)
 	}
 
 	return r.JSON200, nil
@@ -1050,7 +1051,7 @@ func (d *DashaClient) LogScanGroups(
 	}
 
 	if r.JSON200 == nil {
-		return nil, scanError("query_plans", id, r.HTTPResponse)
+		return nil, scanError("query_plans", id, r.HTTPResponse, r.Body)
 	}
 
 	return r.JSON200, nil
@@ -1068,7 +1069,7 @@ func (d *DashaClient) LogScanGroup(ctx context.Context, id uuid.UUID, ord int) (
 				"query_plans(scan_id) lists the groups it holds", id, ord)
 		}
 
-		return nil, scanError("query_plans", id, r.HTTPResponse)
+		return nil, scanError("query_plans", id, r.HTTPResponse, r.Body)
 	}
 
 	return r.JSON200, nil
@@ -1076,9 +1077,9 @@ func (d *DashaClient) LogScanGroup(ctx context.Context, id uuid.UUID, ord int) (
 
 // scanError is not errNotFound: a missing snapshot is resolved by scanning
 // again, never by another cluster name.
-func scanError(op string, id uuid.UUID, resp *http.Response) error {
+func scanError(op string, id uuid.UUID, resp *http.Response, body []byte) error {
 	if resp == nil {
-		return statusError(op, resp)
+		return statusError(op, resp, body)
 	}
 
 	switch resp.StatusCode {
@@ -1091,7 +1092,7 @@ func scanError(op string, id uuid.UUID, resp *http.Response) error {
 		return fmt.Errorf("dasha: invalid parameters for %s (400) — e.g. a query_id that is not an integer or an ord below 1", op)
 	}
 
-	return statusError(op, resp)
+	return statusError(op, resp, body)
 }
 
 func scanGoneError(id uuid.UUID) error {
@@ -1099,9 +1100,9 @@ func scanGoneError(id uuid.UUID) error {
 		"restart of the snapshot daemon, or log_insights is disabled; call plan_insights again for a fresh scan_id", id)
 }
 
-func planLogsError(op string, resp *http.Response) error {
+func planLogsError(op string, resp *http.Response, body []byte) error {
 	if resp == nil {
-		return statusError(op, resp)
+		return statusError(op, resp, body)
 	}
 
 	switch resp.StatusCode {
@@ -1121,7 +1122,7 @@ func planLogsError(op string, resp *http.Response) error {
 		return fmt.Errorf("dasha: %s timed out before reading anything (504) — narrow the window or pass host", op)
 	}
 
-	return statusError(op, resp)
+	return statusError(op, resp, body)
 }
 
 type logGroups struct {
@@ -1306,16 +1307,16 @@ func wrapErr(op string, err error) error {
 
 // pick returns the 200 payload, or a mapped error when it is absent. Call only
 // after the transport error has been checked (so the response is non-nil).
-func pick[T any](payload *T, resp *http.Response, op string) (any, error) {
+func pick[T any](payload *T, resp *http.Response, body []byte, op string) (any, error) {
 	if payload == nil {
-		return nil, statusError(op, resp)
+		return nil, statusError(op, resp, body)
 	}
 
 	return payload, nil
 }
 
 // statusError maps a non-200 Dasha response to a message an LLM can act on.
-func statusError(op string, resp *http.Response) error {
+func statusError(op string, resp *http.Response, body []byte) error {
 	code := 0
 	if resp != nil {
 		code = resp.StatusCode
@@ -1337,6 +1338,10 @@ func statusError(op string, resp *http.Response) error {
 	case http.StatusTooManyRequests:
 		return fmt.Errorf("dasha: rate limited (429) on %s — pause before retrying instead of calling again immediately", op)
 	case http.StatusServiceUnavailable:
+		if reason, ok := unavailableReason(body); ok {
+			return instanceUnavailableError(op, reason)
+		}
+
 		if ra := resp.Header.Get("Retry-After"); ra != "" {
 			return fmt.Errorf("dasha: busy (503) on %s — retry in %s s", op, ra)
 		}
@@ -1344,5 +1349,40 @@ func statusError(op string, resp *http.Response) error {
 		return fmt.Errorf("dasha: busy (503) on %s — retry later", op)
 	default:
 		return fmt.Errorf("dasha: %s returned status %d", op, code)
+	}
+}
+
+// Not the generated JSON503: only the operations that declare the 503 have it.
+// Fleet health's 503 has no reason and means Dasha is busy.
+func unavailableReason(body []byte) (apiclient.InstanceUnavailableReason, bool) {
+	var v struct {
+		Reason apiclient.InstanceUnavailableReason `json:"reason"`
+	}
+
+	if json.Unmarshal(body, &v) != nil || v.Reason == "" {
+		return "", false
+	}
+
+	return v.Reason, true
+}
+
+// instanceUnavailableError says what to do instead of retrying: an instance
+// that is down will not come back within an agent's retry loop.
+func instanceUnavailableError(op string, reason apiclient.InstanceUnavailableReason) error {
+	switch reason {
+	case apiclient.InstanceUnavailableStartingUp:
+		return fmt.Errorf("dasha: instance unavailable (503) on %s: starting up — the instance is starting, "+
+			"shutting down or recovering (a replica restored from a backup can take minutes to hours); "+
+			"do not retry right away, tell the user and come back to it later", op)
+	case apiclient.InstanceUnavailableTooManyConnections:
+		return fmt.Errorf("dasha: instance unavailable (503) on %s: out of connections — max_connections is "+
+			"exhausted by other sessions; retrying will not help until the load drops, tell the user to check "+
+			"the connection count and the pooler", op)
+	case apiclient.InstanceUnavailableNotResponding:
+		return fmt.Errorf("dasha: instance unavailable (503) on %s: not responding — the instance refuses or "+
+			"does not answer connections; retrying will not help until it is started or reachable again, "+
+			"tell the user to check the host", op)
+	default:
+		return fmt.Errorf("dasha: instance unavailable (503) on %s", op)
 	}
 }
