@@ -75,12 +75,6 @@ C — counter, G — gauge, H — histogram.
 login page counts as `unauthenticated`. The `activity/profile` long poll lasts minutes, so the dashboard leaves
 it out of p95.
 
-When an instance is unavailable (starting up, recovering, out of `max_connections`, or not answering
-connections), the API answers 503 and logs at `warn`, instead of 500 and `error` as before. Alerts on
-`level=error` in the logs no longer catch these cases. `dasha_http_requests_total` still counts them as
-`5xx`, but it does not tell which cluster failed. To alert on an unavailable cluster, use
-`dasha_cluster_errors_total{kind="connect"}`.
-
 ### Pools and clusters
 
 | Metric | Type | Labels | Meaning |
