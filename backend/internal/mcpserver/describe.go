@@ -13,9 +13,10 @@ import (
 const partitionFloor = 5
 
 var (
-	errObjectLocked = errors.New("dasha: table locked (423)")
-	errQueryTimeout = errors.New("dasha: query timed out (504)")
-	errBloatFailed  = errors.New("dasha: bloat scan failed")
+	errObjectLocked        = errors.New("dasha: table locked (423)")
+	errQueryTimeout        = errors.New("dasha: query timed out (504)")
+	errBloatFailed         = errors.New("dasha: bloat scan failed")
+	errInstanceUnavailable = errors.New("dasha: instance unavailable (503)")
 )
 
 const (
@@ -23,6 +24,7 @@ const (
 	bloatNotAHeap          = "not_a_heap"
 	bloatLockTimeout       = "lock_timeout"
 	bloatTimeout           = "timeout"
+	bloatInstanceDown      = "instance_unavailable"
 	bloatError             = "error"
 )
 
@@ -125,6 +127,9 @@ func bloatFailure(err error) *bloatUnavailable {
 	case errors.Is(err, errQueryTimeout):
 		u.Unavailable = bloatTimeout
 		u.Hint = "pgstattuple_approx did not finish in time on this table"
+	case errors.Is(err, errInstanceUnavailable):
+		u.Unavailable = bloatInstanceDown
+		u.Hint = "the instance is not accepting connections; detail says why"
 	case errors.Is(err, errBloatFailed):
 		u.Hint = "pgstattuple_approx failed: the pgstattuple extension may be missing in this database or " +
 			"not executable by the monitoring role; Dasha's log holds the cause"

@@ -17,6 +17,8 @@ import (
 	"github.com/dbulashev/dasha/internal/testinfra/pgfake"
 )
 
+const protocolViolationCode = "08P01"
+
 func TestInstanceUnavailable(t *testing.T) {
 	t.Parallel()
 
@@ -27,11 +29,13 @@ func TestInstanceUnavailable(t *testing.T) {
 	}{
 		// At connect, through getPool.
 		{"connect 57P03", startupReject(cannotConnectNowCode), UnavailableStartingUp},
+		{"connect 57P01", startupReject(adminShutdownCode), UnavailableStartingUp},
+		{"connect 57P02", startupReject(crashShutdownCode), UnavailableStartingUp},
 		{"connect 53300", startupReject(tooManyConnectionsCode), UnavailableNoConnections},
 		{"connect 28P01", startupReject(invalidPasswordCode), 0},
 		{"connect 28000", startupReject(invalidAuthorizationSpecCode), 0},
 		{"connect 3D000", startupReject("3D000"), 0},
-		{"connect 08P01", startupReject(protocolViolationCode), UnavailableNotResponding},
+		{"connect 08P01", startupReject(protocolViolationCode), 0}, // PgBouncer: also a wrong password
 		{"connect 08006", startupReject(connectionFailureCode), UnavailableNotResponding},
 		{"connect refused", func(t *testing.T) error {
 			return clusterPing(t.Context(), t, "postgres://dasha@"+pgfake.ClosedAddr(t)+"/postgres?sslmode=disable")
@@ -56,8 +60,8 @@ func TestInstanceUnavailable(t *testing.T) {
 		{"dns timeout", lookupFails(&net.DNSError{Err: "i/o timeout", Name: "db.example", IsTimeout: true}), 0},
 
 		// Mid-query.
-		{"query 57P01", queryFail(adminShutdownCode), UnavailableStartingUp},
-		{"query 57P02", queryFail(crashShutdownCode), UnavailableStartingUp},
+		{"query 57P01", queryFail(adminShutdownCode), 0},
+		{"query 57P02", queryFail(crashShutdownCode), 0},
 		{"query 57P03", queryFail(cannotConnectNowCode), UnavailableStartingUp},
 		{"query 53300", queryFail(tooManyConnectionsCode), UnavailableNoConnections},
 		{"query 28P01", queryFail(invalidPasswordCode), 0},
@@ -71,8 +75,8 @@ func TestInstanceUnavailable(t *testing.T) {
 		{"storage connect 57P03", func(t *testing.T) error {
 			return storagePing(t, pgfake.RejectStartup(t, cannotConnectNowCode).DSN("disable"))
 		}, 0},
-		{"storage connect 08P01", func(t *testing.T) error {
-			return storagePing(t, pgfake.RejectStartup(t, protocolViolationCode).DSN("disable"))
+		{"storage connect 08006", func(t *testing.T) error {
+			return storagePing(t, pgfake.RejectStartup(t, connectionFailureCode).DSN("disable"))
 		}, 0},
 		{"storage connect refused", func(t *testing.T) error {
 			return storagePing(t, "postgres://dasha@"+pgfake.ClosedAddr(t)+"/postgres?sslmode=disable")

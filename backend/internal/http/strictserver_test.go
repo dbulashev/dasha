@@ -50,13 +50,15 @@ func TestMapDatabaseError(t *testing.T) {
 			wantCode: http.StatusServiceUnavailable, wantReason: serverhttp.InstanceUnavailableStartingUp,
 		},
 		{
-			name: "shutdown is 503", err: pgErr("57P01"),
+			name: "shutdown at connect is 503",
+			err: func(t *testing.T) error {
+				return clusterConnectErr(t, pgfake.RejectStartup(t, "57P01").DSN("disable"))
+			},
 			wantCode: http.StatusServiceUnavailable, wantReason: serverhttp.InstanceUnavailableStartingUp,
 		},
-		{
-			name: "crash shutdown is 503", err: pgErr("57P02"),
-			wantCode: http.StatusServiceUnavailable, wantReason: serverhttp.InstanceUnavailableStartingUp,
-		},
+		// It may be storage's connection that was terminated.
+		{name: "shutdown mid-query is not mapped", err: pgErr("57P01")},
+		{name: "crash shutdown mid-query is not mapped", err: pgErr("57P02")},
 		{
 			name: "too many connections is 503", err: pgErr("53300"),
 			wantCode: http.StatusServiceUnavailable, wantReason: serverhttp.InstanceUnavailableTooManyConnections,
@@ -249,7 +251,6 @@ func TestWritePIIError(t *testing.T) {
 		&pgconn.PgError{Code: "42P01", Message: "relation \"pii_catalog_column\" does not exist"}) //nolint:exhaustruct
 	timeoutErr := fmt.Errorf("GetPiiCatalogStatus | %w",
 		&pgconn.PgError{Code: "57014", Message: "canceling statement due to statement timeout"}) //nolint:exhaustruct
-	// Storage restarting mid-query looks like an instance shutting down.
 	shutdownErr := fmt.Errorf("GetPiiCatalogStatus | %w",
 		&pgconn.PgError{Severity: "FATAL", Code: "57P01", Message: "terminating connection due to administrator command"}) //nolint:exhaustruct
 

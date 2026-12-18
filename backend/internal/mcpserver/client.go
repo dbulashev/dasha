@@ -1371,18 +1371,18 @@ func unavailableReason(body []byte) (apiclient.InstanceUnavailableReason, bool) 
 func instanceUnavailableError(op string, reason apiclient.InstanceUnavailableReason) error {
 	switch reason {
 	case apiclient.InstanceUnavailableStartingUp:
-		return fmt.Errorf("dasha: instance unavailable (503) on %s: starting up — the instance is starting, "+
+		return fmt.Errorf("%w on %s: starting up — the instance is starting, "+
 			"shutting down or recovering (a replica restored from a backup can take minutes to hours); "+
-			"do not retry right away, tell the user and come back to it later", op)
+			"do not retry right away, tell the user and come back to it later", errInstanceUnavailable, op)
 	case apiclient.InstanceUnavailableTooManyConnections:
-		return fmt.Errorf("dasha: instance unavailable (503) on %s: out of connections — max_connections is "+
+		return fmt.Errorf("%w on %s: out of connections — max_connections is "+
 			"exhausted by other sessions; retrying will not help until the load drops, tell the user to check "+
-			"the connection count and the pooler", op)
+			"the connection count and the pooler", errInstanceUnavailable, op)
 	case apiclient.InstanceUnavailableNotResponding:
-		return fmt.Errorf("dasha: instance unavailable (503) on %s: not responding — the instance refuses or "+
+		return fmt.Errorf("%w on %s: not responding — the instance refuses or "+
 			"does not answer connections; retrying will not help until it is started or reachable again, "+
-			"tell the user to check the host", op)
+			"tell the user to check the host", errInstanceUnavailable, op)
 	default:
-		return fmt.Errorf("dasha: instance unavailable (503) on %s", op)
+		return fmt.Errorf("%w on %s", errInstanceUnavailable, op)
 	}
 }

@@ -23,13 +23,11 @@ const (
 	crashShutdownCode = "57P02"
 )
 
-// SQLSTATEs a pooler in front of the instance (PgBouncer, Odyssey) answers a
-// login with when it cannot reach the server behind it. Mid-query they mean
-// something else, so only a cluster connect counts.
-const (
-	protocolViolationCode = "08P01"
-	connectionFailureCode = "08006"
-)
+// connectionFailureCode is what Odyssey answers a login with when it cannot
+// reach the server behind it. Mid-query it means something else, so only a
+// cluster connect counts. PgBouncer's 08P01 is not used: it also means a wrong
+// password.
+const connectionFailureCode = "08006"
 
 // SQLSTATEs that separate "this role may not look" and "this server has no such
 // object" from a genuine failure.
@@ -69,9 +67,9 @@ func IsLockTimeout(err error) bool {
 type Unavailability uint8
 
 const (
-	UnavailableStartingUp    Unavailability = iota + 1 // 57P03, 57P01, 57P02
+	UnavailableStartingUp    Unavailability = iota + 1 // 57P03; 57P01, 57P02 at connect
 	UnavailableNoConnections                           // 53300
-	UnavailableNotResponding                           // refused, unreachable, connect timeout, pooler's 08P01, 08006
+	UnavailableNotResponding                           // refused, unreachable, connect timeout, pooler's 08006
 )
 
 // A failed connect to storage never qualifies: then Dasha itself is down, not
@@ -91,11 +89,19 @@ func InstanceUnavailable(err error) (Unavailability, bool) {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
 		switch pgErr.Code {
-		case cannotConnectNowCode, adminShutdownCode, crashShutdownCode:
+		case cannotConnectNowCode:
 			return UnavailableStartingUp, true
 		case tooManyConnectionsCode:
 			return UnavailableNoConnections, true
-		case protocolViolationCode, connectionFailureCode:
+		// Mid-query a shutdown may be storage's: nothing tells its pool from a
+		// cluster's there.
+		case adminShutdownCode, crashShutdownCode:
+			if !connecting {
+				return 0, false
+			}
+
+			return UnavailableStartingUp, true
+		case connectionFailureCode:
 			if !connecting {
 				return 0, false
 			}
