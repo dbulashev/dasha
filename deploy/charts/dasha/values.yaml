@@ -417,7 +417,7 @@ backend:
     initialDelaySeconds: 2
     periodSeconds: 5
     timeoutSeconds: 3
-    failureThreshold: 1
+    failureThreshold: 3
   livenessProbe:
     initialDelaySeconds: 10
     periodSeconds: 15
