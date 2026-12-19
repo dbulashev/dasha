@@ -1,7 +1,5 @@
-// Package hotobjects defines the domain model of the hot-tables/indexes
-// feature: daily per-host delta snapshots stored as an exact top-N per metric
-// class plus a histogram of the tail — the same trick PostgreSQL statistics
-// use (MCV list + histogram) applied to activity counters.
+// Package hotobjects stores daily activity deltas as an exact top-N per class
+// plus a tail histogram, like MCV list + histogram in pg_stats.
 package hotobjects
 
 import (
@@ -10,7 +8,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// Kind discriminates tables from indexes in storage rows.
 type Kind string
 
 const (
@@ -18,8 +15,7 @@ const (
 	KindIndex Kind = "i"
 )
 
-// Class is an activity class; each class keeps its own top, the way pg_stats
-// keeps per-column statistics.
+// Each class keeps its own top.
 type Class string
 
 const (
@@ -28,19 +24,15 @@ const (
 	ClassIO     Class = "io"
 )
 
-// TableClasses lists classes tracked for tables.
 var TableClasses = []Class{ClassReads, ClassWrites, ClassIO}
 
-// IndexClasses lists classes tracked for indexes. PostgreSQL keeps no
-// per-index write counters, so indexes have no writes class.
+// No writes: PostgreSQL keeps no per-index write counters.
 var IndexClasses = []Class{ClassReads, ClassIO}
 
-// Counters is a set of raw counters keyed by pg_stat column name. The same
-// shape carries cumulatives (anchors) and deltas (snapshots).
+// Keyed by pg_stat column; holds cumulatives (anchors) or deltas (snapshots).
 type Counters map[string]int64
 
-// AnchorRow is one object's cumulative sample on one host — the working state
-// deltas are computed against, overwritten on every snapshot.
+// Cumulative sample that deltas are computed against; overwritten on every snapshot.
 type AnchorRow struct {
 	Instance   string
 	Kind       Kind
@@ -50,10 +42,8 @@ type AnchorRow struct {
 	CapturedAt time.Time
 	StatsReset *time.Time
 	SizeBytes  int64
-	// PartSig fingerprints the set of leaf partitions summed into this row.
-	//  A delta is measurable only against an
-	// anchor carrying the same signature — a change means a partition was
-	// added/dropped/repartitioned and the summed counters are not comparable.
+	// Fingerprint of the leaf partitions summed into this row; a delta needs
+	// the anchor's signature to match, otherwise the sums are not comparable.
 	PartSig  string
 	Counters Counters
 	// QuietSince is when snapshots began confirming no writes on this host;
@@ -61,59 +51,47 @@ type AnchorRow struct {
 	QuietSince *time.Time
 }
 
-// HostWindow is one host's delta window within a snapshot.
 type HostWindow struct {
 	From     time.Time `json:"from"`
 	To       time.Time `json:"to"`
 	Complete bool      `json:"complete"`
-	// StatsReset is the host's pg_stat_database.stats_reset at capture time —
-	// the epoch marker: a change between snapshots invalidates the interval.
+	// A change between snapshots invalidates the interval.
 	StatsReset *time.Time `json:"stats_reset,omitempty"`
 	// ObservedSince is when this host's unbroken primary observation began; nil on a standby.
 	ObservedSince *time.Time `json:"observed_since,omitempty"`
 }
 
-// Histogram describes the tail (objects outside the top) of one kind within
-// one class: enough to compute coverage honesty and project any object's
-// live delta onto a percentile.
+// Tail (objects outside the top) of one kind within one class.
 type Histogram struct {
-	// Deciles are the 10th..90th percentiles of the class ranking key — the
-	// uniform density grid the UI draws as bars.
+	// 10th..90th percentiles of RankKey; the UI draws them as bars.
 	Deciles []float64 `json:"deciles"`
-	// Upper are extra upper-tail quantiles (P95, P99) at hotUpperProbs. Table
-	// activity is long-tailed: almost all signal sits above P90, where equal
-	// deciles have no resolution. These points let Percentile interpolate the
-	// top of the tail instead of saturating every object above P90 at one value.
+	// P95, P99: activity is long-tailed, and above P90 deciles have no resolution.
 	Upper []float64 `json:"upper"`
 	Count int       `json:"count"`
 	Sum   int64     `json:"sum"`
 	Max   int64     `json:"max"`
 }
 
-// KindHistogram splits a class histogram by object kind. Writes has no index
-// part (no per-index write counters).
+// Writes has no index part.
 type KindHistogram struct {
 	Tables  *Histogram `json:"tables,omitempty"`
 	Indexes *Histogram `json:"indexes,omitempty"`
 }
 
-// KindRatio is a per-kind coverage ratio: sum(top)/sum(all), 0..1.
+// sum(top)/sum(all), 0..1.
 type KindRatio struct {
 	Tables  float64 `json:"tables"`
 	Indexes float64 `json:"indexes"`
 }
 
-// HostDelta is one host's contribution to a top entry.
 type HostDelta struct {
 	Complete bool `json:"complete"`
-	// InRecovery marks a standby — read activity seen only here is invisible
-	// from the primary's counters.
+	// Reads on a standby are invisible in the primary's counters.
 	InRecovery bool     `json:"in_recovery"`
 	Delta      Counters `json:"delta"`
 }
 
-// TopEntry is one object in the top of one class. Delta is the cluster-wide
-// sum over hosts with a valid delta; PerHost keeps the breakdown.
+// Delta is the sum over hosts with a valid delta.
 type TopEntry struct {
 	Rank      int
 	Kind      Kind
@@ -126,7 +104,6 @@ type TopEntry struct {
 	PerHost   map[string]HostDelta
 }
 
-// Snapshot is one daily hot-objects capture for a cluster×database.
 type Snapshot struct {
 	ID           uuid.UUID
 	ClusterName  string
@@ -139,7 +116,6 @@ type Snapshot struct {
 	Top          []TopEntry
 }
 
-// HistoryEntry is one appearance of an object in a stored top.
 type HistoryEntry struct {
 	CapturedAt time.Time
 	Class      Class
@@ -148,15 +124,13 @@ type HistoryEntry struct {
 	Delta      Counters
 }
 
-// ObjectRef names one object within a kind. A struct key rather than
-// schema+"."+object: "a.b"+"c" and "a"+"b.c" must not collide.
+// Struct key, not schema+"."+object: "a.b"+"c" and "a"+"b.c" would collide.
 type ObjectRef struct {
 	Schema string
 	Object string
 }
 
-// WindowDays is the longest complete host window in days — the normalization
-// base for per-day rates. Zero when no host has a complete window.
+// Longest complete host window: the base for per-day rates.
 func (s *Snapshot) WindowDays() float64 {
 	var maxDays float64
 
@@ -173,8 +147,6 @@ func (s *Snapshot) WindowDays() float64 {
 	return maxDays
 }
 
-// Histogram returns the tail histogram of one kind within a class; nil when
-// the snapshot has none (indexes in the writes class, or an empty tail).
 func (s *Snapshot) Histogram(kind Kind, class Class) *Histogram {
 	h := s.Histograms[class]
 	if kind == KindIndex {

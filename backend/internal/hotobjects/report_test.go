@@ -189,10 +189,7 @@ func topOf(s Snapshot, class Class) []TopEntry {
 func TestBuildSnapshot_PartSigChangeSkips(t *testing.T) {
 	reset := ts(0)
 
-	// Hash rollup is done in SQL, so BuildSnapshot sees already-summed rows. The
-	// only partition concern left here is churn: when the leaf set summed into a
-	// target changes, its part_sig changes and the interval must be skipped —
-	// even though the summed counters still look monotonic.
+	// A changed leaf set must skip the interval even if the sums look monotonic.
 	anchors := anchorsOf(ts(1), &reset,
 		sigRow(tableRow("public", "events", 100, Counters{"seq_tup_read": 100}), "sigA"),
 		sigRow(tableRow("public", "orders", 100, Counters{"seq_tup_read": 100}), "sigX"),
@@ -233,9 +230,7 @@ func TestBuildSnapshot_ZeroActivityNeverTops(t *testing.T) {
 		tableRow("public", "idle_b", 100, Counters{"seq_tup_read": 5}),
 	}}
 
-	// topN is larger than the number of active objects: the idle ones must NOT
-	// pad the top ("in the hot top" while doing nothing) — they belong to the
-	// tail histogram.
+	// topN exceeds the active objects: idle ones must go to the tail, not the top.
 	snap := BuildSnapshot("c1", "db", ts(25), []BuildInput{{Sample: sample, Anchors: anchors}}, nil, 10)
 
 	top := topOf(snap, ClassReads)
@@ -270,8 +265,7 @@ func TestHistogramPercentile(t *testing.T) {
 		Max:     30,
 	}
 
-	// Continuous, interpolated across the (0,0) → deciles → P95/P99 → (1.0, Max)
-	// ladder — not the old ten discrete steps.
+	// Interpolated across (0,0) → deciles → P95/P99 → (1.0, Max).
 	assert.InDelta(t, 0.05, h.Percentile(0.5), 1e-9, "half-way into the first decile")
 	assert.InDelta(t, 0.50, h.Percentile(5), 1e-9, "on the P50 boundary")
 	assert.InDelta(t, 0.97, h.Percentile(16), 1e-9, "upper tail resolves between P95 and P99")
