@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ApiError, assertOk, featureUnavailableReason } from '../api'
+import { ApiError, assertOk, featureUnavailableReason, instanceUnavailableReason } from '../api'
 
 function errorOf(status: number, data: unknown): unknown {
   try {
@@ -26,5 +26,23 @@ describe('featureUnavailableReason', () => {
     expect(featureUnavailableReason(errorOf(500, {}), 'no_storage')).toBeNull()
     expect(featureUnavailableReason(new Error('x'), 'no_storage')).toBeNull()
     expect(errorOf(404, { message: 'nope' })).toBeInstanceOf(ApiError)
+  })
+})
+
+describe('instanceUnavailableReason', () => {
+  it('reads the reason of a 503', () => {
+    expect(instanceUnavailableReason(errorOf(503, { message: 'm', reason: 'starting_up' }))).toBe('starting_up')
+    expect(instanceUnavailableReason(errorOf(503, { message: 'm', reason: 'not_responding' }))).toBe('not_responding')
+  })
+
+  it('gives null for a 503 without a known reason', () => {
+    expect(instanceUnavailableReason(errorOf(503, { message: 'busy' }))).toBeNull()
+    expect(instanceUnavailableReason(errorOf(503, { message: 'm', reason: 'on_fire' }))).toBeNull()
+    expect(instanceUnavailableReason(errorOf(503, null))).toBeNull()
+  })
+
+  it('ignores other errors', () => {
+    expect(instanceUnavailableReason(errorOf(500, { reason: 'starting_up' }))).toBeNull()
+    expect(instanceUnavailableReason(new Error('x'))).toBeNull()
   })
 })

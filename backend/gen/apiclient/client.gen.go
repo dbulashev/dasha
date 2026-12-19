@@ -164,6 +164,13 @@ const (
 	IndexVerdictVerdictUsed             IndexVerdictVerdict = "used"
 )
 
+// Defines values for InstanceUnavailableReason.
+const (
+	InstanceUnavailableNotResponding      InstanceUnavailableReason = "not_responding"
+	InstanceUnavailableStartingUp         InstanceUnavailableReason = "starting_up"
+	InstanceUnavailableTooManyConnections InstanceUnavailableReason = "too_many_connections"
+)
+
 // Defines values for LogCategoryCode.
 const (
 	LogCategoryCodeAuthentication  LogCategoryCode = "authentication"
@@ -1761,6 +1768,18 @@ type InstanceInfo struct {
 	VersionFull *string `json:"VersionFull,omitempty"`
 	VersionNum  int     `json:"VersionNum"`
 }
+
+// InstanceUnavailableError defines model for InstanceUnavailableError.
+type InstanceUnavailableError struct {
+	// Message Human-readable reason the request could not be answered.
+	Message string `json:"message"`
+
+	// Reason `starting_up`: starting up, shutting down or recovering (57P03, 57P01, 57P02); `too_many_connections`: no free connection slots (53300); `not_responding`: refused, unreachable or timed out connecting.
+	Reason InstanceUnavailableReason `json:"reason"`
+}
+
+// InstanceUnavailableReason `starting_up`: starting up, shutting down or recovering (57P03, 57P01, 57P02); `too_many_connections`: no free connection slots (53300); `not_responding`: refused, unreachable or timed out connecting.
+type InstanceUnavailableReason string
 
 // InvalidConstraint defines model for InvalidConstraint.
 type InvalidConstraint struct {
@@ -3452,6 +3471,9 @@ type Scope = string
 
 // IncomparableSnapshots defines model for IncomparableSnapshots.
 type IncomparableSnapshots = ErrorMessage
+
+// InstanceUnavailable defines model for InstanceUnavailable.
+type InstanceUnavailable = InstanceUnavailableError
 
 // ObjectLocked defines model for ObjectLocked.
 type ObjectLocked = ErrorMessage
@@ -16923,6 +16945,7 @@ type GetActivityProfileResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *ActivityProfile
 	JSON400      *ErrorMessage
+	JSON503      *InstanceUnavailable
 	JSON504      *QueryTimeout
 }
 
@@ -16946,6 +16969,7 @@ type GetActivitySampleResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *ActivitySample
+	JSON503      *InstanceUnavailable
 	JSON504      *QueryTimeout
 }
 
@@ -17339,6 +17363,7 @@ type GetHealthScoreResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *HealthScore
+	JSON503      *InstanceUnavailable
 }
 
 // Status returns HTTPResponse.Status
@@ -17539,6 +17564,7 @@ type GetHealthScoreHistoryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *HealthScoreHistory
+	JSON503      *InstanceUnavailable
 }
 
 // Status returns HTTPResponse.Status
@@ -17561,6 +17587,7 @@ type GetHealthScoreRecommendationsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *HealthScoreRecommendations
+	JSON503      *InstanceUnavailable
 }
 
 // Status returns HTTPResponse.Status
@@ -17671,6 +17698,7 @@ type GetCommonSummaryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *[]CommonSummary
+	JSON503      *InstanceUnavailable
 }
 
 // Status returns HTTPResponse.Status
@@ -17847,6 +17875,7 @@ type GetDatabaseSizeResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *DatabaseSize
+	JSON503      *InstanceUnavailable
 }
 
 // Status returns HTTPResponse.Status
@@ -18045,6 +18074,7 @@ type GetIndexesAdvisorResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *IndexAdvisorReport
+	JSON503      *InstanceUnavailable
 }
 
 // Status returns HTTPResponse.Status
@@ -18353,6 +18383,7 @@ type GetIOCurrentResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *IOSnapshot
+	JSON503      *InstanceUnavailable
 }
 
 // Status returns HTTPResponse.Status
@@ -18375,6 +18406,7 @@ type GetIOHistoryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *IOHistory
+	JSON503      *InstanceUnavailable
 }
 
 // Status returns HTTPResponse.Status
@@ -18941,6 +18973,7 @@ type GetQueriesCompareResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *[]QueryCompareItem
 	JSON409      *IncomparableSnapshots
+	JSON503      *InstanceUnavailable
 }
 
 // Status returns HTTPResponse.Status
@@ -19358,6 +19391,7 @@ type GetSchemaLintResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *SchemaLintReport
+	JSON503      *InstanceUnavailable
 	JSON504      *QueryTimeout
 }
 
@@ -19381,6 +19415,7 @@ type GetSchemaLintSummaryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *[]SchemaLintDatabaseSummary
+	JSON503      *InstanceUnavailable
 	JSON504      *QueryTimeout
 }
 
@@ -19493,6 +19528,7 @@ type GetTablesDescribeResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *TableDescribe
 	JSON423      *ObjectLocked
+	JSON503      *InstanceUnavailable
 	JSON504      *QueryTimeout
 }
 
@@ -19517,6 +19553,7 @@ type GetTablesDescribeBloatResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *TableDescribeBloat
 	JSON423      *ObjectLocked
+	JSON503      *InstanceUnavailable
 	JSON504      *QueryTimeout
 }
 
@@ -19541,6 +19578,7 @@ type GetTablesDescribePartitionsResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *[]TableDescribePartition
 	JSON423      *ObjectLocked
+	JSON503      *InstanceUnavailable
 	JSON504      *QueryTimeout
 }
 
@@ -20941,6 +20979,13 @@ func ParseGetActivityProfileResponse(rsp *http.Response) (*GetActivityProfileRes
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest QueryTimeout
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -20973,6 +21018,13 @@ func ParseGetActivitySampleResponse(rsp *http.Response) (*GetActivitySampleRespo
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest QueryTimeout
@@ -21409,6 +21461,13 @@ func ParseGetHealthScoreResponse(rsp *http.Response) (*GetHealthScoreResponse, e
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	}
 
 	return response, nil
@@ -21657,6 +21716,13 @@ func ParseGetHealthScoreHistoryResponse(rsp *http.Response) (*GetHealthScoreHist
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	}
 
 	return response, nil
@@ -21682,6 +21748,13 @@ func ParseGetHealthScoreRecommendationsResponse(rsp *http.Response) (*GetHealthS
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
@@ -21812,6 +21885,13 @@ func ParseGetCommonSummaryResponse(rsp *http.Response) (*GetCommonSummaryRespons
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
@@ -22020,6 +22100,13 @@ func ParseGetDatabaseSizeResponse(rsp *http.Response) (*GetDatabaseSizeResponse,
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
@@ -22254,6 +22341,13 @@ func ParseGetIndexesAdvisorResponse(rsp *http.Response) (*GetIndexesAdvisorRespo
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
@@ -22619,6 +22713,13 @@ func ParseGetIOCurrentResponse(rsp *http.Response) (*GetIOCurrentResponse, error
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	}
 
 	return response, nil
@@ -22644,6 +22745,13 @@ func ParseGetIOHistoryResponse(rsp *http.Response) (*GetIOHistoryResponse, error
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
@@ -23407,6 +23515,13 @@ func ParseGetQueriesCompareResponse(rsp *http.Response) (*GetQueriesCompareRespo
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	}
 
 	return response, nil
@@ -23891,6 +24006,13 @@ func ParseGetSchemaLintResponse(rsp *http.Response) (*GetSchemaLintResponse, err
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest QueryTimeout
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -23923,6 +24045,13 @@ func ParseGetSchemaLintSummaryResponse(rsp *http.Response) (*GetSchemaLintSummar
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest QueryTimeout
@@ -24068,6 +24197,13 @@ func ParseGetTablesDescribeResponse(rsp *http.Response) (*GetTablesDescribeRespo
 		}
 		response.JSON423 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest QueryTimeout
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -24108,6 +24244,13 @@ func ParseGetTablesDescribeBloatResponse(rsp *http.Response) (*GetTablesDescribe
 		}
 		response.JSON423 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest QueryTimeout
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -24147,6 +24290,13 @@ func ParseGetTablesDescribePartitionsResponse(rsp *http.Response) (*GetTablesDes
 			return nil, err
 		}
 		response.JSON423 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest InstanceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest QueryTimeout

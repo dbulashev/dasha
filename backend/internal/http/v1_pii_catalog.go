@@ -137,9 +137,11 @@ func writePIIError(w http.ResponseWriter, r *http.Request, err error, logger *za
 
 	he, isHTTP := errors.AsType[*httpx.Error](err)
 
+	// The catalog reads only storage: a 503 here would blame an instance for
+	// storage restarting, so it stays a 500 below.
 	switch dbErr := mapDatabaseError(err); {
-	case dbErr != nil:
-		status, body = dbErr.Code, piiError(serverhttp.PiiCatalogErrTimeout, dbErr.Message)
+	case dbErr != nil && dbErr.reason == "":
+		status, body = dbErr.code, piiError(serverhttp.PiiCatalogErrTimeout, dbErr.message)
 		logger.Warn("request did not complete",
 			zap.Int("status", status),
 			zap.String("route", httpx.Pattern(r)),

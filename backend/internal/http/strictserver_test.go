@@ -21,71 +21,182 @@ import (
 	"github.com/dbulashev/dasha/internal/auth"
 	"github.com/dbulashev/dasha/internal/config"
 	"github.com/dbulashev/dasha/internal/httpx"
+	"github.com/dbulashev/dasha/internal/testinfra/pgfake"
+	"github.com/dbulashev/dasha/internal/version"
 )
 
 func TestMapDatabaseError(t *testing.T) {
 	t.Parallel()
 
-	// Both cases arrive wrapped in the repository's error chain, which is the
-	// only form the error handler ever sees.
-	lockErr := fmt.Errorf("GetTablesDescribe | scan | %w",
-		&pgconn.PgError{Code: "55P03", Message: "canceled on lock timeout"}) //nolint:exhaustruct
-	timeoutErr := fmt.Errorf("GetTablesDescribe | getTablesDescribeMetadata | scan | %w",
-		context.DeadlineExceeded)
-	statementTimeoutErr := fmt.Errorf("getQueriesReport | %w",
-		&pgconn.PgError{Code: "57014", Message: "canceling statement due to statement timeout"}) //nolint:exhaustruct
+	// The handler only ever sees errors wrapped by the repository.
+	wrapped := func(err error) func(*testing.T) error {
+		return func(*testing.T) error { return fmt.Errorf("GetTablesDescribe | scan | %w", err) }
+	}
+	pgErr := func(code string) func(*testing.T) error {
+		return wrapped(&pgconn.PgError{Severity: "FATAL", Code: code, Message: code}) //nolint:exhaustruct
+	}
 
 	tests := []struct {
-		name     string
-		err      error
-		wantCode int
+		name       string
+		err        func(*testing.T) error
+		wantCode   int // 0: not mapped
+		wantReason serverhttp.InstanceUnavailableReason
 	}{
-		{name: "lock timeout is 423", err: lockErr, wantCode: http.StatusLocked},
-		{name: "deadline is 504", err: timeoutErr, wantCode: http.StatusGatewayTimeout},
-		{name: "statement_timeout is 504", err: statementTimeoutErr, wantCode: http.StatusGatewayTimeout},
-		{name: "client disconnect is not mapped", err: context.Canceled, wantCode: 0},
-		{name: "other database error is not mapped", err: errors.New("syntax error"), wantCode: 0},
+		{name: "lock timeout is 423", err: pgErr("55P03"), wantCode: http.StatusLocked},
+		{name: "deadline is 504", err: wrapped(context.DeadlineExceeded), wantCode: http.StatusGatewayTimeout},
+		{name: "statement_timeout is 504", err: pgErr("57014"), wantCode: http.StatusGatewayTimeout},
 		{
-			name: "unrelated SQLSTATE is not mapped",
-			err: fmt.Errorf("scan | %w",
-				&pgconn.PgError{Code: "42P01", Message: "relation does not exist"}), //nolint:exhaustruct
-			wantCode: 0,
+			name: "starting up is 503", err: pgErr("57P03"),
+			wantCode: http.StatusServiceUnavailable, wantReason: serverhttp.InstanceUnavailableStartingUp,
 		},
+		{
+			name: "shutdown at connect is 503",
+			err: func(t *testing.T) error {
+				return clusterConnectErr(t, pgfake.RejectStartup(t, "57P01").DSN("disable"))
+			},
+			wantCode: http.StatusServiceUnavailable, wantReason: serverhttp.InstanceUnavailableStartingUp,
+		},
+		// It may be storage's connection that was terminated.
+		{name: "shutdown mid-query is not mapped", err: pgErr("57P01")},
+		{name: "crash shutdown mid-query is not mapped", err: pgErr("57P02")},
+		{
+			name: "too many connections is 503", err: pgErr("53300"),
+			wantCode: http.StatusServiceUnavailable, wantReason: serverhttp.InstanceUnavailableTooManyConnections,
+		},
+		{
+			name: "connect refused is 503",
+			err: func(t *testing.T) error {
+				return clusterConnectErr(t, "postgres://dasha@"+pgfake.ClosedAddr(t)+"/postgres?sslmode=disable")
+			},
+			wantCode: http.StatusServiceUnavailable, wantReason: serverhttp.InstanceUnavailableNotResponding,
+		},
+		{
+			name: "connect timeout is 503, not 504",
+			err: func(t *testing.T) error {
+				return clusterConnectErr(t, pgfake.Silent(t).DSN("disable"))
+			},
+			wantCode: http.StatusServiceUnavailable, wantReason: serverhttp.InstanceUnavailableNotResponding,
+		},
+		{
+			name: "connect 28P01 is not mapped",
+			err: func(t *testing.T) error {
+				return clusterConnectErr(t, pgfake.RejectStartup(t, "28P01").DSN("disable"))
+			},
+		},
+		{name: "28P01 is not mapped", err: pgErr("28P01")},
+		{name: "28000 is not mapped", err: pgErr("28000")},
+		{name: "3D000 is not mapped", err: pgErr("3D000")},
+		{name: "client disconnect is not mapped", err: wrapped(context.Canceled)},
+		{name: "other database error is not mapped", err: wrapped(errors.New("syntax error"))},
+		{name: "unrelated SQLSTATE is not mapped", err: pgErr("42P01")},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			assertMapped(t, mapDatabaseError(tt.err), tt.wantCode, tt.err)
+
+			got := mapDatabaseError(tt.err(t))
+			if tt.wantCode == 0 {
+				assert.Nil(t, got)
+
+				return
+			}
+
+			require.NotNil(t, got)
+			assert.Equal(t, tt.wantCode, got.code)
+			assert.Equal(t, tt.wantReason, got.reason)
+			assert.NotEmpty(t, got.message)
 		})
 	}
 }
 
-// assertMapped checks one mapping result: wantCode 0 means the error is none of
-// the handler's business and must pass through unmapped.
-func assertMapped(t *testing.T, got *httpx.Error, wantCode int, src error) {
+// clusterConnectErr connects the way a cluster pool does: getPool stamps this
+// application_name, and InstanceUnavailable tells cluster connects by it.
+func clusterConnectErr(t *testing.T, dsn string) error {
 	t.Helper()
 
-	if wantCode == 0 {
-		if got != nil {
-			t.Fatalf("expected no mapping, got %d", got.Code)
-		}
+	cfg, err := pgconn.ParseConfig(dsn)
+	require.NoError(t, err)
 
-		return
+	cfg.RuntimeParams["application_name"] = fmt.Sprintf("dasha %s %s", version.GetBuildNumber(), version.GetBuildDate())
+	cfg.ConnectTimeout = 200 * time.Millisecond
+
+	conn, err := pgconn.ConnectConfig(t.Context(), cfg)
+	if err == nil {
+		_ = conn.Close(t.Context())
 	}
 
-	if got == nil {
-		t.Fatalf("expected %d, got no mapping", wantCode)
-	}
+	require.Error(t, err)
 
-	if got.Code != wantCode {
-		t.Errorf("expected %d, got %d", wantCode, got.Code)
-	}
+	return err
+}
 
-	// The original error must stay reachable: the handler logs it.
-	if !errors.Is(got, src) {
-		t.Error("original error should stay reachable for the log")
-	}
+func TestErrorHandler_InstanceUnavailable(t *testing.T) {
+	t.Parallel()
+
+	startingUp := fmt.Errorf("GetCommonSummary | %w",
+		&pgconn.PgError{Severity: "FATAL", Code: "57P03", Message: "the database system is starting up"}) //nolint:exhaustruct
+
+	t.Run("GET", func(t *testing.T) {
+		t.Parallel()
+
+		core, logs := observer.New(zap.DebugLevel)
+		rec := httptest.NewRecorder()
+		errorHandler(zap.New(core))(rec, httptest.NewRequest(http.MethodGet, "/api/common/summary", nil), startingUp)
+
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		assert.JSONEq(t, `{"message":"`+msgInstanceStartingUp+`","reason":"starting_up"}`, rec.Body.String())
+		assert.Empty(t, rec.Header().Get("Retry-After"))
+
+		assert.Zero(t, logs.FilterLevelExact(zap.ErrorLevel).Len())
+
+		warns := logs.FilterLevelExact(zap.WarnLevel).All()
+		require.Len(t, warns, 1)
+		fields := warns[0].ContextMap()
+		assert.Equal(t, "starting_up", fields["reason"])
+		assert.EqualValues(t, http.StatusServiceUnavailable, fields["status"])
+		assert.Contains(t, fields["error"], "57P03")
+	})
+
+	t.Run("HEAD", func(t *testing.T) {
+		t.Parallel()
+
+		rec := httptest.NewRecorder()
+		errorHandler(zap.NewNop())(rec, httptest.NewRequest(http.MethodHead, "/api/common/summary", nil), startingUp)
+
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		assert.Empty(t, rec.Body.String())
+	})
+
+	t.Run("timeout keeps the plain body", func(t *testing.T) {
+		t.Parallel()
+
+		core, logs := observer.New(zap.DebugLevel)
+		rec := httptest.NewRecorder()
+		errorHandler(zap.New(core))(rec, httptest.NewRequest(http.MethodGet, "/api/common/summary", nil),
+			fmt.Errorf("GetCommonSummary | %w", context.DeadlineExceeded))
+
+		assert.Equal(t, http.StatusGatewayTimeout, rec.Code)
+		assert.JSONEq(t, `{"message":"`+msgQueryTimeout+`"}`, rec.Body.String())
+
+		warns := logs.FilterLevelExact(zap.WarnLevel).All()
+		require.Len(t, warns, 1)
+		assert.NotContains(t, warns[0].ContextMap(), "reason")
+	})
+
+	t.Run("bad credentials stay a 500 error", func(t *testing.T) {
+		t.Parallel()
+
+		core, logs := observer.New(zap.DebugLevel)
+		rec := httptest.NewRecorder()
+		errorHandler(zap.New(core))(rec, httptest.NewRequest(http.MethodGet, "/api/common/summary", nil),
+			fmt.Errorf("GetCommonSummary | %w",
+				&pgconn.PgError{Severity: "FATAL", Code: "28P01", Message: "password authentication failed"})) //nolint:exhaustruct
+
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.Equal(t, 1, logs.FilterLevelExact(zap.ErrorLevel).Len())
+		assert.Zero(t, logs.FilterLevelExact(zap.WarnLevel).Len())
+	})
 }
 
 func TestExtendDeadlines(t *testing.T) {
@@ -140,6 +251,8 @@ func TestWritePIIError(t *testing.T) {
 		&pgconn.PgError{Code: "42P01", Message: "relation \"pii_catalog_column\" does not exist"}) //nolint:exhaustruct
 	timeoutErr := fmt.Errorf("GetPiiCatalogStatus | %w",
 		&pgconn.PgError{Code: "57014", Message: "canceling statement due to statement timeout"}) //nolint:exhaustruct
+	shutdownErr := fmt.Errorf("GetPiiCatalogStatus | %w",
+		&pgconn.PgError{Severity: "FATAL", Code: "57P01", Message: "terminating connection due to administrator command"}) //nolint:exhaustruct
 
 	for _, tc := range []struct {
 		name, path string
@@ -150,6 +263,7 @@ func TestWritePIIError(t *testing.T) {
 		{"binding error", "/api/pii-catalog/columns", bindErr, http.StatusBadRequest, "bad_request"},
 		{"storage timeout", "/api/pii-catalog/status", timeoutErr, http.StatusGatewayTimeout, "timeout"},
 		{"internal error", "/api/pii-catalog/columns", sqlErr, http.StatusInternalServerError, "internal"},
+		{"storage restart", "/api/pii-catalog/status", shutdownErr, http.StatusInternalServerError, "internal"},
 		{"other path", "/api/clusters", bindErr, 0, ""},
 		{"error before the handler", "/api/pii-catalog/columns", httpx.NewError(http.StatusNotFound, "Not Found"), 0, ""},
 		{"client gone", "/api/pii-catalog/columns", fmt.Errorf("x | %w", context.Canceled), 0, ""},

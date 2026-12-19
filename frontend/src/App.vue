@@ -289,7 +289,12 @@ watch(() => route.path, () => {
       </v-navigation-drawer>
 
       <v-main>
-        <ErrorAlert v-if="globalError" :code="globalError.code" :message="globalError.message" />
+        <ErrorAlert
+          v-if="globalError"
+          :code="globalError.code"
+          :message="globalError.message"
+          :reason="globalError.reason"
+        />
         <v-container v-else>
           <router-view v-slot="{ Component }">
               <component :is="Component" />

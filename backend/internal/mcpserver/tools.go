@@ -773,7 +773,8 @@ func registerTools(s *mcp.Server, c *DashaClient) {
 			"autovacuum/analyze stats. schema defaults to 'public'. When bloat cannot be measured, the bloat " +
 			"section says why instead of holding numbers: unavailable='partitioned_parent' (the parent stores " +
 			"no rows — describe a partition), 'not_a_heap' (a view or foreign table), 'lock_timeout' (another " +
-			"transaction's lock blocked the scan), 'timeout', or 'error' (usually the pgstattuple extension is " +
+			"transaction's lock blocked the scan), 'timeout', 'instance_unavailable' (the instance is starting " +
+			"up, out of connections or not responding; detail says which), or 'error' (usually the pgstattuple extension is " +
 			"missing or not executable). Over the size budget the partition list is shortened first.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, a describeTableArgs) (*mcp.CallToolResult, any, error) {
 		return sectionsResult(ctx, describeTable(ctx, c, a))

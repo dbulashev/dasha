@@ -48,6 +48,7 @@ func TestBloatFailure(t *testing.T) {
 		{fmt.Errorf("%w: slow", errQueryTimeout), bloatTimeout},
 		{fmt.Errorf("%w: %w", errQueryTimeout, context.DeadlineExceeded), bloatTimeout},
 		{fmt.Errorf("%w: status 500", errBloatFailed), bloatError},
+		{instanceUnavailableError("describe_table", apiclient.InstanceUnavailableNotResponding), bloatInstanceDown},
 	} {
 		u := bloatFailure(tc.err)
 		if u == nil || u.Unavailable != tc.want || u.Hint == "" || u.Detail != tc.err.Error() {
@@ -132,9 +133,12 @@ func describeBackend(t *testing.T, typ string, bloatStatus int, bloatCalls *atom
 			bloatCalls.Add(1)
 			w.WriteHeader(bloatStatus)
 
-			if bloatStatus == http.StatusOK {
+			switch bloatStatus {
+			case http.StatusOK:
 				_, _ = w.Write([]byte(`{"DeadTuplePercent":12.5}`))
-			} else {
+			case http.StatusServiceUnavailable:
+				_, _ = w.Write([]byte(`{"message":"down","reason":"not_responding"}`))
+			default:
 				_, _ = w.Write([]byte(`{"message":"blocked"}`))
 			}
 		case "/api/tables/describe-partitions":
@@ -188,6 +192,7 @@ func TestE2E_DescribeTableBloat(t *testing.T) {
 		{"locked", "table", http.StatusLocked, bloatLockTimeout, true},
 		{"timeout", "table", http.StatusGatewayTimeout, bloatTimeout, true},
 		{"failed", "table", http.StatusInternalServerError, bloatError, true},
+		{"instance unavailable", "table", http.StatusServiceUnavailable, bloatInstanceDown, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

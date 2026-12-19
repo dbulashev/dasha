@@ -1,4 +1,4 @@
-import { FeatureUnavailableReason } from '@/api/models/index'
+import { FeatureUnavailableReason, InstanceUnavailableReason } from '@/api/models/index'
 
 export class ApiError extends Error {
   status: number
@@ -41,4 +41,14 @@ export function featureUnavailableReason(
   return typeof reason === 'string' && FEATURE_REASONS.includes(reason)
     ? (reason as FeatureUnavailableReason)
     : fallback
+}
+
+const INSTANCE_REASONS: readonly string[] = Object.values(InstanceUnavailableReason)
+
+export function instanceUnavailableReason(err: unknown): InstanceUnavailableReason | null {
+  if (!(err instanceof ApiError) || err.status !== 503) return null
+  const reason = (err.data as { reason?: unknown } | null)?.reason
+  return typeof reason === 'string' && INSTANCE_REASONS.includes(reason)
+    ? (reason as InstanceUnavailableReason)
+    : null
 }

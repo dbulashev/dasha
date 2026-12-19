@@ -1,4 +1,5 @@
-import { ApiError } from '@/utils/api'
+import type { InstanceUnavailableReason } from '@/api/models/index'
+import { ApiError, instanceUnavailableReason } from '@/utils/api'
 
 /** Extracts a human-readable message from an unknown caught value. */
 export function getErrorMessage(err: unknown): string {
@@ -15,13 +16,21 @@ const statusMessages: Record<number, string> = {
   504: 'errorQueryTimeout',
 }
 
+// A 503 without a reason (the fleet overview) keeps the server's own message.
+const unavailableMessages: Record<InstanceUnavailableReason, string> = {
+  starting_up: 'errorInstanceStartingUp',
+  too_many_connections: 'errorInstanceNoConnections',
+  not_responding: 'errorInstanceNotResponding',
+}
+
 /** i18n key explaining an HTTP status, when there is one. */
-export function statusMessageKey(code: number): string | undefined {
+export function statusMessageKey(code: number, reason?: string | null): string | undefined {
+  if (code === 503) return reason ? unavailableMessages[reason as InstanceUnavailableReason] : undefined
   return statusMessages[code]
 }
 
 /** Localized text for a caught API error, falling back to its own message. */
 export function apiErrorText(err: unknown, t: (key: string) => string): string {
-  const key = err instanceof ApiError ? statusMessageKey(err.status) : undefined
+  const key = err instanceof ApiError ? statusMessageKey(err.status, instanceUnavailableReason(err)) : undefined
   return key ? t(key) : getErrorMessage(err)
 }

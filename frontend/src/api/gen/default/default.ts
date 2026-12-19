@@ -188,6 +188,7 @@ import type {
   IndexUnusedReport,
   IndexUsage,
   InstanceInfo,
+  InstanceUnavailableResponse,
   InvalidConstraint,
   ListAllPersonalTokensParams,
   ListPersonalTokensParams,
@@ -264,6 +265,26 @@ type AwaitedInput<T> = PromiseLike<T> | T;
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
+
 
 export type getAuthInfoResponse200 = {
   data: AuthInfo
@@ -322,12 +343,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAuthInfo>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAuthInfo>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetAuthInfoQueryResult = NonNullable<Awaited<ReturnType<typeof getAuthInfo>>>
 export type GetAuthInfoQueryError = unknown
-
 
 
 export function useGetAuthInfo<TData = Awaited<ReturnType<typeof getAuthInfo>>, TError = unknown>(
@@ -337,7 +357,7 @@ export function useGetAuthInfo<TData = Awaited<ReturnType<typeof getAuthInfo>>, 
 
   const queryOptions = getGetAuthInfoQueryOptions(options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getAuthInfo>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -416,14 +436,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPersonalTokens>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPersonalTokens>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type ListPersonalTokensQueryResult = NonNullable<Awaited<ReturnType<typeof listPersonalTokens>>>
 export type ListPersonalTokensQueryError = unknown
 
 
-
+/** List the authenticated caller's own personal access tokens. Secret values are never returned; only a short prefix for identification. Revoked tokens are omitted unless include_revoked is set. */
 export function useListPersonalTokens<TData = Awaited<ReturnType<typeof listPersonalTokens>>, TError = unknown>(
  params?: MaybeRef<ListPersonalTokensParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPersonalTokens>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -431,7 +451,7 @@ export function useListPersonalTokens<TData = Awaited<ReturnType<typeof listPers
 
   const queryOptions = getListPersonalTokensQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof listPersonalTokens>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -480,25 +500,11 @@ export const getCreatePersonalTokenUrl = () => {
  */
 export const createPersonalToken = async (personalAccessTokenCreate: PersonalAccessTokenCreate, options?: Parameters<typeof customFetch>[1]): Promise<createPersonalTokenResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<createPersonalTokenResponse>(getCreatePersonalTokenUrl(),
+  return customFetch<createPersonalTokenResponse>(getCreatePersonalTokenUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(personalAccessTokenCreate)
   }
 );}
@@ -541,7 +547,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreatePersonalTokenMutationError = void
     export type CreatePersonalTokenMutationVariables = {data: PersonalAccessTokenCreate}
 
-    export const useCreatePersonalToken = <TError = void,
+    /** Mint a personal access token for the authenticated caller. The full secret is returned ONCE in this response and is never retrievable again. The requested role cannot exceed the caller's role and defaults to viewer. Minting is allowed only from an interactive session, not from a personal access token (anti-chaining). Admin tokens always expire within 30 days (see expires_in_days). */
+export const useCreatePersonalToken = <TError = void,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPersonalToken>>, TError,CreatePersonalTokenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationReturnType<
         Awaited<ReturnType<typeof createPersonalToken>>,
@@ -630,7 +637,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RevokePersonalTokenMutationError = NotFoundResponse
     export type RevokePersonalTokenMutationVariables = {id: string}
 
-    export const useRevokePersonalToken = <TError = NotFoundResponse,
+    /** Revoke one of the authenticated caller's own personal access tokens. */
+export const useRevokePersonalToken = <TError = NotFoundResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokePersonalToken>>, TError,RevokePersonalTokenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationReturnType<
         Awaited<ReturnType<typeof revokePersonalToken>>,
@@ -714,14 +722,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAllPersonalTokens>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAllPersonalTokens>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type ListAllPersonalTokensQueryResult = NonNullable<Awaited<ReturnType<typeof listAllPersonalTokens>>>
 export type ListAllPersonalTokensQueryError = void
 
 
-
+/** List the personal access tokens of every owner (administrators only). Secret values are never returned; only a short prefix for identification. Revoked tokens are omitted unless include_revoked is set. */
 export function useListAllPersonalTokens<TData = Awaited<ReturnType<typeof listAllPersonalTokens>>, TError = void>(
  params?: MaybeRef<ListAllPersonalTokensParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAllPersonalTokens>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -729,7 +737,7 @@ export function useListAllPersonalTokens<TData = Awaited<ReturnType<typeof listA
 
   const queryOptions = getListAllPersonalTokensQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof listAllPersonalTokens>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -825,7 +833,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RevokeAnyPersonalTokenMutationError = void | NotFoundResponse
     export type RevokeAnyPersonalTokenMutationVariables = {id: string}
 
-    export const useRevokeAnyPersonalToken = <TError = void | NotFoundResponse,
+    /** Revoke any owner's personal access token (administrators only). Unlike the self-service endpoint this is not restricted to the caller's own tokens. */
+export const useRevokeAnyPersonalToken = <TError = void | NotFoundResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeAnyPersonalToken>>, TError,RevokeAnyPersonalTokenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationReturnType<
         Awaited<ReturnType<typeof revokeAnyPersonalToken>>,
@@ -902,14 +911,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listUsers>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listUsers>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type ListUsersQueryResult = NonNullable<Awaited<ReturnType<typeof listUsers>>>
 export type ListUsersQueryError = void
 
 
-
+/** List the principals that have signed in at least once, with the time of their last sign-in (administrators only). */
 export function useListUsers<TData = Awaited<ReturnType<typeof listUsers>>, TError = void>(
   options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listUsers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -917,7 +926,7 @@ export function useListUsers<TData = Awaited<ReturnType<typeof listUsers>>, TErr
 
   const queryOptions = getListUsersQueryOptions(options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof listUsers>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -986,12 +995,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getClusters>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getClusters>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetClustersQueryResult = NonNullable<Awaited<ReturnType<typeof getClusters>>>
 export type GetClustersQueryError = unknown
-
 
 
 export function useGetClusters<TData = Awaited<ReturnType<typeof getClusters>>, TError = unknown>(
@@ -1001,7 +1009,7 @@ export function useGetClusters<TData = Awaited<ReturnType<typeof getClusters>>, 
 
   const queryOptions = getGetClustersQueryOptions(options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getClusters>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -1023,10 +1031,15 @@ export type getCommonSummaryResponse404 = {
   status: 404
 }
 
+export type getCommonSummaryResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getCommonSummaryResponseSuccess = (getCommonSummaryResponse200) & {
   headers: Headers;
 };
-export type getCommonSummaryResponseError = (getCommonSummaryResponse404) & {
+export type getCommonSummaryResponseError = (getCommonSummaryResponse404 | getCommonSummaryResponse503) & {
   headers: Headers;
 };
 
@@ -1069,7 +1082,7 @@ export const getGetCommonSummaryQueryKey = (params?: MaybeRef<GetCommonSummaryPa
     }
 
 
-export const getGetCommonSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getCommonSummary>>, TError = NotFoundResponse>(params: MaybeRef<GetCommonSummaryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCommonSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetCommonSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getCommonSummary>>, TError = NotFoundResponse | InstanceUnavailableResponse>(params: MaybeRef<GetCommonSummaryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCommonSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1084,22 +1097,21 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCommonSummary>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCommonSummary>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetCommonSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getCommonSummary>>>
-export type GetCommonSummaryQueryError = NotFoundResponse
+export type GetCommonSummaryQueryError = NotFoundResponse | InstanceUnavailableResponse
 
 
-
-export function useGetCommonSummary<TData = Awaited<ReturnType<typeof getCommonSummary>>, TError = NotFoundResponse>(
+export function useGetCommonSummary<TData = Awaited<ReturnType<typeof getCommonSummary>>, TError = NotFoundResponse | InstanceUnavailableResponse>(
  params: MaybeRef<GetCommonSummaryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCommonSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetCommonSummaryQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getCommonSummary>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -1182,12 +1194,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectionSources>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectionSources>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetConnectionSourcesQueryResult = NonNullable<Awaited<ReturnType<typeof getConnectionSources>>>
 export type GetConnectionSourcesQueryError = NotFoundResponse
-
 
 
 export function useGetConnectionSources<TData = Awaited<ReturnType<typeof getConnectionSources>>, TError = NotFoundResponse>(
@@ -1197,7 +1208,7 @@ export function useGetConnectionSources<TData = Awaited<ReturnType<typeof getCon
 
   const queryOptions = getGetConnectionSourcesQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getConnectionSources>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -1280,12 +1291,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectionStates>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectionStates>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetConnectionStatesQueryResult = NonNullable<Awaited<ReturnType<typeof getConnectionStates>>>
 export type GetConnectionStatesQueryError = NotFoundResponse
-
 
 
 export function useGetConnectionStates<TData = Awaited<ReturnType<typeof getConnectionStates>>, TError = NotFoundResponse>(
@@ -1295,7 +1305,7 @@ export function useGetConnectionStates<TData = Awaited<ReturnType<typeof getConn
 
   const queryOptions = getGetConnectionStatesQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getConnectionStates>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -1378,12 +1388,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectionStatActivity>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectionStatActivity>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetConnectionStatActivityQueryResult = NonNullable<Awaited<ReturnType<typeof getConnectionStatActivity>>>
 export type GetConnectionStatActivityQueryError = NotFoundResponse
-
 
 
 export function useGetConnectionStatActivity<TData = Awaited<ReturnType<typeof getConnectionStatActivity>>, TError = NotFoundResponse>(
@@ -1393,7 +1402,7 @@ export function useGetConnectionStatActivity<TData = Awaited<ReturnType<typeof g
 
   const queryOptions = getGetConnectionStatActivityQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getConnectionStatActivity>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -1476,12 +1485,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectionWaitEvents>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectionWaitEvents>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetConnectionWaitEventsQueryResult = NonNullable<Awaited<ReturnType<typeof getConnectionWaitEvents>>>
 export type GetConnectionWaitEventsQueryError = NotFoundResponse
-
 
 
 export function useGetConnectionWaitEvents<TData = Awaited<ReturnType<typeof getConnectionWaitEvents>>, TError = NotFoundResponse>(
@@ -1491,7 +1499,7 @@ export function useGetConnectionWaitEvents<TData = Awaited<ReturnType<typeof get
 
   const queryOptions = getGetConnectionWaitEventsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getConnectionWaitEvents>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -1574,12 +1582,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getInstanceInfo>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getInstanceInfo>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetInstanceInfoQueryResult = NonNullable<Awaited<ReturnType<typeof getInstanceInfo>>>
 export type GetInstanceInfoQueryError = NotFoundResponse
-
 
 
 export function useGetInstanceInfo<TData = Awaited<ReturnType<typeof getInstanceInfo>>, TError = NotFoundResponse>(
@@ -1589,7 +1596,7 @@ export function useGetInstanceInfo<TData = Awaited<ReturnType<typeof getInstance
 
   const queryOptions = getGetInstanceInfoQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getInstanceInfo>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -1611,10 +1618,15 @@ export type getHealthScoreResponse404 = {
   status: 404
 }
 
+export type getHealthScoreResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getHealthScoreResponseSuccess = (getHealthScoreResponse200) & {
   headers: Headers;
 };
-export type getHealthScoreResponseError = (getHealthScoreResponse404) & {
+export type getHealthScoreResponseError = (getHealthScoreResponse404 | getHealthScoreResponse503) & {
   headers: Headers;
 };
 
@@ -1657,7 +1669,7 @@ export const getGetHealthScoreQueryKey = (params?: MaybeRef<GetHealthScoreParams
     }
 
 
-export const getGetHealthScoreQueryOptions = <TData = Awaited<ReturnType<typeof getHealthScore>>, TError = NotFoundResponse>(params: MaybeRef<GetHealthScoreParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScore>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetHealthScoreQueryOptions = <TData = Awaited<ReturnType<typeof getHealthScore>>, TError = NotFoundResponse | InstanceUnavailableResponse>(params: MaybeRef<GetHealthScoreParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScore>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1672,22 +1684,21 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScore>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScore>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHealthScoreQueryResult = NonNullable<Awaited<ReturnType<typeof getHealthScore>>>
-export type GetHealthScoreQueryError = NotFoundResponse
+export type GetHealthScoreQueryError = NotFoundResponse | InstanceUnavailableResponse
 
 
-
-export function useGetHealthScore<TData = Awaited<ReturnType<typeof getHealthScore>>, TError = NotFoundResponse>(
+export function useGetHealthScore<TData = Awaited<ReturnType<typeof getHealthScore>>, TError = NotFoundResponse | InstanceUnavailableResponse>(
  params: MaybeRef<GetHealthScoreParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScore>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetHealthScoreQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHealthScore>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -1786,14 +1797,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreFleet>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreFleet>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHealthScoreFleetQueryResult = NonNullable<Awaited<ReturnType<typeof getHealthScoreFleet>>>
 export type GetHealthScoreFleetQueryError = ErrorMessage
 
 
-
+/** Worst instances of the fleet by health score, ascending. Every score in the list is the one the instance card shows. The overview has a time budget: when incomplete is true, some instances were not scored in time and uncomputed says how many. A result is reused for a short window, computed_at tells its age. */
 export function useGetHealthScoreFleet<TData = Awaited<ReturnType<typeof getHealthScoreFleet>>, TError = ErrorMessage>(
  params?: MaybeRef<GetHealthScoreFleetParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreFleet>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -1801,7 +1812,7 @@ export function useGetHealthScoreFleet<TData = Awaited<ReturnType<typeof getHeal
 
   const queryOptions = getGetHealthScoreFleetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreFleet>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -1823,10 +1834,15 @@ export type getHealthScoreRecommendationsResponse404 = {
   status: 404
 }
 
+export type getHealthScoreRecommendationsResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getHealthScoreRecommendationsResponseSuccess = (getHealthScoreRecommendationsResponse200) & {
   headers: Headers;
 };
-export type getHealthScoreRecommendationsResponseError = (getHealthScoreRecommendationsResponse404) & {
+export type getHealthScoreRecommendationsResponseError = (getHealthScoreRecommendationsResponse404 | getHealthScoreRecommendationsResponse503) & {
   headers: Headers;
 };
 
@@ -1869,7 +1885,7 @@ export const getGetHealthScoreRecommendationsQueryKey = (params?: MaybeRef<GetHe
     }
 
 
-export const getGetHealthScoreRecommendationsQueryOptions = <TData = Awaited<ReturnType<typeof getHealthScoreRecommendations>>, TError = NotFoundResponse>(params: MaybeRef<GetHealthScoreRecommendationsParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreRecommendations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetHealthScoreRecommendationsQueryOptions = <TData = Awaited<ReturnType<typeof getHealthScoreRecommendations>>, TError = NotFoundResponse | InstanceUnavailableResponse>(params: MaybeRef<GetHealthScoreRecommendationsParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreRecommendations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1884,22 +1900,21 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreRecommendations>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreRecommendations>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHealthScoreRecommendationsQueryResult = NonNullable<Awaited<ReturnType<typeof getHealthScoreRecommendations>>>
-export type GetHealthScoreRecommendationsQueryError = NotFoundResponse
+export type GetHealthScoreRecommendationsQueryError = NotFoundResponse | InstanceUnavailableResponse
 
 
-
-export function useGetHealthScoreRecommendations<TData = Awaited<ReturnType<typeof getHealthScoreRecommendations>>, TError = NotFoundResponse>(
+export function useGetHealthScoreRecommendations<TData = Awaited<ReturnType<typeof getHealthScoreRecommendations>>, TError = NotFoundResponse | InstanceUnavailableResponse>(
  params: MaybeRef<GetHealthScoreRecommendationsParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreRecommendations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetHealthScoreRecommendationsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreRecommendations>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -1985,14 +2000,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreXidWraparoundDatabases>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreXidWraparoundDatabases>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHealthScoreXidWraparoundDatabasesQueryResult = NonNullable<Awaited<ReturnType<typeof getHealthScoreXidWraparoundDatabases>>>
 export type GetHealthScoreXidWraparoundDatabasesQueryError = NotFoundResponse
 
 
-
+/** Inline detail for the xid_wraparound_risk recommendation: per-database transaction-ID age, ordered by age descending (paged). Instance-wide. */
 export function useGetHealthScoreXidWraparoundDatabases<TData = Awaited<ReturnType<typeof getHealthScoreXidWraparoundDatabases>>, TError = NotFoundResponse>(
  params: MaybeRef<GetHealthScoreXidWraparoundDatabasesParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreXidWraparoundDatabases>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -2000,7 +2015,7 @@ export function useGetHealthScoreXidWraparoundDatabases<TData = Awaited<ReturnTy
 
   const queryOptions = getGetHealthScoreXidWraparoundDatabasesQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreXidWraparoundDatabases>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -2086,14 +2101,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreTablesAutovacuumOff>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreTablesAutovacuumOff>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHealthScoreTablesAutovacuumOffQueryResult = NonNullable<Awaited<ReturnType<typeof getHealthScoreTablesAutovacuumOff>>>
 export type GetHealthScoreTablesAutovacuumOffQueryError = NotFoundResponse
 
 
-
+/** Inline detail for the tables_with_autovacuum_off recommendation: tables with autovacuum_enabled=false in reloptions. */
 export function useGetHealthScoreTablesAutovacuumOff<TData = Awaited<ReturnType<typeof getHealthScoreTablesAutovacuumOff>>, TError = NotFoundResponse>(
  params: MaybeRef<GetHealthScoreTablesAutovacuumOffParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreTablesAutovacuumOff>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -2101,7 +2116,7 @@ export function useGetHealthScoreTablesAutovacuumOff<TData = Awaited<ReturnType<
 
   const queryOptions = getGetHealthScoreTablesAutovacuumOffQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreTablesAutovacuumOff>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -2187,14 +2202,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreLowHotUpdateTables>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreLowHotUpdateTables>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHealthScoreLowHotUpdateTablesQueryResult = NonNullable<Awaited<ReturnType<typeof getHealthScoreLowHotUpdateTables>>>
 export type GetHealthScoreLowHotUpdateTablesQueryError = NotFoundResponse
 
 
-
+/** Inline detail for the low_hot_update_ratio recommendation: per-table HOT-update ratio sorted ascending. */
 export function useGetHealthScoreLowHotUpdateTables<TData = Awaited<ReturnType<typeof getHealthScoreLowHotUpdateTables>>, TError = NotFoundResponse>(
  params: MaybeRef<GetHealthScoreLowHotUpdateTablesParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreLowHotUpdateTables>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -2202,7 +2217,7 @@ export function useGetHealthScoreLowHotUpdateTables<TData = Awaited<ReturnType<t
 
   const queryOptions = getGetHealthScoreLowHotUpdateTablesQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreLowHotUpdateTables>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -2288,14 +2303,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHighDeadRatioTables>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHighDeadRatioTables>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHealthScoreHighDeadRatioTablesQueryResult = NonNullable<Awaited<ReturnType<typeof getHealthScoreHighDeadRatioTables>>>
 export type GetHealthScoreHighDeadRatioTablesQueryError = NotFoundResponse
 
 
-
+/** Inline detail for the high_max_dead_ratio recommendation: top tables by dead-tuple ratio. */
 export function useGetHealthScoreHighDeadRatioTables<TData = Awaited<ReturnType<typeof getHealthScoreHighDeadRatioTables>>, TError = NotFoundResponse>(
  params: MaybeRef<GetHealthScoreHighDeadRatioTablesParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHighDeadRatioTables>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -2303,7 +2318,7 @@ export function useGetHealthScoreHighDeadRatioTables<TData = Awaited<ReturnType<
 
   const queryOptions = getGetHealthScoreHighDeadRatioTablesQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHighDeadRatioTables>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -2389,14 +2404,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHorizonBlockingSessions>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHorizonBlockingSessions>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHealthScoreHorizonBlockingSessionsQueryResult = NonNullable<Awaited<ReturnType<typeof getHealthScoreHorizonBlockingSessions>>>
 export type GetHealthScoreHorizonBlockingSessionsQueryError = NotFoundResponse
 
 
-
+/** Inline detail for the horizon_lag_xids recommendation: sessions sorted by oldest backend_xmin (they pin the MVCC horizon). */
 export function useGetHealthScoreHorizonBlockingSessions<TData = Awaited<ReturnType<typeof getHealthScoreHorizonBlockingSessions>>, TError = NotFoundResponse>(
  params: MaybeRef<GetHealthScoreHorizonBlockingSessionsParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHorizonBlockingSessions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -2404,7 +2419,7 @@ export function useGetHealthScoreHorizonBlockingSessions<TData = Awaited<ReturnT
 
   const queryOptions = getGetHealthScoreHorizonBlockingSessionsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHorizonBlockingSessions>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -2487,12 +2502,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreDatabases>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreDatabases>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHealthScoreDatabasesQueryResult = NonNullable<Awaited<ReturnType<typeof getHealthScoreDatabases>>>
 export type GetHealthScoreDatabasesQueryError = NotFoundResponse
-
 
 
 export function useGetHealthScoreDatabases<TData = Awaited<ReturnType<typeof getHealthScoreDatabases>>, TError = NotFoundResponse>(
@@ -2502,7 +2516,7 @@ export function useGetHealthScoreDatabases<TData = Awaited<ReturnType<typeof get
 
   const queryOptions = getGetHealthScoreDatabasesQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreDatabases>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -2588,14 +2602,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreDatasourceStatus>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreDatasourceStatus>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHealthScoreDatasourceStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getHealthScoreDatasourceStatus>>>
 export type GetHealthScoreDatasourceStatusQueryError = NotFoundResponse
 
 
-
+/** Metrics datasource label-matching diagnostics: for each role (core / pooler / host) reports the chosen provider, the rendered series selector and how many series matched (exactly one expected). Returns enabled=false when the metrics-backed mode is off. */
 export function useGetHealthScoreDatasourceStatus<TData = Awaited<ReturnType<typeof getHealthScoreDatasourceStatus>>, TError = NotFoundResponse>(
  params: MaybeRef<GetHealthScoreDatasourceStatusParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreDatasourceStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -2603,7 +2617,7 @@ export function useGetHealthScoreDatasourceStatus<TData = Awaited<ReturnType<typ
 
   const queryOptions = getGetHealthScoreDatasourceStatusQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreDatasourceStatus>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -2625,10 +2639,15 @@ export type getHealthScoreHistoryResponse404 = {
   status: 404
 }
 
+export type getHealthScoreHistoryResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getHealthScoreHistoryResponseSuccess = (getHealthScoreHistoryResponse200) & {
   headers: Headers;
 };
-export type getHealthScoreHistoryResponseError = (getHealthScoreHistoryResponse404) & {
+export type getHealthScoreHistoryResponseError = (getHealthScoreHistoryResponse404 | getHealthScoreHistoryResponse503) & {
   headers: Headers;
 };
 
@@ -2674,7 +2693,7 @@ export const getGetHealthScoreHistoryQueryKey = (params?: MaybeRef<GetHealthScor
     }
 
 
-export const getGetHealthScoreHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getHealthScoreHistory>>, TError = NotFoundResponse>(params: MaybeRef<GetHealthScoreHistoryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetHealthScoreHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getHealthScoreHistory>>, TError = NotFoundResponse | InstanceUnavailableResponse>(params: MaybeRef<GetHealthScoreHistoryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -2689,22 +2708,22 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHistory>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHistory>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHealthScoreHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof getHealthScoreHistory>>>
-export type GetHealthScoreHistoryQueryError = NotFoundResponse
+export type GetHealthScoreHistoryQueryError = NotFoundResponse | InstanceUnavailableResponse
 
 
-
-export function useGetHealthScoreHistory<TData = Awaited<ReturnType<typeof getHealthScoreHistory>>, TError = NotFoundResponse>(
+/** Metrics-backed score trend for [from, to]: per-timestamp overall score, per-category scores and latency, with a seasonal (hour-of-week) baseline and detected dips. Requires the metrics datasource (404 otherwise). */
+export function useGetHealthScoreHistory<TData = Awaited<ReturnType<typeof getHealthScoreHistory>>, TError = NotFoundResponse | InstanceUnavailableResponse>(
  params: MaybeRef<GetHealthScoreHistoryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetHealthScoreHistoryQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreHistory>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -2780,12 +2799,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreWeights>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreWeights>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHealthScoreWeightsQueryResult = NonNullable<Awaited<ReturnType<typeof getHealthScoreWeights>>>
 export type GetHealthScoreWeightsQueryError = unknown
-
 
 
 export function useGetHealthScoreWeights<TData = Awaited<ReturnType<typeof getHealthScoreWeights>>, TError = unknown>(
@@ -2795,7 +2813,7 @@ export function useGetHealthScoreWeights<TData = Awaited<ReturnType<typeof getHe
 
   const queryOptions = getGetHealthScoreWeightsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHealthScoreWeights>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -2849,25 +2867,11 @@ export const getPutHealthScoreWeightsUrl = (params: PutHealthScoreWeightsParams,
 export const putHealthScoreWeights = async (healthScoreWeightsUpdate: HealthScoreWeightsUpdate,
     params: PutHealthScoreWeightsParams, options?: Parameters<typeof customFetch>[1]): Promise<putHealthScoreWeightsResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<putHealthScoreWeightsResponse>(getPutHealthScoreWeightsUrl(params),
+  return customFetch<putHealthScoreWeightsResponse>(getPutHealthScoreWeightsUrl(params),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(healthScoreWeightsUpdate)
   }
 );}
@@ -3077,12 +3081,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDatabaseUsers>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDatabaseUsers>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetDatabaseUsersQueryResult = NonNullable<Awaited<ReturnType<typeof getDatabaseUsers>>>
 export type GetDatabaseUsersQueryError = NotFoundResponse
-
 
 
 export function useGetDatabaseUsers<TData = Awaited<ReturnType<typeof getDatabaseUsers>>, TError = NotFoundResponse>(
@@ -3092,7 +3095,7 @@ export function useGetDatabaseUsers<TData = Awaited<ReturnType<typeof getDatabas
 
   const queryOptions = getGetDatabaseUsersQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getDatabaseUsers>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -3175,12 +3178,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDatabaseHealth>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDatabaseHealth>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetDatabaseHealthQueryResult = NonNullable<Awaited<ReturnType<typeof getDatabaseHealth>>>
 export type GetDatabaseHealthQueryError = NotFoundResponse
-
 
 
 export function useGetDatabaseHealth<TData = Awaited<ReturnType<typeof getDatabaseHealth>>, TError = NotFoundResponse>(
@@ -3190,7 +3192,7 @@ export function useGetDatabaseHealth<TData = Awaited<ReturnType<typeof getDataba
 
   const queryOptions = getGetDatabaseHealthQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getDatabaseHealth>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -3212,10 +3214,15 @@ export type getDatabaseSizeResponse404 = {
   status: 404
 }
 
+export type getDatabaseSizeResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getDatabaseSizeResponseSuccess = (getDatabaseSizeResponse200) & {
   headers: Headers;
 };
-export type getDatabaseSizeResponseError = (getDatabaseSizeResponse404) & {
+export type getDatabaseSizeResponseError = (getDatabaseSizeResponse404 | getDatabaseSizeResponse503) & {
   headers: Headers;
 };
 
@@ -3258,7 +3265,7 @@ export const getGetDatabaseSizeQueryKey = (params?: MaybeRef<GetDatabaseSizePara
     }
 
 
-export const getGetDatabaseSizeQueryOptions = <TData = Awaited<ReturnType<typeof getDatabaseSize>>, TError = NotFoundResponse>(params: MaybeRef<GetDatabaseSizeParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDatabaseSize>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetDatabaseSizeQueryOptions = <TData = Awaited<ReturnType<typeof getDatabaseSize>>, TError = NotFoundResponse | InstanceUnavailableResponse>(params: MaybeRef<GetDatabaseSizeParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDatabaseSize>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -3273,22 +3280,21 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDatabaseSize>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDatabaseSize>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetDatabaseSizeQueryResult = NonNullable<Awaited<ReturnType<typeof getDatabaseSize>>>
-export type GetDatabaseSizeQueryError = NotFoundResponse
+export type GetDatabaseSizeQueryError = NotFoundResponse | InstanceUnavailableResponse
 
 
-
-export function useGetDatabaseSize<TData = Awaited<ReturnType<typeof getDatabaseSize>>, TError = NotFoundResponse>(
+export function useGetDatabaseSize<TData = Awaited<ReturnType<typeof getDatabaseSize>>, TError = NotFoundResponse | InstanceUnavailableResponse>(
  params: MaybeRef<GetDatabaseSizeParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDatabaseSize>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetDatabaseSizeQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getDatabaseSize>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -3371,12 +3377,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPgssStatsResetTime>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPgssStatsResetTime>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetPgssStatsResetTimeQueryResult = NonNullable<Awaited<ReturnType<typeof getPgssStatsResetTime>>>
 export type GetPgssStatsResetTimeQueryError = NotFoundResponse
-
 
 
 export function useGetPgssStatsResetTime<TData = Awaited<ReturnType<typeof getPgssStatsResetTime>>, TError = NotFoundResponse>(
@@ -3386,7 +3391,7 @@ export function useGetPgssStatsResetTime<TData = Awaited<ReturnType<typeof getPg
 
   const queryOptions = getGetPgssStatsResetTimeQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getPgssStatsResetTime>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -3469,12 +3474,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getStatsResetTime>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getStatsResetTime>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetStatsResetTimeQueryResult = NonNullable<Awaited<ReturnType<typeof getStatsResetTime>>>
 export type GetStatsResetTimeQueryError = NotFoundResponse
-
 
 
 export function useGetStatsResetTime<TData = Awaited<ReturnType<typeof getStatsResetTime>>, TError = NotFoundResponse>(
@@ -3484,7 +3488,7 @@ export function useGetStatsResetTime<TData = Awaited<ReturnType<typeof getStatsR
 
   const queryOptions = getGetStatsResetTimeQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getStatsResetTime>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -3567,12 +3571,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getInvalidConstraints>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getInvalidConstraints>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetInvalidConstraintsQueryResult = NonNullable<Awaited<ReturnType<typeof getInvalidConstraints>>>
 export type GetInvalidConstraintsQueryError = NotFoundResponse
-
 
 
 export function useGetInvalidConstraints<TData = Awaited<ReturnType<typeof getInvalidConstraints>>, TError = NotFoundResponse>(
@@ -3582,7 +3585,7 @@ export function useGetInvalidConstraints<TData = Awaited<ReturnType<typeof getIn
 
   const queryOptions = getGetInvalidConstraintsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getInvalidConstraints>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -3665,12 +3668,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFksPossibleNulls>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFksPossibleNulls>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetFksPossibleNullsQueryResult = NonNullable<Awaited<ReturnType<typeof getFksPossibleNulls>>>
 export type GetFksPossibleNullsQueryError = NotFoundResponse
-
 
 
 export function useGetFksPossibleNulls<TData = Awaited<ReturnType<typeof getFksPossibleNulls>>, TError = NotFoundResponse>(
@@ -3680,7 +3682,7 @@ export function useGetFksPossibleNulls<TData = Awaited<ReturnType<typeof getFksP
 
   const queryOptions = getGetFksPossibleNullsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getFksPossibleNulls>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -3763,12 +3765,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFksPossibleSimilar>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFksPossibleSimilar>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetFksPossibleSimilarQueryResult = NonNullable<Awaited<ReturnType<typeof getFksPossibleSimilar>>>
 export type GetFksPossibleSimilarQueryError = NotFoundResponse
-
 
 
 export function useGetFksPossibleSimilar<TData = Awaited<ReturnType<typeof getFksPossibleSimilar>>, TError = NotFoundResponse>(
@@ -3778,7 +3779,7 @@ export function useGetFksPossibleSimilar<TData = Awaited<ReturnType<typeof getFk
 
   const queryOptions = getGetFksPossibleSimilarQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getFksPossibleSimilar>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -3861,12 +3862,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFkTypeMismatch>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFkTypeMismatch>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetFkTypeMismatchQueryResult = NonNullable<Awaited<ReturnType<typeof getFkTypeMismatch>>>
 export type GetFkTypeMismatchQueryError = NotFoundResponse
-
 
 
 export function useGetFkTypeMismatch<TData = Awaited<ReturnType<typeof getFkTypeMismatch>>, TError = NotFoundResponse>(
@@ -3876,7 +3876,7 @@ export function useGetFkTypeMismatch<TData = Awaited<ReturnType<typeof getFkType
 
   const queryOptions = getGetFkTypeMismatchQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getFkTypeMismatch>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -3898,10 +3898,15 @@ export type getIndexesAdvisorResponse404 = {
   status: 404
 }
 
+export type getIndexesAdvisorResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getIndexesAdvisorResponseSuccess = (getIndexesAdvisorResponse200) & {
   headers: Headers;
 };
-export type getIndexesAdvisorResponseError = (getIndexesAdvisorResponse404) & {
+export type getIndexesAdvisorResponseError = (getIndexesAdvisorResponse404 | getIndexesAdvisorResponse503) & {
   headers: Headers;
 };
 
@@ -3951,7 +3956,7 @@ export const getGetIndexesAdvisorQueryKey = (params?: MaybeRef<GetIndexesAdvisor
     }
 
 
-export const getGetIndexesAdvisorQueryOptions = <TData = Awaited<ReturnType<typeof getIndexesAdvisor>>, TError = NotFoundResponse>(params: MaybeRef<GetIndexesAdvisorParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIndexesAdvisor>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetIndexesAdvisorQueryOptions = <TData = Awaited<ReturnType<typeof getIndexesAdvisor>>, TError = NotFoundResponse | InstanceUnavailableResponse>(params: MaybeRef<GetIndexesAdvisorParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIndexesAdvisor>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -3966,25 +3971,28 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesAdvisor>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesAdvisor>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesAdvisorQueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesAdvisor>>>
-export type GetIndexesAdvisorQueryError = NotFoundResponse
+export type GetIndexesAdvisorQueryError = NotFoundResponse | InstanceUnavailableResponse
 
 
 /**
+ * Parses the top of pg_stat_statements for this database on every host of the cluster, extracts the columns each statement filters, joins, sorts and groups by, and proposes btree indexes that no existing index already covers. Every candidate names the statements it would serve, their share of execution time, and the hosts they run on.
+ * It takes no instance: pg_stat_statements is per-host and is not replicated, so a statement that never runs on the primary can be the whole read workload of a replica, and a single-host answer would call a database well indexed for a load it never saw. Indexes are replicated, so one CREATE INDEX on the primary serves every host — which is why the candidates are ranked over the cluster's load as a whole.
+ * The result is a heuristic and nothing here consulted the planner: planner_checked is false on every candidate, and a client must not present the weight as an expected speed-up. The suggested ddl is a proposal for the user to run — Dasha never executes DDL. Read not_parsed and unreachable_hosts before concluding that a database needs no indexes: statements that could not be analyzed are counted in the first, hosts whose load was never read in the second, and an empty candidate list beside either is not a clean bill of health.
+ * Returns 404 when the index_advisor feature is disabled in the configuration, rather than an empty report that would be indistinguishable from "nothing to suggest".
  * @summary Indexes the cluster's workload suggests are missing, with the statements behind each
  */
-
-export function useGetIndexesAdvisor<TData = Awaited<ReturnType<typeof getIndexesAdvisor>>, TError = NotFoundResponse>(
+export function useGetIndexesAdvisor<TData = Awaited<ReturnType<typeof getIndexesAdvisor>>, TError = NotFoundResponse | InstanceUnavailableResponse>(
  params: MaybeRef<GetIndexesAdvisorParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIndexesAdvisor>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetIndexesAdvisorQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesAdvisor>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -4067,12 +4075,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesBloat>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesBloat>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesBloatQueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesBloat>>>
 export type GetIndexesBloatQueryError = NotFoundResponse
-
 
 
 export function useGetIndexesBloat<TData = Awaited<ReturnType<typeof getIndexesBloat>>, TError = NotFoundResponse>(
@@ -4082,7 +4089,7 @@ export function useGetIndexesBloat<TData = Awaited<ReturnType<typeof getIndexesB
 
   const queryOptions = getGetIndexesBloatQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesBloat>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -4165,12 +4172,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesBtreeOnArray>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesBtreeOnArray>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesBtreeOnArrayQueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesBtreeOnArray>>>
 export type GetIndexesBtreeOnArrayQueryError = NotFoundResponse
-
 
 
 export function useGetIndexesBtreeOnArray<TData = Awaited<ReturnType<typeof getIndexesBtreeOnArray>>, TError = NotFoundResponse>(
@@ -4180,7 +4186,7 @@ export function useGetIndexesBtreeOnArray<TData = Awaited<ReturnType<typeof getI
 
   const queryOptions = getGetIndexesBtreeOnArrayQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesBtreeOnArray>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -4263,12 +4269,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesCaching>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesCaching>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesCachingQueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesCaching>>>
 export type GetIndexesCachingQueryError = NotFoundResponse
-
 
 
 export function useGetIndexesCaching<TData = Awaited<ReturnType<typeof getIndexesCaching>>, TError = NotFoundResponse>(
@@ -4278,7 +4283,7 @@ export function useGetIndexesCaching<TData = Awaited<ReturnType<typeof getIndexe
 
   const queryOptions = getGetIndexesCachingQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesCaching>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -4361,12 +4366,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesHitRate>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesHitRate>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesHitRateQueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesHitRate>>>
 export type GetIndexesHitRateQueryError = NotFoundResponse
-
 
 
 export function useGetIndexesHitRate<TData = Awaited<ReturnType<typeof getIndexesHitRate>>, TError = NotFoundResponse>(
@@ -4376,7 +4380,7 @@ export function useGetIndexesHitRate<TData = Awaited<ReturnType<typeof getIndexe
 
   const queryOptions = getGetIndexesHitRateQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesHitRate>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -4459,12 +4463,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesInvalidOrNotReady>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesInvalidOrNotReady>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesInvalidOrNotReadyQueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesInvalidOrNotReady>>>
 export type GetIndexesInvalidOrNotReadyQueryError = NotFoundResponse
-
 
 
 export function useGetIndexesInvalidOrNotReady<TData = Awaited<ReturnType<typeof getIndexesInvalidOrNotReady>>, TError = NotFoundResponse>(
@@ -4474,7 +4477,7 @@ export function useGetIndexesInvalidOrNotReady<TData = Awaited<ReturnType<typeof
 
   const queryOptions = getGetIndexesInvalidOrNotReadyQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesInvalidOrNotReady>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -4557,12 +4560,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesMissing>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesMissing>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesMissingQueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesMissing>>>
 export type GetIndexesMissingQueryError = NotFoundResponse
-
 
 
 export function useGetIndexesMissing<TData = Awaited<ReturnType<typeof getIndexesMissing>>, TError = NotFoundResponse>(
@@ -4572,7 +4574,7 @@ export function useGetIndexesMissing<TData = Awaited<ReturnType<typeof getIndexe
 
   const queryOptions = getGetIndexesMissingQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesMissing>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -4655,12 +4657,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesSimilar1>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesSimilar1>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesSimilar1QueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesSimilar1>>>
 export type GetIndexesSimilar1QueryError = NotFoundResponse
-
 
 
 export function useGetIndexesSimilar1<TData = Awaited<ReturnType<typeof getIndexesSimilar1>>, TError = NotFoundResponse>(
@@ -4670,7 +4671,7 @@ export function useGetIndexesSimilar1<TData = Awaited<ReturnType<typeof getIndex
 
   const queryOptions = getGetIndexesSimilar1QueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesSimilar1>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -4753,12 +4754,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesSimilar2>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesSimilar2>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesSimilar2QueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesSimilar2>>>
 export type GetIndexesSimilar2QueryError = NotFoundResponse
-
 
 
 export function useGetIndexesSimilar2<TData = Awaited<ReturnType<typeof getIndexesSimilar2>>, TError = NotFoundResponse>(
@@ -4768,7 +4768,7 @@ export function useGetIndexesSimilar2<TData = Awaited<ReturnType<typeof getIndex
 
   const queryOptions = getGetIndexesSimilar2QueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesSimilar2>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -4851,12 +4851,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesSimilar3>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesSimilar3>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesSimilar3QueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesSimilar3>>>
 export type GetIndexesSimilar3QueryError = NotFoundResponse
-
 
 
 export function useGetIndexesSimilar3<TData = Awaited<ReturnType<typeof getIndexesSimilar3>>, TError = NotFoundResponse>(
@@ -4866,7 +4865,7 @@ export function useGetIndexesSimilar3<TData = Awaited<ReturnType<typeof getIndex
 
   const queryOptions = getGetIndexesSimilar3QueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesSimilar3>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -4949,12 +4948,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesTopKBySize>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesTopKBySize>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesTopKBySizeQueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesTopKBySize>>>
 export type GetIndexesTopKBySizeQueryError = NotFoundResponse
-
 
 
 export function useGetIndexesTopKBySize<TData = Awaited<ReturnType<typeof getIndexesTopKBySize>>, TError = NotFoundResponse>(
@@ -4964,7 +4962,7 @@ export function useGetIndexesTopKBySize<TData = Awaited<ReturnType<typeof getInd
 
   const queryOptions = getGetIndexesTopKBySizeQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesTopKBySize>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -5047,12 +5045,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesUnused>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesUnused>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesUnusedQueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesUnused>>>
 export type GetIndexesUnusedQueryError = NotFoundResponse
-
 
 
 export function useGetIndexesUnused<TData = Awaited<ReturnType<typeof getIndexesUnused>>, TError = NotFoundResponse>(
@@ -5062,7 +5059,7 @@ export function useGetIndexesUnused<TData = Awaited<ReturnType<typeof getIndexes
 
   const queryOptions = getGetIndexesUnusedQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesUnused>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -5149,7 +5146,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesUnusedReport>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesUnusedReport>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesUnusedReportQueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesUnusedReport>>>
@@ -5157,9 +5154,9 @@ export type GetIndexesUnusedReportQueryError = NotFoundResponse
 
 
 /**
+ * Unlike /api/indexes/unused, which reports raw scan counters, this weighs them against the window they were accumulated over and against every host of the cluster, and returns a verdict with the reasoning. It takes no instance: idx_scan is per-instance and is not replicated, so an index idle on the primary may be serving the whole read workload on a replica, and only the cluster-wide picture can justify a DROP. A host that cannot be reached yields verdict=unknown rather than a false "unused". The verdict, table and index filters are applied after every verdict has been computed, so they narrow what is returned without ever narrowing the evidence a verdict rests on.
  * @summary Cluster-wide verdict on whether each index is safe to drop
  */
-
 export function useGetIndexesUnusedReport<TData = Awaited<ReturnType<typeof getIndexesUnusedReport>>, TError = NotFoundResponse>(
  params: MaybeRef<GetIndexesUnusedReportParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIndexesUnusedReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -5167,7 +5164,7 @@ export function useGetIndexesUnusedReport<TData = Awaited<ReturnType<typeof getI
 
   const queryOptions = getGetIndexesUnusedReportQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesUnusedReport>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -5250,12 +5247,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesUsage>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesUsage>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesUsageQueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesUsage>>>
 export type GetIndexesUsageQueryError = NotFoundResponse
-
 
 
 export function useGetIndexesUsage<TData = Awaited<ReturnType<typeof getIndexesUsage>>, TError = NotFoundResponse>(
@@ -5265,7 +5261,7 @@ export function useGetIndexesUsage<TData = Awaited<ReturnType<typeof getIndexesU
 
   const queryOptions = getGetIndexesUsageQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesUsage>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -5292,6 +5288,11 @@ export type getTablesDescribeResponse423 = {
   status: 423
 }
 
+export type getTablesDescribeResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getTablesDescribeResponse504 = {
   data: QueryTimeoutResponse
   status: 504
@@ -5300,7 +5301,7 @@ export type getTablesDescribeResponse504 = {
 export type getTablesDescribeResponseSuccess = (getTablesDescribeResponse200) & {
   headers: Headers;
 };
-export type getTablesDescribeResponseError = (getTablesDescribeResponse404 | getTablesDescribeResponse423 | getTablesDescribeResponse504) & {
+export type getTablesDescribeResponseError = (getTablesDescribeResponse404 | getTablesDescribeResponse423 | getTablesDescribeResponse503 | getTablesDescribeResponse504) & {
   headers: Headers;
 };
 
@@ -5343,7 +5344,7 @@ export const getGetTablesDescribeQueryKey = (params?: MaybeRef<GetTablesDescribe
     }
 
 
-export const getGetTablesDescribeQueryOptions = <TData = Awaited<ReturnType<typeof getTablesDescribe>>, TError = NotFoundResponse | ObjectLockedResponse | QueryTimeoutResponse>(params: MaybeRef<GetTablesDescribeParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribe>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetTablesDescribeQueryOptions = <TData = Awaited<ReturnType<typeof getTablesDescribe>>, TError = NotFoundResponse | ObjectLockedResponse | InstanceUnavailableResponse | QueryTimeoutResponse>(params: MaybeRef<GetTablesDescribeParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribe>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -5358,22 +5359,21 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribe>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribe>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetTablesDescribeQueryResult = NonNullable<Awaited<ReturnType<typeof getTablesDescribe>>>
-export type GetTablesDescribeQueryError = NotFoundResponse | ObjectLockedResponse | QueryTimeoutResponse
+export type GetTablesDescribeQueryError = NotFoundResponse | ObjectLockedResponse | InstanceUnavailableResponse | QueryTimeoutResponse
 
 
-
-export function useGetTablesDescribe<TData = Awaited<ReturnType<typeof getTablesDescribe>>, TError = NotFoundResponse | ObjectLockedResponse | QueryTimeoutResponse>(
+export function useGetTablesDescribe<TData = Awaited<ReturnType<typeof getTablesDescribe>>, TError = NotFoundResponse | ObjectLockedResponse | InstanceUnavailableResponse | QueryTimeoutResponse>(
  params: MaybeRef<GetTablesDescribeParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribe>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetTablesDescribeQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribe>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -5400,6 +5400,11 @@ export type getTablesDescribeBloatResponse423 = {
   status: 423
 }
 
+export type getTablesDescribeBloatResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getTablesDescribeBloatResponse504 = {
   data: QueryTimeoutResponse
   status: 504
@@ -5408,7 +5413,7 @@ export type getTablesDescribeBloatResponse504 = {
 export type getTablesDescribeBloatResponseSuccess = (getTablesDescribeBloatResponse200) & {
   headers: Headers;
 };
-export type getTablesDescribeBloatResponseError = (getTablesDescribeBloatResponse404 | getTablesDescribeBloatResponse423 | getTablesDescribeBloatResponse504) & {
+export type getTablesDescribeBloatResponseError = (getTablesDescribeBloatResponse404 | getTablesDescribeBloatResponse423 | getTablesDescribeBloatResponse503 | getTablesDescribeBloatResponse504) & {
   headers: Headers;
 };
 
@@ -5451,7 +5456,7 @@ export const getGetTablesDescribeBloatQueryKey = (params?: MaybeRef<GetTablesDes
     }
 
 
-export const getGetTablesDescribeBloatQueryOptions = <TData = Awaited<ReturnType<typeof getTablesDescribeBloat>>, TError = NotFoundResponse | ObjectLockedResponse | QueryTimeoutResponse>(params: MaybeRef<GetTablesDescribeBloatParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribeBloat>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetTablesDescribeBloatQueryOptions = <TData = Awaited<ReturnType<typeof getTablesDescribeBloat>>, TError = NotFoundResponse | ObjectLockedResponse | InstanceUnavailableResponse | QueryTimeoutResponse>(params: MaybeRef<GetTablesDescribeBloatParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribeBloat>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -5466,22 +5471,21 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribeBloat>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribeBloat>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetTablesDescribeBloatQueryResult = NonNullable<Awaited<ReturnType<typeof getTablesDescribeBloat>>>
-export type GetTablesDescribeBloatQueryError = NotFoundResponse | ObjectLockedResponse | QueryTimeoutResponse
+export type GetTablesDescribeBloatQueryError = NotFoundResponse | ObjectLockedResponse | InstanceUnavailableResponse | QueryTimeoutResponse
 
 
-
-export function useGetTablesDescribeBloat<TData = Awaited<ReturnType<typeof getTablesDescribeBloat>>, TError = NotFoundResponse | ObjectLockedResponse | QueryTimeoutResponse>(
+export function useGetTablesDescribeBloat<TData = Awaited<ReturnType<typeof getTablesDescribeBloat>>, TError = NotFoundResponse | ObjectLockedResponse | InstanceUnavailableResponse | QueryTimeoutResponse>(
  params: MaybeRef<GetTablesDescribeBloatParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribeBloat>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetTablesDescribeBloatQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribeBloat>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -5564,12 +5568,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribeVacuumStats>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribeVacuumStats>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetTablesDescribeVacuumStatsQueryResult = NonNullable<Awaited<ReturnType<typeof getTablesDescribeVacuumStats>>>
 export type GetTablesDescribeVacuumStatsQueryError = NotFoundResponse
-
 
 
 export function useGetTablesDescribeVacuumStats<TData = Awaited<ReturnType<typeof getTablesDescribeVacuumStats>>, TError = NotFoundResponse>(
@@ -5579,7 +5582,7 @@ export function useGetTablesDescribeVacuumStats<TData = Awaited<ReturnType<typeo
 
   const queryOptions = getGetTablesDescribeVacuumStatsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribeVacuumStats>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -5662,12 +5665,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribeRowEstimate>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribeRowEstimate>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetTablesDescribeRowEstimateQueryResult = NonNullable<Awaited<ReturnType<typeof getTablesDescribeRowEstimate>>>
 export type GetTablesDescribeRowEstimateQueryError = NotFoundResponse
-
 
 
 export function useGetTablesDescribeRowEstimate<TData = Awaited<ReturnType<typeof getTablesDescribeRowEstimate>>, TError = NotFoundResponse>(
@@ -5677,7 +5679,7 @@ export function useGetTablesDescribeRowEstimate<TData = Awaited<ReturnType<typeo
 
   const queryOptions = getGetTablesDescribeRowEstimateQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribeRowEstimate>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -5760,12 +5762,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPgstattupleAvailable>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPgstattupleAvailable>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetPgstattupleAvailableQueryResult = NonNullable<Awaited<ReturnType<typeof getPgstattupleAvailable>>>
 export type GetPgstattupleAvailableQueryError = NotFoundResponse
-
 
 
 export function useGetPgstattupleAvailable<TData = Awaited<ReturnType<typeof getPgstattupleAvailable>>, TError = NotFoundResponse>(
@@ -5775,7 +5776,7 @@ export function useGetPgstattupleAvailable<TData = Awaited<ReturnType<typeof get
 
   const queryOptions = getGetPgstattupleAvailableQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getPgstattupleAvailable>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -5802,6 +5803,11 @@ export type getTablesDescribePartitionsResponse423 = {
   status: 423
 }
 
+export type getTablesDescribePartitionsResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getTablesDescribePartitionsResponse504 = {
   data: QueryTimeoutResponse
   status: 504
@@ -5810,7 +5816,7 @@ export type getTablesDescribePartitionsResponse504 = {
 export type getTablesDescribePartitionsResponseSuccess = (getTablesDescribePartitionsResponse200) & {
   headers: Headers;
 };
-export type getTablesDescribePartitionsResponseError = (getTablesDescribePartitionsResponse404 | getTablesDescribePartitionsResponse423 | getTablesDescribePartitionsResponse504) & {
+export type getTablesDescribePartitionsResponseError = (getTablesDescribePartitionsResponse404 | getTablesDescribePartitionsResponse423 | getTablesDescribePartitionsResponse503 | getTablesDescribePartitionsResponse504) & {
   headers: Headers;
 };
 
@@ -5853,7 +5859,7 @@ export const getGetTablesDescribePartitionsQueryKey = (params?: MaybeRef<GetTabl
     }
 
 
-export const getGetTablesDescribePartitionsQueryOptions = <TData = Awaited<ReturnType<typeof getTablesDescribePartitions>>, TError = NotFoundResponse | ObjectLockedResponse | QueryTimeoutResponse>(params: MaybeRef<GetTablesDescribePartitionsParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribePartitions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetTablesDescribePartitionsQueryOptions = <TData = Awaited<ReturnType<typeof getTablesDescribePartitions>>, TError = NotFoundResponse | ObjectLockedResponse | InstanceUnavailableResponse | QueryTimeoutResponse>(params: MaybeRef<GetTablesDescribePartitionsParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribePartitions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -5868,22 +5874,21 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribePartitions>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribePartitions>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetTablesDescribePartitionsQueryResult = NonNullable<Awaited<ReturnType<typeof getTablesDescribePartitions>>>
-export type GetTablesDescribePartitionsQueryError = NotFoundResponse | ObjectLockedResponse | QueryTimeoutResponse
+export type GetTablesDescribePartitionsQueryError = NotFoundResponse | ObjectLockedResponse | InstanceUnavailableResponse | QueryTimeoutResponse
 
 
-
-export function useGetTablesDescribePartitions<TData = Awaited<ReturnType<typeof getTablesDescribePartitions>>, TError = NotFoundResponse | ObjectLockedResponse | QueryTimeoutResponse>(
+export function useGetTablesDescribePartitions<TData = Awaited<ReturnType<typeof getTablesDescribePartitions>>, TError = NotFoundResponse | ObjectLockedResponse | InstanceUnavailableResponse | QueryTimeoutResponse>(
  params: MaybeRef<GetTablesDescribePartitionsParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribePartitions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetTablesDescribePartitionsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getTablesDescribePartitions>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -5966,12 +5971,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesSchemas>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesSchemas>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetTablesSchemasQueryResult = NonNullable<Awaited<ReturnType<typeof getTablesSchemas>>>
 export type GetTablesSchemasQueryError = NotFoundResponse
-
 
 
 export function useGetTablesSchemas<TData = Awaited<ReturnType<typeof getTablesSchemas>>, TError = NotFoundResponse>(
@@ -5981,7 +5985,7 @@ export function useGetTablesSchemas<TData = Awaited<ReturnType<typeof getTablesS
 
   const queryOptions = getGetTablesSchemasQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getTablesSchemas>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -6064,12 +6068,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesSearch>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesSearch>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetTablesSearchQueryResult = NonNullable<Awaited<ReturnType<typeof getTablesSearch>>>
 export type GetTablesSearchQueryError = NotFoundResponse
-
 
 
 export function useGetTablesSearch<TData = Awaited<ReturnType<typeof getTablesSearch>>, TError = NotFoundResponse>(
@@ -6079,7 +6082,7 @@ export function useGetTablesSearch<TData = Awaited<ReturnType<typeof getTablesSe
 
   const queryOptions = getGetTablesSearchQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getTablesSearch>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -6162,12 +6165,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesTopKBySize>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesTopKBySize>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetTablesTopKBySizeQueryResult = NonNullable<Awaited<ReturnType<typeof getTablesTopKBySize>>>
 export type GetTablesTopKBySizeQueryError = NotFoundResponse
-
 
 
 export function useGetTablesTopKBySize<TData = Awaited<ReturnType<typeof getTablesTopKBySize>>, TError = NotFoundResponse>(
@@ -6177,7 +6179,7 @@ export function useGetTablesTopKBySize<TData = Awaited<ReturnType<typeof getTabl
 
   const queryOptions = getGetTablesTopKBySizeQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getTablesTopKBySize>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -6260,12 +6262,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesCaching>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesCaching>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetTablesCachingQueryResult = NonNullable<Awaited<ReturnType<typeof getTablesCaching>>>
 export type GetTablesCachingQueryError = NotFoundResponse
-
 
 
 export function useGetTablesCaching<TData = Awaited<ReturnType<typeof getTablesCaching>>, TError = NotFoundResponse>(
@@ -6275,7 +6276,7 @@ export function useGetTablesCaching<TData = Awaited<ReturnType<typeof getTablesC
 
   const queryOptions = getGetTablesCachingQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getTablesCaching>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -6358,12 +6359,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesHitRate>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesHitRate>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetTablesHitRateQueryResult = NonNullable<Awaited<ReturnType<typeof getTablesHitRate>>>
 export type GetTablesHitRateQueryError = NotFoundResponse
-
 
 
 export function useGetTablesHitRate<TData = Awaited<ReturnType<typeof getTablesHitRate>>, TError = NotFoundResponse>(
@@ -6373,7 +6373,7 @@ export function useGetTablesHitRate<TData = Awaited<ReturnType<typeof getTablesH
 
   const queryOptions = getGetTablesHitRateQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getTablesHitRate>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -6456,12 +6456,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesPartitions>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesPartitions>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetTablesPartitionsQueryResult = NonNullable<Awaited<ReturnType<typeof getTablesPartitions>>>
 export type GetTablesPartitionsQueryError = NotFoundResponse
-
 
 
 export function useGetTablesPartitions<TData = Awaited<ReturnType<typeof getTablesPartitions>>, TError = NotFoundResponse>(
@@ -6471,7 +6470,7 @@ export function useGetTablesPartitions<TData = Awaited<ReturnType<typeof getTabl
 
   const queryOptions = getGetTablesPartitionsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getTablesPartitions>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -6554,12 +6553,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceAutovacuumFreezeMaxAge>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceAutovacuumFreezeMaxAge>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetMaintenanceAutovacuumFreezeMaxAgeQueryResult = NonNullable<Awaited<ReturnType<typeof getMaintenanceAutovacuumFreezeMaxAge>>>
 export type GetMaintenanceAutovacuumFreezeMaxAgeQueryError = NotFoundResponse
-
 
 
 export function useGetMaintenanceAutovacuumFreezeMaxAge<TData = Awaited<ReturnType<typeof getMaintenanceAutovacuumFreezeMaxAge>>, TError = NotFoundResponse>(
@@ -6569,7 +6567,7 @@ export function useGetMaintenanceAutovacuumFreezeMaxAge<TData = Awaited<ReturnTy
 
   const queryOptions = getGetMaintenanceAutovacuumFreezeMaxAgeQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceAutovacuumFreezeMaxAge>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -6652,12 +6650,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceInfo>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceInfo>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetMaintenanceInfoQueryResult = NonNullable<Awaited<ReturnType<typeof getMaintenanceInfo>>>
 export type GetMaintenanceInfoQueryError = NotFoundResponse
-
 
 
 export function useGetMaintenanceInfo<TData = Awaited<ReturnType<typeof getMaintenanceInfo>>, TError = NotFoundResponse>(
@@ -6667,7 +6664,7 @@ export function useGetMaintenanceInfo<TData = Awaited<ReturnType<typeof getMaint
 
   const queryOptions = getGetMaintenanceInfoQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceInfo>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -6746,17 +6743,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceColdStatus>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceColdStatus>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetMaintenanceColdStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getMaintenanceColdStatus>>>
 export type GetMaintenanceColdStatusQueryError = unknown
 
 
-/**
- * @summary Whether the cold-table marker is available for a database
- */
-
+/** @summary Whether the cold-table marker is available for a database */
 export function useGetMaintenanceColdStatus<TData = Awaited<ReturnType<typeof getMaintenanceColdStatus>>, TError = unknown>(
  params: MaybeRef<GetMaintenanceColdStatusParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceColdStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -6764,7 +6758,7 @@ export function useGetMaintenanceColdStatus<TData = Awaited<ReturnType<typeof ge
 
   const queryOptions = getGetMaintenanceColdStatusQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceColdStatus>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -6856,7 +6850,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesHot>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTablesHot>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetTablesHotQueryResult = NonNullable<Awaited<ReturnType<typeof getTablesHot>>>
@@ -6864,9 +6858,9 @@ export type GetTablesHotQueryError = NotFoundResponse | void
 
 
 /**
+ * Reads the stored hot-objects snapshot (daily per-host deltas summed cluster-wide; exact top-N per metric class plus a tail histogram — the MCV+histogram trick PostgreSQL statistics use). Takes no instance: activity counters are not replicated, so the snapshot already sums all hosts and keeps a per-host breakdown per entry. The coverage ratio states how much of the total activity the top actually covers.
  * @summary Top hot tables from the latest (or a given day's) delta snapshot
  */
-
 export function useGetTablesHot<TData = Awaited<ReturnType<typeof getTablesHot>>, TError = NotFoundResponse | void>(
  params: MaybeRef<GetTablesHotParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTablesHot>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -6874,7 +6868,7 @@ export function useGetTablesHot<TData = Awaited<ReturnType<typeof getTablesHot>>
 
   const queryOptions = getGetTablesHotQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getTablesHot>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -6966,7 +6960,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesHot>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndexesHot>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIndexesHotQueryResult = NonNullable<Awaited<ReturnType<typeof getIndexesHot>>>
@@ -6974,9 +6968,9 @@ export type GetIndexesHotQueryError = NotFoundResponse | void
 
 
 /**
+ * Index flavour of /api/tables/hot. Indexes carry only the reads and io classes — PostgreSQL keeps no per-index write counters.
  * @summary Top hot indexes from the latest (or a given day's) delta snapshot
  */
-
 export function useGetIndexesHot<TData = Awaited<ReturnType<typeof getIndexesHot>>, TError = NotFoundResponse | void>(
  params: MaybeRef<GetIndexesHotParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIndexesHot>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -6984,7 +6978,7 @@ export function useGetIndexesHot<TData = Awaited<ReturnType<typeof getIndexesHot
 
   const queryOptions = getGetIndexesHotQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIndexesHot>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -7076,7 +7070,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHotObjectHistory>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHotObjectHistory>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHotObjectHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof getHotObjectHistory>>>
@@ -7084,9 +7078,9 @@ export type GetHotObjectHistoryQueryError = NotFoundResponse | void
 
 
 /**
+ * Only appearances in the stored top are known individually — the tail is kept as a histogram by design, so an object outside the top has no per-day series (use /api/hot/percentile for its current standing).
  * @summary Days an object appeared in a stored hot top
  */
-
 export function useGetHotObjectHistory<TData = Awaited<ReturnType<typeof getHotObjectHistory>>, TError = NotFoundResponse | void>(
  params: MaybeRef<GetHotObjectHistoryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHotObjectHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -7094,7 +7088,7 @@ export function useGetHotObjectHistory<TData = Awaited<ReturnType<typeof getHotO
 
   const queryOptions = getGetHotObjectHistoryQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHotObjectHistory>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -7186,7 +7180,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHotPercentile>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHotPercentile>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetHotPercentileQueryResult = NonNullable<Awaited<ReturnType<typeof getHotPercentile>>>
@@ -7194,9 +7188,9 @@ export type GetHotPercentileQueryError = NotFoundResponse | void
 
 
 /**
+ * Computes the object's live delta (current counters minus the stored anchor, summed over hosts with an intact stats epoch) and projects its per-day rate onto the latest snapshot's tail histogram. This is the only hot-objects endpoint that touches the target database.
  * @summary Current hotness percentile of one object
  */
-
 export function useGetHotPercentile<TData = Awaited<ReturnType<typeof getHotPercentile>>, TError = NotFoundResponse | void>(
  params: MaybeRef<GetHotPercentileParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHotPercentile>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -7204,7 +7198,7 @@ export function useGetHotPercentile<TData = Awaited<ReturnType<typeof getHotPerc
 
   const queryOptions = getGetHotPercentileQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getHotPercentile>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -7231,10 +7225,15 @@ export type getIOCurrentResponse501 = {
   status: 501
 }
 
+export type getIOCurrentResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getIOCurrentResponseSuccess = (getIOCurrentResponse200) & {
   headers: Headers;
 };
-export type getIOCurrentResponseError = (getIOCurrentResponse404 | getIOCurrentResponse501) & {
+export type getIOCurrentResponseError = (getIOCurrentResponse404 | getIOCurrentResponse501 | getIOCurrentResponse503) & {
   headers: Headers;
 };
 
@@ -7281,7 +7280,7 @@ export const getGetIOCurrentQueryKey = (params?: MaybeRef<GetIOCurrentParams>,) 
     }
 
 
-export const getGetIOCurrentQueryOptions = <TData = Awaited<ReturnType<typeof getIOCurrent>>, TError = NotFoundResponse | void>(params: MaybeRef<GetIOCurrentParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIOCurrent>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetIOCurrentQueryOptions = <TData = Awaited<ReturnType<typeof getIOCurrent>>, TError = NotFoundResponse | void | InstanceUnavailableResponse>(params: MaybeRef<GetIOCurrentParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIOCurrent>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -7296,25 +7295,25 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIOCurrent>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIOCurrent>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIOCurrentQueryResult = NonNullable<Awaited<ReturnType<typeof getIOCurrent>>>
-export type GetIOCurrentQueryError = NotFoundResponse | void
+export type GetIOCurrentQueryError = NotFoundResponse | void | InstanceUnavailableResponse
 
 
 /**
+ * The cumulative counters exactly as the server reports them, plus what is needed to interpret them: the stats epoch, track_io_timing, the server version and — before PostgreSQL 18 — op_bytes. Nothing is derived here; the live mode keeps the previous slice in the browser and shows the difference between two ticks. pg_stat_io is instance-wide, so no database narrows the answer.
  * @summary Current raw pg_stat_io slice of one host
  */
-
-export function useGetIOCurrent<TData = Awaited<ReturnType<typeof getIOCurrent>>, TError = NotFoundResponse | void>(
+export function useGetIOCurrent<TData = Awaited<ReturnType<typeof getIOCurrent>>, TError = NotFoundResponse | void | InstanceUnavailableResponse>(
  params: MaybeRef<GetIOCurrentParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIOCurrent>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetIOCurrentQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIOCurrent>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -7336,10 +7335,15 @@ export type getIOHistoryResponse501 = {
   status: 501
 }
 
+export type getIOHistoryResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getIOHistoryResponseSuccess = (getIOHistoryResponse200) & {
   headers: Headers;
 };
-export type getIOHistoryResponseError = (getIOHistoryResponse501) & {
+export type getIOHistoryResponseError = (getIOHistoryResponse501 | getIOHistoryResponse503) & {
   headers: Headers;
 };
 
@@ -7386,7 +7390,7 @@ export const getGetIOHistoryQueryKey = (params?: MaybeRef<GetIOHistoryParams>,) 
     }
 
 
-export const getGetIOHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getIOHistory>>, TError = void>(params: MaybeRef<GetIOHistoryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIOHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetIOHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getIOHistory>>, TError = void | InstanceUnavailableResponse>(params: MaybeRef<GetIOHistoryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIOHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -7401,25 +7405,25 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIOHistory>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIOHistory>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetIOHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof getIOHistory>>>
-export type GetIOHistoryQueryError = void
+export type GetIOHistoryQueryError = void | InstanceUnavailableResponse
 
 
 /**
+ * Deltas between the stored snapshots of one host, thinned to at most `points` buckets by summing adjacent intervals (deltas are additive). Every point carries the actual length of the interval it covers and whether that interval was complete: a stats reset, a restart or a major upgrade breaks the epoch, and the affected point is reported as incomplete rather than as a zero. Byte counters are present regardless of server version — before PostgreSQL 18 they are derived from op_bytes. The detail matrix is this endpoint with `group_by=full` and `points=1`.
  * @summary Series of pg_stat_io deltas over a period
  */
-
-export function useGetIOHistory<TData = Awaited<ReturnType<typeof getIOHistory>>, TError = void>(
+export function useGetIOHistory<TData = Awaited<ReturnType<typeof getIOHistory>>, TError = void | InstanceUnavailableResponse>(
  params: MaybeRef<GetIOHistoryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIOHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetIOHistoryQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getIOHistory>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -7511,7 +7515,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLockStatsHistory>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLockStatsHistory>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetLockStatsHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof getLockStatsHistory>>>
@@ -7519,9 +7523,9 @@ export type GetLockStatsHistoryQueryError = NotFoundResponse | FeatureUnavailabl
 
 
 /**
+ * Deltas of the lock wait counters between the stored snapshots of one host, one series per lock type, thinned to at most `points` buckets by summing adjacent intervals. Only waits longer than deadlock_timeout are counted. A stats reset, a restart or a major upgrade breaks the epoch: the affected point is reported as incomplete rather than as a zero. The totals of the window are this endpoint with `points=1`. Snapshots are taken on the pg_stat_io schedule; PostgreSQL 19+.
  * @summary Series of pg_stat_lock deltas over a period
  */
-
 export function useGetLockStatsHistory<TData = Awaited<ReturnType<typeof getLockStatsHistory>>, TError = NotFoundResponse | FeatureUnavailable>(
  params: MaybeRef<GetLockStatsHistoryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLockStatsHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -7529,7 +7533,7 @@ export function useGetLockStatsHistory<TData = Awaited<ReturnType<typeof getLock
 
   const queryOptions = getGetLockStatsHistoryQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getLockStatsHistory>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -7556,6 +7560,11 @@ export type getActivitySampleResponse501 = {
   status: 501
 }
 
+export type getActivitySampleResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getActivitySampleResponse504 = {
   data: QueryTimeoutResponse
   status: 504
@@ -7564,7 +7573,7 @@ export type getActivitySampleResponse504 = {
 export type getActivitySampleResponseSuccess = (getActivitySampleResponse200) & {
   headers: Headers;
 };
-export type getActivitySampleResponseError = (getActivitySampleResponse404 | getActivitySampleResponse501 | getActivitySampleResponse504) & {
+export type getActivitySampleResponseError = (getActivitySampleResponse404 | getActivitySampleResponse501 | getActivitySampleResponse503 | getActivitySampleResponse504) & {
   headers: Headers;
 };
 
@@ -7611,7 +7620,7 @@ export const getGetActivitySampleQueryKey = (params?: MaybeRef<GetActivitySample
     }
 
 
-export const getGetActivitySampleQueryOptions = <TData = Awaited<ReturnType<typeof getActivitySample>>, TError = NotFoundResponse | void | QueryTimeoutResponse>(params: MaybeRef<GetActivitySampleParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getActivitySample>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetActivitySampleQueryOptions = <TData = Awaited<ReturnType<typeof getActivitySample>>, TError = NotFoundResponse | void | InstanceUnavailableResponse | QueryTimeoutResponse>(params: MaybeRef<GetActivitySampleParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getActivitySample>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -7626,25 +7635,25 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getActivitySample>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getActivitySample>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetActivitySampleQueryResult = NonNullable<Awaited<ReturnType<typeof getActivitySample>>>
-export type GetActivitySampleQueryError = NotFoundResponse | void | QueryTimeoutResponse
+export type GetActivitySampleQueryError = NotFoundResponse | void | InstanceUnavailableResponse | QueryTimeoutResponse
 
 
 /**
+ * Every session of pg_stat_activity that is part of the active load, with its class (CPU, a wait event type, or idle in transaction) and a key grouping sessions that run the same statement. Samples are shared: any number of callers polling one host cause at most one read of pg_stat_activity per second per Dasha instance. Requires PostgreSQL 14.
  * @summary One sample of the active sessions of a host
  */
-
-export function useGetActivitySample<TData = Awaited<ReturnType<typeof getActivitySample>>, TError = NotFoundResponse | void | QueryTimeoutResponse>(
+export function useGetActivitySample<TData = Awaited<ReturnType<typeof getActivitySample>>, TError = NotFoundResponse | void | InstanceUnavailableResponse | QueryTimeoutResponse>(
  params: MaybeRef<GetActivitySampleParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getActivitySample>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetActivitySampleQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getActivitySample>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -7676,6 +7685,11 @@ export type getActivityProfileResponse501 = {
   status: 501
 }
 
+export type getActivityProfileResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getActivityProfileResponse504 = {
   data: QueryTimeoutResponse
   status: 504
@@ -7684,7 +7698,7 @@ export type getActivityProfileResponse504 = {
 export type getActivityProfileResponseSuccess = (getActivityProfileResponse200) & {
   headers: Headers;
 };
-export type getActivityProfileResponseError = (getActivityProfileResponse400 | getActivityProfileResponse404 | getActivityProfileResponse501 | getActivityProfileResponse504) & {
+export type getActivityProfileResponseError = (getActivityProfileResponse400 | getActivityProfileResponse404 | getActivityProfileResponse501 | getActivityProfileResponse503 | getActivityProfileResponse504) & {
   headers: Headers;
 };
 
@@ -7731,7 +7745,7 @@ export const getGetActivityProfileQueryKey = (params?: MaybeRef<GetActivityProfi
     }
 
 
-export const getGetActivityProfileQueryOptions = <TData = Awaited<ReturnType<typeof getActivityProfile>>, TError = ErrorMessage | NotFoundResponse | void | QueryTimeoutResponse>(params: MaybeRef<GetActivityProfileParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getActivityProfile>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetActivityProfileQueryOptions = <TData = Awaited<ReturnType<typeof getActivityProfile>>, TError = ErrorMessage | NotFoundResponse | void | InstanceUnavailableResponse | QueryTimeoutResponse>(params: MaybeRef<GetActivityProfileParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getActivityProfile>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -7746,25 +7760,25 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getActivityProfile>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getActivityProfile>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetActivityProfileQueryResult = NonNullable<Awaited<ReturnType<typeof getActivityProfile>>>
-export type GetActivityProfileQueryError = ErrorMessage | NotFoundResponse | void | QueryTimeoutResponse
+export type GetActivityProfileQueryError = ErrorMessage | NotFoundResponse | void | InstanceUnavailableResponse | QueryTimeoutResponse
 
 
 /**
+ * Samples the host every period_seconds for duration_seconds and answers with the aggregate: average active sessions (AAS), its split by class, the top wait events and statements, and the split by database, user and application. The call blocks for the whole window. Samples are shared with the activity page, so the host sees no extra load. Requires PostgreSQL 14.
  * @summary Activity profile of a host over a short live window
  */
-
-export function useGetActivityProfile<TData = Awaited<ReturnType<typeof getActivityProfile>>, TError = ErrorMessage | NotFoundResponse | void | QueryTimeoutResponse>(
+export function useGetActivityProfile<TData = Awaited<ReturnType<typeof getActivityProfile>>, TError = ErrorMessage | NotFoundResponse | void | InstanceUnavailableResponse | QueryTimeoutResponse>(
  params: MaybeRef<GetActivityProfileParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getActivityProfile>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetActivityProfileQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getActivityProfile>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -7850,14 +7864,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceAutovacuumSummary>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceAutovacuumSummary>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetMaintenanceAutovacuumSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getMaintenanceAutovacuumSummary>>>
 export type GetMaintenanceAutovacuumSummaryQueryError = NotFoundResponse
 
 
-
+/** Counts of tables currently eligible for autovacuum and/or autoanalyze (PostgreSQL's own trigger formula, per-table reloptions honoured; the row estimate is the lower of pg_class.reltuples and live tuples so a stale reltuples cannot hide a table) and the number of maintenance processes running in the current database. */
 export function useGetMaintenanceAutovacuumSummary<TData = Awaited<ReturnType<typeof getMaintenanceAutovacuumSummary>>, TError = NotFoundResponse>(
  params: MaybeRef<GetMaintenanceAutovacuumSummaryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceAutovacuumSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -7865,7 +7879,7 @@ export function useGetMaintenanceAutovacuumSummary<TData = Awaited<ReturnType<ty
 
   const queryOptions = getGetMaintenanceAutovacuumSummaryQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceAutovacuumSummary>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -7956,14 +7970,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceAutovacuumQueue>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceAutovacuumQueue>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetMaintenanceAutovacuumQueueQueryResult = NonNullable<Awaited<ReturnType<typeof getMaintenanceAutovacuumQueue>>>
 export type GetMaintenanceAutovacuumQueueQueryError = NotFoundResponse | FeatureUnavailable
 
 
-
+/** Autovacuum's own queue of the current database (pg_stat_autovacuum_scores, PostgreSQL 19+), highest score first, system catalogs included. */
 export function useGetMaintenanceAutovacuumQueue<TData = Awaited<ReturnType<typeof getMaintenanceAutovacuumQueue>>, TError = NotFoundResponse | FeatureUnavailable>(
  params: MaybeRef<GetMaintenanceAutovacuumQueueParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceAutovacuumQueue>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -7971,7 +7985,7 @@ export function useGetMaintenanceAutovacuumQueue<TData = Awaited<ReturnType<type
 
   const queryOptions = getGetMaintenanceAutovacuumQueueQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceAutovacuumQueue>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -8054,12 +8068,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceTransactionIdDanger>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceTransactionIdDanger>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetMaintenanceTransactionIdDangerQueryResult = NonNullable<Awaited<ReturnType<typeof getMaintenanceTransactionIdDanger>>>
 export type GetMaintenanceTransactionIdDangerQueryError = NotFoundResponse
-
 
 
 export function useGetMaintenanceTransactionIdDanger<TData = Awaited<ReturnType<typeof getMaintenanceTransactionIdDanger>>, TError = NotFoundResponse>(
@@ -8069,7 +8082,7 @@ export function useGetMaintenanceTransactionIdDanger<TData = Awaited<ReturnType<
 
   const queryOptions = getGetMaintenanceTransactionIdDangerQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceTransactionIdDanger>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -8152,12 +8165,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesBlocked>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesBlocked>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetQueriesBlockedQueryResult = NonNullable<Awaited<ReturnType<typeof getQueriesBlocked>>>
 export type GetQueriesBlockedQueryError = NotFoundResponse
-
 
 
 export function useGetQueriesBlocked<TData = Awaited<ReturnType<typeof getQueriesBlocked>>, TError = NotFoundResponse>(
@@ -8167,7 +8179,7 @@ export function useGetQueriesBlocked<TData = Awaited<ReturnType<typeof getQuerie
 
   const queryOptions = getGetQueriesBlockedQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getQueriesBlocked>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -8250,12 +8262,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesRunning>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesRunning>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetQueriesRunningQueryResult = NonNullable<Awaited<ReturnType<typeof getQueriesRunning>>>
 export type GetQueriesRunningQueryError = NotFoundResponse
-
 
 
 export function useGetQueriesRunning<TData = Awaited<ReturnType<typeof getQueriesRunning>>, TError = NotFoundResponse>(
@@ -8265,7 +8276,7 @@ export function useGetQueriesRunning<TData = Awaited<ReturnType<typeof getQuerie
 
   const queryOptions = getGetQueriesRunningQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getQueriesRunning>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -8348,12 +8359,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesTop10Chart>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesTop10Chart>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetQueriesTop10ChartQueryResult = NonNullable<Awaited<ReturnType<typeof getQueriesTop10Chart>>>
 export type GetQueriesTop10ChartQueryError = NotFoundResponse
-
 
 
 export function useGetQueriesTop10Chart<TData = Awaited<ReturnType<typeof getQueriesTop10Chart>>, TError = NotFoundResponse>(
@@ -8363,7 +8373,7 @@ export function useGetQueriesTop10Chart<TData = Awaited<ReturnType<typeof getQue
 
   const queryOptions = getGetQueriesTop10ChartQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getQueriesTop10Chart>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -8446,12 +8456,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesTop10ByTime>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesTop10ByTime>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetQueriesTop10ByTimeQueryResult = NonNullable<Awaited<ReturnType<typeof getQueriesTop10ByTime>>>
 export type GetQueriesTop10ByTimeQueryError = NotFoundResponse
-
 
 
 export function useGetQueriesTop10ByTime<TData = Awaited<ReturnType<typeof getQueriesTop10ByTime>>, TError = NotFoundResponse>(
@@ -8461,7 +8470,7 @@ export function useGetQueriesTop10ByTime<TData = Awaited<ReturnType<typeof getQu
 
   const queryOptions = getGetQueriesTop10ByTimeQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getQueriesTop10ByTime>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -8544,12 +8553,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesTop10ByWal>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesTop10ByWal>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetQueriesTop10ByWalQueryResult = NonNullable<Awaited<ReturnType<typeof getQueriesTop10ByWal>>>
 export type GetQueriesTop10ByWalQueryError = NotFoundResponse
-
 
 
 export function useGetQueriesTop10ByWal<TData = Awaited<ReturnType<typeof getQueriesTop10ByWal>>, TError = NotFoundResponse>(
@@ -8559,7 +8567,7 @@ export function useGetQueriesTop10ByWal<TData = Awaited<ReturnType<typeof getQue
 
   const queryOptions = getGetQueriesTop10ByWalQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getQueriesTop10ByWal>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -8642,12 +8650,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesReport>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesReport>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetQueriesReportQueryResult = NonNullable<Awaited<ReturnType<typeof getQueriesReport>>>
 export type GetQueriesReportQueryError = NotFoundResponse
-
 
 
 export function useGetQueriesReport<TData = Awaited<ReturnType<typeof getQueriesReport>>, TError = NotFoundResponse>(
@@ -8657,7 +8664,7 @@ export function useGetQueriesReport<TData = Awaited<ReturnType<typeof getQueries
 
   const queryOptions = getGetQueriesReportQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getQueriesReport>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -8740,12 +8747,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueryStatsStatus>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueryStatsStatus>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetQueryStatsStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getQueryStatsStatus>>>
 export type GetQueryStatsStatusQueryError = NotFoundResponse
-
 
 
 export function useGetQueryStatsStatus<TData = Awaited<ReturnType<typeof getQueryStatsStatus>>, TError = NotFoundResponse>(
@@ -8755,7 +8761,7 @@ export function useGetQueryStatsStatus<TData = Awaited<ReturnType<typeof getQuer
 
   const queryOptions = getGetQueryStatsStatusQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getQueryStatsStatus>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -8922,12 +8928,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSnapshotsStatus>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSnapshotsStatus>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetSnapshotsStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getSnapshotsStatus>>>
 export type GetSnapshotsStatusQueryError = unknown
-
 
 
 export function useGetSnapshotsStatus<TData = Awaited<ReturnType<typeof getSnapshotsStatus>>, TError = unknown>(
@@ -8937,7 +8942,7 @@ export function useGetSnapshotsStatus<TData = Awaited<ReturnType<typeof getSnaps
 
   const queryOptions = getGetSnapshotsStatusQueryOptions(options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getSnapshotsStatus>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -9020,12 +9025,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSnapshots>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSnapshots>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetSnapshotsQueryResult = NonNullable<Awaited<ReturnType<typeof getSnapshots>>>
 export type GetSnapshotsQueryError = void
-
 
 
 export function useGetSnapshots<TData = Awaited<ReturnType<typeof getSnapshots>>, TError = void>(
@@ -9035,7 +9039,7 @@ export function useGetSnapshots<TData = Awaited<ReturnType<typeof getSnapshots>>
 
   const queryOptions = getGetSnapshotsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getSnapshots>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -9225,12 +9229,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: computed(() => unref(id) !== null && unref(id) !== undefined), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSnapshot>>, TError, TData>
+   return  { queryKey, queryFn, enabled: computed(() => unref(id) !== null && unref(id) !== undefined), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSnapshot>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetSnapshotQueryResult = NonNullable<Awaited<ReturnType<typeof getSnapshot>>>
 export type GetSnapshotQueryError = NotFoundResponse | void
-
 
 
 export function useGetSnapshot<TData = Awaited<ReturnType<typeof getSnapshot>>, TError = NotFoundResponse | void>(
@@ -9241,7 +9244,7 @@ export function useGetSnapshot<TData = Awaited<ReturnType<typeof getSnapshot>>, 
 
   const queryOptions = getGetSnapshotQueryOptions(id,params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getSnapshot>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -9322,12 +9325,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: computed(() => unref(id) !== null && unref(id) !== undefined), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSnapshotLocks>>, TError, TData>
+   return  { queryKey, queryFn, enabled: computed(() => unref(id) !== null && unref(id) !== undefined), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSnapshotLocks>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetSnapshotLocksQueryResult = NonNullable<Awaited<ReturnType<typeof getSnapshotLocks>>>
 export type GetSnapshotLocksQueryError = NotFoundResponse | void
-
 
 
 export function useGetSnapshotLocks<TData = Awaited<ReturnType<typeof getSnapshotLocks>>, TError = NotFoundResponse | void>(
@@ -9337,7 +9339,7 @@ export function useGetSnapshotLocks<TData = Awaited<ReturnType<typeof getSnapsho
 
   const queryOptions = getGetSnapshotLocksQueryOptions(id,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getSnapshotLocks>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -9369,10 +9371,15 @@ export type getQueriesCompareResponse501 = {
   status: 501
 }
 
+export type getQueriesCompareResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getQueriesCompareResponseSuccess = (getQueriesCompareResponse200) & {
   headers: Headers;
 };
-export type getQueriesCompareResponseError = (getQueriesCompareResponse404 | getQueriesCompareResponse409 | getQueriesCompareResponse501) & {
+export type getQueriesCompareResponseError = (getQueriesCompareResponse404 | getQueriesCompareResponse409 | getQueriesCompareResponse501 | getQueriesCompareResponse503) & {
   headers: Headers;
 };
 
@@ -9415,7 +9422,7 @@ export const getGetQueriesCompareQueryKey = (params?: MaybeRef<GetQueriesCompare
     }
 
 
-export const getGetQueriesCompareQueryOptions = <TData = Awaited<ReturnType<typeof getQueriesCompare>>, TError = NotFoundResponse | IncomparableSnapshotsResponse | void>(params: MaybeRef<GetQueriesCompareParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getQueriesCompare>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetQueriesCompareQueryOptions = <TData = Awaited<ReturnType<typeof getQueriesCompare>>, TError = NotFoundResponse | IncomparableSnapshotsResponse | void | InstanceUnavailableResponse>(params: MaybeRef<GetQueriesCompareParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getQueriesCompare>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -9430,22 +9437,21 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesCompare>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueriesCompare>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetQueriesCompareQueryResult = NonNullable<Awaited<ReturnType<typeof getQueriesCompare>>>
-export type GetQueriesCompareQueryError = NotFoundResponse | IncomparableSnapshotsResponse | void
+export type GetQueriesCompareQueryError = NotFoundResponse | IncomparableSnapshotsResponse | void | InstanceUnavailableResponse
 
 
-
-export function useGetQueriesCompare<TData = Awaited<ReturnType<typeof getQueriesCompare>>, TError = NotFoundResponse | IncomparableSnapshotsResponse | void>(
+export function useGetQueriesCompare<TData = Awaited<ReturnType<typeof getQueriesCompare>>, TError = NotFoundResponse | IncomparableSnapshotsResponse | void | InstanceUnavailableResponse>(
  params: MaybeRef<GetQueriesCompareParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getQueriesCompare>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetQueriesCompareQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getQueriesCompare>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -9528,12 +9534,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressAnalyze>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressAnalyze>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetProgressAnalyzeQueryResult = NonNullable<Awaited<ReturnType<typeof getProgressAnalyze>>>
 export type GetProgressAnalyzeQueryError = NotFoundResponse
-
 
 
 export function useGetProgressAnalyze<TData = Awaited<ReturnType<typeof getProgressAnalyze>>, TError = NotFoundResponse>(
@@ -9543,7 +9548,7 @@ export function useGetProgressAnalyze<TData = Awaited<ReturnType<typeof getProgr
 
   const queryOptions = getGetProgressAnalyzeQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getProgressAnalyze>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -9626,12 +9631,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressBaseBackup>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressBaseBackup>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetProgressBaseBackupQueryResult = NonNullable<Awaited<ReturnType<typeof getProgressBaseBackup>>>
 export type GetProgressBaseBackupQueryError = NotFoundResponse
-
 
 
 export function useGetProgressBaseBackup<TData = Awaited<ReturnType<typeof getProgressBaseBackup>>, TError = NotFoundResponse>(
@@ -9641,7 +9645,7 @@ export function useGetProgressBaseBackup<TData = Awaited<ReturnType<typeof getPr
 
   const queryOptions = getGetProgressBaseBackupQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getProgressBaseBackup>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -9724,12 +9728,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressCluster>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressCluster>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetProgressClusterQueryResult = NonNullable<Awaited<ReturnType<typeof getProgressCluster>>>
 export type GetProgressClusterQueryError = NotFoundResponse
-
 
 
 export function useGetProgressCluster<TData = Awaited<ReturnType<typeof getProgressCluster>>, TError = NotFoundResponse>(
@@ -9739,7 +9742,7 @@ export function useGetProgressCluster<TData = Awaited<ReturnType<typeof getProgr
 
   const queryOptions = getGetProgressClusterQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getProgressCluster>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -9822,12 +9825,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressCopy>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressCopy>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetProgressCopyQueryResult = NonNullable<Awaited<ReturnType<typeof getProgressCopy>>>
 export type GetProgressCopyQueryError = NotFoundResponse
-
 
 
 export function useGetProgressCopy<TData = Awaited<ReturnType<typeof getProgressCopy>>, TError = NotFoundResponse>(
@@ -9837,7 +9839,7 @@ export function useGetProgressCopy<TData = Awaited<ReturnType<typeof getProgress
 
   const queryOptions = getGetProgressCopyQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getProgressCopy>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -9920,12 +9922,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressIndex>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressIndex>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetProgressIndexQueryResult = NonNullable<Awaited<ReturnType<typeof getProgressIndex>>>
 export type GetProgressIndexQueryError = NotFoundResponse
-
 
 
 export function useGetProgressIndex<TData = Awaited<ReturnType<typeof getProgressIndex>>, TError = NotFoundResponse>(
@@ -9935,7 +9936,7 @@ export function useGetProgressIndex<TData = Awaited<ReturnType<typeof getProgres
 
   const queryOptions = getGetProgressIndexQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getProgressIndex>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -10018,12 +10019,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressVacuum>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressVacuum>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetProgressVacuumQueryResult = NonNullable<Awaited<ReturnType<typeof getProgressVacuum>>>
 export type GetProgressVacuumQueryError = NotFoundResponse
-
 
 
 export function useGetProgressVacuum<TData = Awaited<ReturnType<typeof getProgressVacuum>>, TError = NotFoundResponse>(
@@ -10033,7 +10033,7 @@ export function useGetProgressVacuum<TData = Awaited<ReturnType<typeof getProgre
 
   const queryOptions = getGetProgressVacuumQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getProgressVacuum>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -10116,12 +10116,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReplicationStatus>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReplicationStatus>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetReplicationStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getReplicationStatus>>>
 export type GetReplicationStatusQueryError = NotFoundResponse
-
 
 
 export function useGetReplicationStatus<TData = Awaited<ReturnType<typeof getReplicationStatus>>, TError = NotFoundResponse>(
@@ -10131,7 +10130,7 @@ export function useGetReplicationStatus<TData = Awaited<ReturnType<typeof getRep
 
   const queryOptions = getGetReplicationStatusQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getReplicationStatus>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -10214,12 +10213,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReplicationSlots>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReplicationSlots>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetReplicationSlotsQueryResult = NonNullable<Awaited<ReturnType<typeof getReplicationSlots>>>
 export type GetReplicationSlotsQueryError = NotFoundResponse
-
 
 
 export function useGetReplicationSlots<TData = Awaited<ReturnType<typeof getReplicationSlots>>, TError = NotFoundResponse>(
@@ -10229,7 +10227,7 @@ export function useGetReplicationSlots<TData = Awaited<ReturnType<typeof getRepl
 
   const queryOptions = getGetReplicationSlotsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getReplicationSlots>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -10315,14 +10313,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReplicationWalPosition>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReplicationWalPosition>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetReplicationWalPositionQueryResult = NonNullable<Awaited<ReturnType<typeof getReplicationWalPosition>>>
 export type GetReplicationWalPositionQueryError = NotFoundResponse
 
 
-
+/** Current WAL position and server time — the starting point of a WAL rate measurement for getReplicationSlotsForecast. On a standby the position is the last replayed LSN. */
 export function useGetReplicationWalPosition<TData = Awaited<ReturnType<typeof getReplicationWalPosition>>, TError = NotFoundResponse>(
  params: MaybeRef<GetReplicationWalPositionParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getReplicationWalPosition>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -10330,7 +10328,7 @@ export function useGetReplicationWalPosition<TData = Awaited<ReturnType<typeof g
 
   const queryOptions = getGetReplicationWalPositionQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getReplicationWalPosition>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -10421,14 +10419,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReplicationSlotsForecast>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReplicationSlotsForecast>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetReplicationSlotsForecastQueryResult = NonNullable<Awaited<ReturnType<typeof getReplicationSlotsForecast>>>
 export type GetReplicationSlotsForecastQueryError = void | NotFoundResponse
 
 
-
+/** Time until each replication slot exhausts its max_slot_wal_keep_size reserve and is invalidated, extrapolated from the WAL rate measured since the position returned by getReplicationWalPosition. */
 export function useGetReplicationSlotsForecast<TData = Awaited<ReturnType<typeof getReplicationSlotsForecast>>, TError = void | NotFoundResponse>(
  params: MaybeRef<GetReplicationSlotsForecastParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getReplicationSlotsForecast>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -10436,7 +10434,7 @@ export function useGetReplicationSlotsForecast<TData = Awaited<ReturnType<typeof
 
   const queryOptions = getGetReplicationSlotsForecastQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getReplicationSlotsForecast>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -10519,12 +10517,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReplicationConfig>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReplicationConfig>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetReplicationConfigQueryResult = NonNullable<Awaited<ReturnType<typeof getReplicationConfig>>>
 export type GetReplicationConfigQueryError = NotFoundResponse
-
 
 
 export function useGetReplicationConfig<TData = Awaited<ReturnType<typeof getReplicationConfig>>, TError = NotFoundResponse>(
@@ -10534,7 +10531,7 @@ export function useGetReplicationConfig<TData = Awaited<ReturnType<typeof getRep
 
   const queryOptions = getGetReplicationConfigQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getReplicationConfig>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -10620,14 +10617,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReplicationRecovery>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReplicationRecovery>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetReplicationRecoveryQueryResult = NonNullable<Awaited<ReturnType<typeof getReplicationRecovery>>>
 export type GetReplicationRecoveryQueryError = NotFoundResponse
 
 
-
+/** Recovery state of a standby (pg_stat_recovery, PostgreSQL 19+). PostgreSQL older than 19, a primary and a role without pg_read_all_stats are reported through state; connection and query failures remain errors. */
 export function useGetReplicationRecovery<TData = Awaited<ReturnType<typeof getReplicationRecovery>>, TError = NotFoundResponse>(
  params: MaybeRef<GetReplicationRecoveryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getReplicationRecovery>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -10635,7 +10632,7 @@ export function useGetReplicationRecovery<TData = Awaited<ReturnType<typeof getR
 
   const queryOptions = getGetReplicationRecoveryQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getReplicationRecovery>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -10718,12 +10715,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPgSettings>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPgSettings>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetPgSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getPgSettings>>>
 export type GetPgSettingsQueryError = NotFoundResponse
-
 
 
 export function useGetPgSettings<TData = Awaited<ReturnType<typeof getPgSettings>>, TError = NotFoundResponse>(
@@ -10733,7 +10729,7 @@ export function useGetPgSettings<TData = Awaited<ReturnType<typeof getPgSettings
 
   const queryOptions = getGetPgSettingsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getPgSettings>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -10816,12 +10812,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAutovacuumSettings>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAutovacuumSettings>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetAutovacuumSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getAutovacuumSettings>>>
 export type GetAutovacuumSettingsQueryError = NotFoundResponse
-
 
 
 export function useGetAutovacuumSettings<TData = Awaited<ReturnType<typeof getAutovacuumSettings>>, TError = NotFoundResponse>(
@@ -10831,7 +10826,7 @@ export function useGetAutovacuumSettings<TData = Awaited<ReturnType<typeof getAu
 
   const queryOptions = getGetAutovacuumSettingsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getAutovacuumSettings>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -10914,12 +10909,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSettingsAnalyze>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSettingsAnalyze>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetSettingsAnalyzeQueryResult = NonNullable<Awaited<ReturnType<typeof getSettingsAnalyze>>>
 export type GetSettingsAnalyzeQueryError = NotFoundResponse
-
 
 
 export function useGetSettingsAnalyze<TData = Awaited<ReturnType<typeof getSettingsAnalyze>>, TError = NotFoundResponse>(
@@ -10929,7 +10923,7 @@ export function useGetSettingsAnalyze<TData = Awaited<ReturnType<typeof getSetti
 
   const queryOptions = getGetSettingsAnalyzeQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getSettingsAnalyze>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -11043,14 +11037,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogs>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogs>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetLogsQueryResult = NonNullable<Awaited<ReturnType<typeof getLogs>>>
 export type GetLogsQueryError = void | NotFoundResponse | ErrorMessage
 
 
-
+/** Search cluster logs (PostgreSQL/pooler) through the log source bound to the cluster. Streams a source does not serve answer with 501. */
 export function useGetLogs<TData = Awaited<ReturnType<typeof getLogs>>, TError = void | NotFoundResponse | ErrorMessage>(
  params: MaybeRef<GetLogsParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLogs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -11058,7 +11052,7 @@ export function useGetLogs<TData = Awaited<ReturnType<typeof getLogs>>, TError =
 
   const queryOptions = getGetLogsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getLogs>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -11164,14 +11158,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsCheck>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsCheck>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetLogsCheckQueryResult = NonNullable<Awaited<ReturnType<typeof getLogsCheck>>>
 export type GetLogsCheckQueryError = void | NotFoundResponse | ErrorMessage
 
 
-
+/** Probe the log source bound to a cluster: reachability, the resolved target, how many records the last hour holds, which mapped fields exist and one masked sample record. Admin only. */
 export function useGetLogsCheck<TData = Awaited<ReturnType<typeof getLogsCheck>>, TError = void | NotFoundResponse | ErrorMessage>(
  params: MaybeRef<GetLogsCheckParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLogsCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -11179,7 +11173,7 @@ export function useGetLogsCheck<TData = Awaited<ReturnType<typeof getLogsCheck>>
 
   const queryOptions = getGetLogsCheckQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getLogsCheck>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -11285,14 +11279,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsInsights>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsInsights>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetLogsInsightsQueryResult = NonNullable<Awaited<ReturnType<typeof getLogsInsights>>>
 export type GetLogsInsightsQueryError = void | NotFoundResponse | ErrorMessage
 
 
-
+/** Read one window of cluster logs once: count every record by event category and summarize the auto_explain plans it holds, grouped by query id and plan shape. Plans come from records above auto_explain.log_min_duration, so the summary describes the slow tail, not the whole workload. Only the host filter is pushed down to the source. Answers 404 when log_insights is disabled. */
 export function useGetLogsInsights<TData = Awaited<ReturnType<typeof getLogsInsights>>, TError = void | NotFoundResponse | ErrorMessage>(
  params: MaybeRef<GetLogsInsightsParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLogsInsights>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -11300,7 +11294,7 @@ export function useGetLogsInsights<TData = Awaited<ReturnType<typeof getLogsInsi
 
   const queryOptions = getGetLogsInsightsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getLogsInsights>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -11406,14 +11400,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsPlans>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsPlans>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetLogsPlansQueryResult = NonNullable<Awaited<ReturnType<typeof getLogsPlans>>>
 export type GetLogsPlansQueryError = void | NotFoundResponse | ErrorMessage
 
 
-
+/** The auto_explain plans of one window, grouped by query id and plan shape, optionally of one query_id only. The log store is asked to narrow the read to plan records, since they are rare among ordinary log lines and an unnarrowed scan spends its budget on everything else; narrowed_by says what it executed, and the records it returns are filtered here regardless. Plans come from records above auto_explain.log_min_duration, so they describe the slow tail, not the whole workload. Answers 404 when log_insights is disabled. */
 export function useGetLogsPlans<TData = Awaited<ReturnType<typeof getLogsPlans>>, TError = void | NotFoundResponse | ErrorMessage>(
  params: MaybeRef<GetLogsPlansParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLogsPlans>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -11421,7 +11415,7 @@ export function useGetLogsPlans<TData = Awaited<ReturnType<typeof getLogsPlans>>
 
   const queryOptions = getGetLogsPlansQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getLogsPlans>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -11527,14 +11521,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsPlansCompare>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsPlansCompare>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetLogsPlansCompareQueryResult = NonNullable<Awaited<ReturnType<typeof getLogsPlansCompare>>>
 export type GetLogsPlansCompareQueryError = void | NotFoundResponse | ErrorMessage
 
 
-
+/** Compare the auto_explain plans of two windows and list the statements whose plans changed for the worse: a plan shape that appeared, an index the current window no longer reads, a p95 that grew by a factor. A statement only one window holds is left out, since a first appearance is no regression. The durations of each side are those of the shape that took the most time in that window. The current window is read like GET /api/logs/plans, or taken from a stored scan through scan_id; the baseline window is read only when the current one found a plan. One request costs two reads of the log store and is rate-limited apart from the other log endpoints. Answers 404 when log_insights is disabled. */
 export function useGetLogsPlansCompare<TData = Awaited<ReturnType<typeof getLogsPlansCompare>>, TError = void | NotFoundResponse | ErrorMessage>(
  params: MaybeRef<GetLogsPlansCompareParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLogsPlansCompare>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -11542,7 +11536,7 @@ export function useGetLogsPlansCompare<TData = Awaited<ReturnType<typeof getLogs
 
   const queryOptions = getGetLogsPlansCompareQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getLogsPlansCompare>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -11626,14 +11620,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: computed(() => unref(scanId) !== null && unref(scanId) !== undefined), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsScan>>, TError, TData>
+   return  { queryKey, queryFn, enabled: computed(() => unref(scanId) !== null && unref(scanId) !== undefined), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsScan>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetLogsScanQueryResult = NonNullable<Awaited<ReturnType<typeof getLogsScan>>>
 export type GetLogsScanQueryError = NotFoundResponse | void
 
 
-
+/** The stored result of one scan, in the shape the scanning endpoint answered with. Reads the snapshot, never the log source, so the numbers are the ones of that scan and not of a fresh window. A snapshot lives until the auto-snapshot daemon clears it, at most a day. */
 export function useGetLogsScan<TData = Awaited<ReturnType<typeof getLogsScan>>, TError = NotFoundResponse | void>(
  scanId: MaybeRef<string>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLogsScan>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -11641,7 +11635,7 @@ export function useGetLogsScan<TData = Awaited<ReturnType<typeof getLogsScan>>, 
 
   const queryOptions = getGetLogsScanQueryOptions(scanId,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getLogsScan>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -11741,14 +11735,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: computed(() => unref(scanId) !== null && unref(scanId) !== undefined), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsScanGroups>>, TError, TData>
+   return  { queryKey, queryFn, enabled: computed(() => unref(scanId) !== null && unref(scanId) !== undefined), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsScanGroups>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetLogsScanGroupsQueryResult = NonNullable<Awaited<ReturnType<typeof getLogsScanGroups>>>
 export type GetLogsScanGroupsQueryError = void | NotFoundResponse
 
 
-
+/** The plan groups of a scan without their plan trees. A scan answers with its top groups; the whole ranking is here. */
 export function useGetLogsScanGroups<TData = Awaited<ReturnType<typeof getLogsScanGroups>>, TError = void | NotFoundResponse>(
  scanId: MaybeRef<string>,
     params?: MaybeRef<GetLogsScanGroupsParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLogsScanGroups>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
@@ -11757,7 +11751,7 @@ export function useGetLogsScanGroups<TData = Awaited<ReturnType<typeof getLogsSc
 
   const queryOptions = getGetLogsScanGroupsQueryOptions(scanId,params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getLogsScanGroups>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -11850,14 +11844,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: computed(() => unref(scanId) !== null && unref(scanId) !== undefined && unref(ord) !== null && unref(ord) !== undefined), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsScanGroup>>, TError, TData>
+   return  { queryKey, queryFn, enabled: computed(() => unref(scanId) !== null && unref(scanId) !== undefined && unref(ord) !== null && unref(ord) !== undefined), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsScanGroup>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetLogsScanGroupQueryResult = NonNullable<Awaited<ReturnType<typeof getLogsScanGroup>>>
 export type GetLogsScanGroupQueryError = void | NotFoundResponse
 
 
-
+/** One plan group of a scan with its plan tree. */
 export function useGetLogsScanGroup<TData = Awaited<ReturnType<typeof getLogsScanGroup>>, TError = void | NotFoundResponse>(
  scanId: MaybeRef<string>,
     ord: MaybeRef<number>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLogsScanGroup>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
@@ -11866,7 +11860,7 @@ export function useGetLogsScanGroup<TData = Awaited<ReturnType<typeof getLogsSca
 
   const queryOptions = getGetLogsScanGroupQueryOptions(scanId,ord,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getLogsScanGroup>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -11935,12 +11929,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotStatus>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotStatus>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetAutosnapshotStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getAutosnapshotStatus>>>
 export type GetAutosnapshotStatusQueryError = unknown
-
 
 
 export function useGetAutosnapshotStatus<TData = Awaited<ReturnType<typeof getAutosnapshotStatus>>, TError = unknown>(
@@ -11950,7 +11943,7 @@ export function useGetAutosnapshotStatus<TData = Awaited<ReturnType<typeof getAu
 
   const queryOptions = getGetAutosnapshotStatusQueryOptions(options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotStatus>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -12026,12 +12019,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotConfig>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotConfig>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetAutosnapshotConfigQueryResult = NonNullable<Awaited<ReturnType<typeof getAutosnapshotConfig>>>
 export type GetAutosnapshotConfigQueryError = void
-
 
 
 export function useGetAutosnapshotConfig<TData = Awaited<ReturnType<typeof getAutosnapshotConfig>>, TError = void>(
@@ -12041,7 +12033,7 @@ export function useGetAutosnapshotConfig<TData = Awaited<ReturnType<typeof getAu
 
   const queryOptions = getGetAutosnapshotConfigQueryOptions(options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotConfig>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -12087,25 +12079,11 @@ export const getPutAutosnapshotConfigUrl = () => {
 
 export const putAutosnapshotConfig = async (autoSnapshotConfig: AutoSnapshotConfig, options?: Parameters<typeof customFetch>[1]): Promise<putAutosnapshotConfigResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<putAutosnapshotConfigResponse>(getPutAutosnapshotConfigUrl(),
+  return customFetch<putAutosnapshotConfigResponse>(getPutAutosnapshotConfigUrl(),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(autoSnapshotConfig)
   }
 );}
@@ -12225,14 +12203,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAutosnapshotClusters>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAutosnapshotClusters>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type ListAutosnapshotClustersQueryResult = NonNullable<Awaited<ReturnType<typeof listAutosnapshotClusters>>>
 export type ListAutosnapshotClustersQueryError = void
 
 
-
+/** Per-cluster overrides and effective config for every cluster in one call (avoids one request per cluster on the list view). */
 export function useListAutosnapshotClusters<TData = Awaited<ReturnType<typeof listAutosnapshotClusters>>, TError = void>(
   options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAutosnapshotClusters>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -12240,7 +12218,7 @@ export function useListAutosnapshotClusters<TData = Awaited<ReturnType<typeof li
 
   const queryOptions = getListAutosnapshotClustersQueryOptions(options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof listAutosnapshotClusters>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -12321,12 +12299,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: computed(() => unref(name) !== null && unref(name) !== undefined), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotCluster>>, TError, TData>
+   return  { queryKey, queryFn, enabled: computed(() => unref(name) !== null && unref(name) !== undefined), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotCluster>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetAutosnapshotClusterQueryResult = NonNullable<Awaited<ReturnType<typeof getAutosnapshotCluster>>>
 export type GetAutosnapshotClusterQueryError = NotFoundResponse | void
-
 
 
 export function useGetAutosnapshotCluster<TData = Awaited<ReturnType<typeof getAutosnapshotCluster>>, TError = NotFoundResponse | void>(
@@ -12336,7 +12313,7 @@ export function useGetAutosnapshotCluster<TData = Awaited<ReturnType<typeof getA
 
   const queryOptions = getGetAutosnapshotClusterQueryOptions(name,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotCluster>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -12388,25 +12365,11 @@ export const getPutAutosnapshotClusterUrl = (name: string,) => {
 export const putAutosnapshotCluster = async (name: string,
     autoSnapshotClusterOverrideInput: AutoSnapshotClusterOverrideInput, options?: Parameters<typeof customFetch>[1]): Promise<putAutosnapshotClusterResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<putAutosnapshotClusterResponse>(getPutAutosnapshotClusterUrl(name),
+  return customFetch<putAutosnapshotClusterResponse>(getPutAutosnapshotClusterUrl(name),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(autoSnapshotClusterOverrideInput)
   }
 );}
@@ -12530,12 +12493,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotTriggerEvents>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotTriggerEvents>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetAutosnapshotTriggerEventsQueryResult = NonNullable<Awaited<ReturnType<typeof getAutosnapshotTriggerEvents>>>
 export type GetAutosnapshotTriggerEventsQueryError = void
-
 
 
 export function useGetAutosnapshotTriggerEvents<TData = Awaited<ReturnType<typeof getAutosnapshotTriggerEvents>>, TError = void>(
@@ -12545,7 +12507,7 @@ export function useGetAutosnapshotTriggerEvents<TData = Awaited<ReturnType<typeo
 
   const queryOptions = getGetAutosnapshotTriggerEventsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotTriggerEvents>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -12624,14 +12586,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotSummary>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotSummary>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetAutosnapshotSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getAutosnapshotSummary>>>
 export type GetAutosnapshotSummaryQueryError = void
 
 
-
+/** Per-cluster snapshot/error counts (all retained history) for the summary tab. */
 export function useGetAutosnapshotSummary<TData = Awaited<ReturnType<typeof getAutosnapshotSummary>>, TError = void>(
   options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -12639,7 +12601,7 @@ export function useGetAutosnapshotSummary<TData = Awaited<ReturnType<typeof getA
 
   const queryOptions = getGetAutosnapshotSummaryQueryOptions(options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getAutosnapshotSummary>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -12661,6 +12623,11 @@ export type getSchemaLintResponse404 = {
   status: 404
 }
 
+export type getSchemaLintResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getSchemaLintResponse504 = {
   data: QueryTimeoutResponse
   status: 504
@@ -12669,7 +12636,7 @@ export type getSchemaLintResponse504 = {
 export type getSchemaLintResponseSuccess = (getSchemaLintResponse200) & {
   headers: Headers;
 };
-export type getSchemaLintResponseError = (getSchemaLintResponse404 | getSchemaLintResponse504) & {
+export type getSchemaLintResponseError = (getSchemaLintResponse404 | getSchemaLintResponse503 | getSchemaLintResponse504) & {
   headers: Headers;
 };
 
@@ -12724,7 +12691,7 @@ export const getGetSchemaLintQueryKey = (params?: MaybeRef<GetSchemaLintParams>,
     }
 
 
-export const getGetSchemaLintQueryOptions = <TData = Awaited<ReturnType<typeof getSchemaLint>>, TError = NotFoundResponse | QueryTimeoutResponse>(params: MaybeRef<GetSchemaLintParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSchemaLint>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetSchemaLintQueryOptions = <TData = Awaited<ReturnType<typeof getSchemaLint>>, TError = NotFoundResponse | InstanceUnavailableResponse | QueryTimeoutResponse>(params: MaybeRef<GetSchemaLintParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSchemaLint>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -12739,25 +12706,25 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSchemaLint>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSchemaLint>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetSchemaLintQueryResult = NonNullable<Awaited<ReturnType<typeof getSchemaLint>>>
-export type GetSchemaLintQueryError = NotFoundResponse | QueryTimeoutResponse
+export type GetSchemaLintQueryError = NotFoundResponse | InstanceUnavailableResponse | QueryTimeoutResponse
 
 
 /**
+ * Reads the system catalog only — never user data — and returns defects that runtime pages cannot show: a sequence about to run out of values, a table without a primary key before logical replication is turned on, an unlogged relation nobody remembers creating, a schema PUBLIC may create objects in. A check that could not run is reported in `skipped` with its reason rather than being left out, because a check that did not run must not read as a clean result. Findings on partitions are rolled up to the root table. Always computed on request, never served from a cache.
  * @summary Structural defects of one database's schema
  */
-
-export function useGetSchemaLint<TData = Awaited<ReturnType<typeof getSchemaLint>>, TError = NotFoundResponse | QueryTimeoutResponse>(
+export function useGetSchemaLint<TData = Awaited<ReturnType<typeof getSchemaLint>>, TError = NotFoundResponse | InstanceUnavailableResponse | QueryTimeoutResponse>(
  params: MaybeRef<GetSchemaLintParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSchemaLint>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetSchemaLintQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getSchemaLint>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 
@@ -12779,6 +12746,11 @@ export type getSchemaLintSummaryResponse404 = {
   status: 404
 }
 
+export type getSchemaLintSummaryResponse503 = {
+  data: InstanceUnavailableResponse
+  status: 503
+}
+
 export type getSchemaLintSummaryResponse504 = {
   data: QueryTimeoutResponse
   status: 504
@@ -12787,7 +12759,7 @@ export type getSchemaLintSummaryResponse504 = {
 export type getSchemaLintSummaryResponseSuccess = (getSchemaLintSummaryResponse200) & {
   headers: Headers;
 };
-export type getSchemaLintSummaryResponseError = (getSchemaLintSummaryResponse404 | getSchemaLintSummaryResponse504) & {
+export type getSchemaLintSummaryResponseError = (getSchemaLintSummaryResponse404 | getSchemaLintSummaryResponse503 | getSchemaLintSummaryResponse504) & {
   headers: Headers;
 };
 
@@ -12834,7 +12806,7 @@ export const getGetSchemaLintSummaryQueryKey = (params?: MaybeRef<GetSchemaLintS
     }
 
 
-export const getGetSchemaLintSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getSchemaLintSummary>>, TError = NotFoundResponse | QueryTimeoutResponse>(params: MaybeRef<GetSchemaLintSummaryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSchemaLintSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetSchemaLintSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getSchemaLintSummary>>, TError = NotFoundResponse | InstanceUnavailableResponse | QueryTimeoutResponse>(params: MaybeRef<GetSchemaLintSummaryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSchemaLintSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -12849,25 +12821,25 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSchemaLintSummary>>, TError, TData>
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSchemaLintSummary>>, TError, TData> & { queryKey: QueryKey }
 }
 
 export type GetSchemaLintSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getSchemaLintSummary>>>
-export type GetSchemaLintSummaryQueryError = NotFoundResponse | QueryTimeoutResponse
+export type GetSchemaLintSummaryQueryError = NotFoundResponse | InstanceUnavailableResponse | QueryTimeoutResponse
 
 
 /**
+ * Schema defects live in a database, not in a cluster, so the report of the currently selected database does not answer what the instance as a whole looks like. Walks every configured database of the instance and returns the counts per level. The sweep is sequential, capped in the number of databases and time-bounded; a database that could not be read is marked failed rather than reported as having no findings.
  * @summary Per-database finding counts for one instance
  */
-
-export function useGetSchemaLintSummary<TData = Awaited<ReturnType<typeof getSchemaLintSummary>>, TError = NotFoundResponse | QueryTimeoutResponse>(
+export function useGetSchemaLintSummary<TData = Awaited<ReturnType<typeof getSchemaLintSummary>>, TError = NotFoundResponse | InstanceUnavailableResponse | QueryTimeoutResponse>(
  params: MaybeRef<GetSchemaLintSummaryParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSchemaLintSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetSchemaLintSummaryQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getSchemaLintSummary>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 

@@ -31,6 +31,7 @@ func connect(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	}
 
 	cfg.ConnConfig.Tracer = repository.NewErrorTracer(storageErrors)
+	repository.AvoidClusterAppName(cfg.ConnConfig.RuntimeParams)
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
