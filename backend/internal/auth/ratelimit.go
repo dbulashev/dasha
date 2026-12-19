@@ -124,10 +124,7 @@ func NewRateLimiter(cfg config.AuthConfig, logger *zap.Logger) *RateLimiter {
 	return &RateLimiter{Middleware: mw, store: store}
 }
 
-// PathRateLimiter throttles a set of routes with separate limits for admins and
-// everyone else, keyed like the global rate limiter (user name, else client IP).
-// Requests are split into groups — one per log source — so a store whose limits
-// suit a local index does not inherit the budget of a metered cloud API.
+// Separate limits for admins and everyone else, per group (one per log source).
 type PathRateLimiter struct {
 	Middleware httpx.Middleware
 	stores     []*rateLimiterStore
@@ -139,7 +136,6 @@ func (p *PathRateLimiter) Stop() {
 	}
 }
 
-// RateLimitGroup holds the two limits of one group.
 type RateLimitGroup struct {
 	User, Admin *config.RateLimitConfig
 }
@@ -148,11 +144,9 @@ type groupStores struct {
 	user, admin *rateLimiterStore
 }
 
-// NewPathRateLimiter builds a middleware limiting requests to paths. Must run
-// after the auth middleware so the admin role is visible. A nil config or
-// requests_per_second <= 0 disables the corresponding limit. group names the
-// request's group; a name with no configured group falls back to def. name
-// labels the rejections in dasha_http_rate_limited_total, one of Limiter*.
+// Must run after the auth middleware so the admin role is visible. A nil config or
+// requests_per_second <= 0 disables that limit; an unknown group falls back to def.
+// name is the limiter label of dasha_http_rate_limited_total, one of Limiter*.
 func NewPathRateLimiter(
 	name string,
 	paths []string,
@@ -225,8 +219,7 @@ func NewPathRateLimiter(
 	return p
 }
 
-// newStoreFor builds a limiter store from cfg; nil when the limit is disabled.
-// Burst is clamped to >= 1: a zero-burst token bucket would reject everything.
+// A zero-burst token bucket would reject everything.
 func newStoreFor(cfg *config.RateLimitConfig) *rateLimiterStore {
 	if cfg == nil || cfg.RequestsPerSecond <= 0 {
 		return nil

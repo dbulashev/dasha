@@ -19,14 +19,11 @@ var oidcUnavailableTmpl = template.Must(template.New("oidc_unavailable").Parse(o
 
 const defaultOIDCUnavailableMessage = "Single Sign-On is misconfigured. Please contact your administrator."
 
-// loginRecordTimeout bounds the sign-in audit write. The session is already
-// established when it runs, so a stalled storage backend (exhausted pool, hung
-// connection) must not hold up the user's redirect for an audit row we are
-// willing to lose anyway.
+// The session is already established, so a stalled storage must not hold up
+// the redirect for an audit row.
 const loginRecordTimeout = 2 * time.Second
 
-// RegisterBFFRoutes registers the routes on mux; their errors are answered by
-// the error handler of httpx.NewHandler around it.
+// Route errors are answered by the httpx.NewHandler wrapping mux.
 func RegisterBFFRoutes(mux *http.ServeMux, provider *OIDCProvider, sm *SessionManager, rec LoginRecorder, logger *zap.Logger) {
 	basePath := ""
 	if sm != nil {
@@ -40,7 +37,6 @@ func RegisterBFFRoutes(mux *http.ServeMux, provider *OIDCProvider, sm *SessionMa
 
 const contentTypeHTML = "text/html; charset=UTF-8"
 
-// renderOIDCUnavailable renders the apology page with an optional retry link.
 func renderOIDCUnavailable(w http.ResponseWriter, basePath string, status int, message string, showRetry bool) error {
 	if message == "" {
 		message = defaultOIDCUnavailableMessage
@@ -162,12 +158,8 @@ func callbackHandler(provider *OIDCProvider, sm *SessionManager, rec LoginRecord
 	}
 }
 
-// recordLogin stamps the sign-in in the user audit table. The session is already
-// established at this point, so a storage failure — including the write running
-// past loginRecordTimeout — is logged and swallowed rather than turned into a
-// failed login. Email keys the row (it is what api_tokens.subject stores); an IdP
-// that issues no email claim gets no audit row rather than a row under a
-// non-unique key that could collide with another principal.
+// Errors are only logged: the session is already set. Email keys the row, as in
+// api_tokens.subject; without it there is no row, a non-unique key could collide.
 func recordLogin(ctx context.Context, rec LoginRecorder, email, name, role string, logger *zap.Logger) {
 	if rec == nil || email == "" {
 		return

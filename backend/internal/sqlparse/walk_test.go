@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-// The corpus is the contract of this package: for each query text, exactly which
-// tables, column usages, write targets and skip reasons come out of it. Every
-// shape here appears in a real pg_stat_statements top — the normalized ones
-// (= ANY($1) instead of IN, $n instead of literals) doubly so.
 type corpusCase struct {
 	name    string
 	sql     string
@@ -227,8 +223,6 @@ func TestDescribeCorpus(t *testing.T) {
 			skipped: []string{ReasonOrPredicate},
 		},
 		{
-			// The direction of USING belongs to the operator it names, so nothing
-			// here knows which way the column is ordered.
 			name:   "order by using is not read as ascending",
 			sql:    `SELECT * FROM orders WHERE tenant_id = $1 ORDER BY created_at USING >`,
 			kind:   KindSelect,
@@ -236,7 +230,6 @@ func TestDescribeCorpus(t *testing.T) {
 			usages: []string{"orders.tenant_id equality"},
 		},
 		{
-			// A subquery reads its own tables whichever side of the operator it sits on.
 			name:   "a subquery on the left of a comparison is analyzed too",
 			sql:    `SELECT * FROM orders WHERE (SELECT max(created_at) FROM customers WHERE country = $1) < orders.created_at`,
 			kind:   KindSelect,
@@ -280,9 +273,7 @@ func TestDescribeCorpus(t *testing.T) {
 	}
 }
 
-// TestDescribeUsageOrderIsStable pins the walk order, because the caller builds
-// index candidates by reading equality columns before range ones and falls back
-// to statement order when the catalog has no statistics to sort by.
+// The caller falls back to statement order when the catalog has no statistics.
 func TestDescribeUsageOrderIsStable(t *testing.T) {
 	const sql = `SELECT * FROM orders
 	             WHERE tenant_id = $1 AND created_at > $2

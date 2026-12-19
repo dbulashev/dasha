@@ -10,13 +10,11 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/source"
 )
 
-// maxTokenBytes caps the encoded cursor: it travels as a query parameter.
+// The cursor travels as a query parameter.
 const maxTokenBytes = 4096
 
-// cursor resumes a read without server-side state: reading continues at the
-// timestamp of the last delivered record, skipping the records already handed
-// out at exactly that timestamp. A VictoriaLogs record carries no id, so its
-// content hash stands in for one.
+// Resumes at the last delivered timestamp, skipping records already handed out
+// there. A VictoriaLogs record has no id, so its content hash stands in.
 type cursor struct {
 	TS     time.Time `json:"ts"`
 	Hashes []string  `json:"h"`
@@ -49,8 +47,7 @@ func decodeCursor(token string) (cursor, error) {
 	return c, nil
 }
 
-// resumeAt is the upper bound of a resumed read. A token carried over from a
-// wider range must not lift the bound the caller asked for.
+// A token carried over from a wider range must not lift the caller's bound.
 func resumeAt(c cursor, to time.Time) time.Time {
 	if c.TS.IsZero() || c.TS.After(to) {
 		return to
@@ -59,9 +56,7 @@ func resumeAt(c cursor, to time.Time) time.Time {
 	return c.TS
 }
 
-// hashRecord identifies a record by its content: every field in canonical
-// order, truncated to the first 8 bytes of the digest. Keys and values are
-// length-prefixed, so a separator byte inside either cannot shift a boundary.
+// Length-prefixed, so a separator byte inside a key or value cannot shift a boundary.
 func hashRecord(fields map[string]string) string {
 	h := sha256.New()
 
@@ -72,14 +67,11 @@ func hashRecord(fields map[string]string) string {
 	return base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:8])
 }
 
-// boundary tracks the records already delivered at the timestamp reading
-// resumes from. Two identical records sharing a timestamp are two records, so
-// the skip list is a multiset: only as many as were delivered are skipped.
+// The skip list is a multiset: two identical records at one timestamp are two records.
 type boundary struct {
 	ts     time.Time
 	hashes []string
-	// remaining counts the still unmatched entries of the skip list within the
-	// current batch; the list itself is re-read on every request.
+	// Unmatched skip-list entries within the current batch; the list is re-read on every request.
 	remaining map[string]int
 }
 

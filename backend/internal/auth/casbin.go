@@ -13,10 +13,8 @@ import (
 	"github.com/dbulashev/dasha/internal/httpx"
 )
 
-// The effect is allow-and-deny (not plain allow) so a broad grant can be carved
-// out by a narrower deny: viewer holds a blanket GET on /api/*, and the only way
-// to keep the token/user administration endpoints admin-only is to deny them
-// explicitly. A deny always beats an allow, whatever the rule order.
+// allow-and-deny so a narrower deny carves admin endpoints out of viewer's GET
+// on /api/*; deny beats allow regardless of rule order.
 const casbinModel = `
 [request_definition]
 r = sub, obj, act

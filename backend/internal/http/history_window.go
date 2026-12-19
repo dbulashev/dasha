@@ -6,13 +6,11 @@ const (
 	defaultHistoryPoints = 200
 	maxHistoryPoints     = 1000
 
-	// The bodies of a window are read per bucket, but its capture headers are
-	// read whole — hence a cap on how long a window may be.
+	// Bodies are read per bucket but capture headers whole, hence the cap.
 	maxHistoryWindow = 31 * 24 * time.Hour
 )
 
-// historyWindow bounds the requested period. An inverted one collapses to empty
-// rather than being read as "everything".
+// An inverted period collapses to empty rather than meaning "everything".
 func historyWindow(from, to time.Time) (time.Time, time.Time) {
 	if to.Before(from) {
 		return to, to

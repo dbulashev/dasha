@@ -12,27 +12,27 @@ import (
 	"github.com/dbulashev/dasha/internal/pkg/sanitize"
 )
 
-// Reasons a plan record is not parsed, next to the parser's own codes.
+// Not-parsed codes in addition to the explain parser's own.
 const (
 	CodePlanTooLarge        = "plan_too_large"
 	CodePlanBudgetExhausted = "plan_budget_exhausted"
 )
 
-// PlanLimits bound the parsing of one window; a zero limit is no limit.
+// Per window; a zero limit is no limit.
 type PlanLimits struct {
 	MaxPlanBytes int
 	MaxPlans     int
 }
 
-// DurationStats are exact over the durations of a group, in milliseconds.
+// Exact, in milliseconds.
 type DurationStats struct {
 	Min, P50, P95, Max, Sum float64
 }
 
-// PlanGroup is the plans of one statement with one shape. Sample is the
-// slowest of them; the findings and dormant rules are evaluated on it.
+// Plans of one statement with one shape. Sample is the slowest; findings and
+// dormant rules are evaluated on it.
 type PlanGroup struct {
-	// Ord is the rank of the group by total time within its scan.
+	// Rank by total time within the scan.
 	Ord         int
 	QueryID     int64
 	HasQueryID  bool
@@ -45,8 +45,6 @@ type PlanGroup struct {
 	Dormant     []explain.Dormant
 }
 
-// GroupRow is a PlanGroup without its plan tree: a listing of a scan carries
-// one per group.
 type GroupRow struct {
 	Ord         int
 	QueryID     int64
@@ -56,14 +54,12 @@ type GroupRow struct {
 	Durations   DurationStats
 	First, Last time.Time
 	QueryText   string
-	// Indexes are the indexes the sample plan reads; a listing has no tree to
-	// look them up in.
+	// Read by the sample plan; a listing has no tree to look them up in.
 	Indexes  []string
 	Findings []explain.Finding
 	Dormant  []explain.Dormant
 }
 
-// Row splits the plan tree off the group.
 func (g PlanGroup) Row() GroupRow {
 	return GroupRow{
 		Ord:        g.Ord,
@@ -97,7 +93,6 @@ func planIndexes(p *explain.Plan) []string {
 	return out
 }
 
-// WithPlan puts a tree back under its row.
 func (r GroupRow) WithPlan(p explain.Plan) PlanGroup {
 	return PlanGroup{
 		Ord:        r.Ord,
@@ -119,15 +114,14 @@ type NotParsed struct {
 	Count int
 }
 
-// DormantRule is a rule that could not run on Groups of the groups.
+// Groups counts the groups the rule could not run on.
 type DormantRule struct {
 	Code    string
 	Missing []string
 	Groups  int
 }
 
-// PlansSummary is what the plans of one window add up to. Records counts the
-// auto_explain records seen, parsed or not.
+// Records counts auto_explain records seen, parsed or not.
 type PlansSummary struct {
 	Records         int
 	Parsed          int
@@ -142,15 +136,12 @@ type PlansSummary struct {
 	BudgetExhausted bool
 }
 
-// PlanWindow is the plans of one window as another feature asks for them:
-// every group, and whether the window was read whole. Partial makes the counts
-// lower bounds rather than totals.
+// Partial makes the counts lower bounds rather than totals.
 type PlanWindow struct {
 	Groups  []PlanGroup
 	Partial bool
-	// PlanRecords counts the auto_explain records the window held, including the
-	// ones a filter on the statement dropped. With none, the window is silent
-	// about every statement rather than negative about the ones asked for.
+	// Includes records a statement filter dropped; zero means the window is silent
+	// about every statement, not negative about the ones asked for.
 	PlanRecords int
 }
 
@@ -168,7 +159,6 @@ type planAcc struct {
 	durations []float64
 }
 
-// Plans accumulates the auto_explain records of one window.
 type Plans struct {
 	limits    PlanLimits
 	records   int
@@ -252,15 +242,12 @@ func (a *Plans) Add(rec PlanRecord, ts time.Time) {
 	}
 }
 
-// Exhausted reports whether a plan record has already been turned away for
-// lack of budget.
 func (a *Plans) Exhausted() bool {
 	return a.exhausted
 }
 
-// Summary evaluates the rules once per group and returns every group ranked by
-// total time. TopGroups cuts the ranking down to what a response carries. env
-// carries what the cluster knows and the plan does not, such as work_mem.
+// Returns every group; TopGroups cuts them for a response. env carries what the
+// cluster knows and the plan does not, such as work_mem.
 func (a *Plans) Summary(env explain.Context) PlansSummary {
 	s := PlansSummary{
 		Records:         a.records,
@@ -343,10 +330,8 @@ func (a *Plans) Summary(env explain.Context) PlansSummary {
 	return s
 }
 
-// TopGroups keeps at most top groups: those among the top by total time and
-// those among the top by slowest run, in the order Summary ranked them. The two
-// rankings take turns, so neither spends the cap alone. A non-positive top
-// keeps all.
+// The top by total time and by slowest run take turns, so neither spends the cap
+// alone; Summary's order is kept. top <= 0 keeps all.
 func TopGroups(groups []PlanGroup, top int) []PlanGroup {
 	if top <= 0 || len(groups) <= top {
 		return groups
@@ -394,7 +379,7 @@ func TopGroups(groups []PlanGroup, top int) []PlanGroup {
 	return out
 }
 
-// durationStats uses nearest-rank percentiles over the sorted durations.
+// Nearest-rank percentiles.
 func durationStats(ds []float64) DurationStats {
 	if len(ds) == 0 {
 		return DurationStats{}
@@ -431,8 +416,8 @@ func parseCode(err error) string {
 	return explain.CodeParseError
 }
 
-// maskPlan applies the masking the log search applies to the message field;
-// the body is parsed first because masking can break a JSON document.
+// Same masking as the log search applies to the message field; it runs after
+// parsing because it can break a JSON document.
 func maskPlan(p *explain.Plan) {
 	p.QueryText = sanitize.SQL(p.QueryText)
 	p.QueryParams = sanitize.SQL(p.QueryParams)

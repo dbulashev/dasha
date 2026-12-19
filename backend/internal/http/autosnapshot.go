@@ -21,7 +21,6 @@ func userNameFromContext(ctx context.Context) string {
 	return ""
 }
 
-// GetAutosnapshotStatus reports feature availability and the current leader.
 func (s *Handlers) GetAutosnapshotStatus(
 	ctx context.Context,
 	_ serverhttp.GetAutosnapshotStatusRequestObject,
@@ -50,7 +49,6 @@ func (s *Handlers) GetAutosnapshotStatus(
 	return resp, nil
 }
 
-// GetAutosnapshotConfig returns the global auto-snapshot config.
 func (s *Handlers) GetAutosnapshotConfig(
 	ctx context.Context,
 	_ serverhttp.GetAutosnapshotConfigRequestObject,
@@ -67,7 +65,7 @@ func (s *Handlers) GetAutosnapshotConfig(
 	return serverhttp.GetAutosnapshotConfig200JSONResponse(configToAPI(cfg)), nil
 }
 
-// PutAutosnapshotConfig replaces the global auto-snapshot config (admin only via Casbin).
+// Admin only, enforced by Casbin.
 func (s *Handlers) PutAutosnapshotConfig(
 	ctx context.Context,
 	req serverhttp.PutAutosnapshotConfigRequestObject,
@@ -97,7 +95,6 @@ func (s *Handlers) PutAutosnapshotConfig(
 	return serverhttp.PutAutosnapshotConfig204Response{}, nil
 }
 
-// GetAutosnapshotCluster returns per-cluster overrides plus the effective merged defaults.
 func (s *Handlers) GetAutosnapshotCluster(
 	ctx context.Context,
 	req serverhttp.GetAutosnapshotClusterRequestObject,
@@ -114,8 +111,6 @@ func (s *Handlers) GetAutosnapshotCluster(
 	return serverhttp.GetAutosnapshotCluster200JSONResponse(clusterViewToAPI(v)), nil
 }
 
-// ListAutosnapshotClusters returns overrides + effective config for every cluster
-// in one call, so the cluster list view doesn't fan out a request per cluster.
 func (s *Handlers) ListAutosnapshotClusters(
 	ctx context.Context,
 	_ serverhttp.ListAutosnapshotClustersRequestObject,
@@ -137,7 +132,7 @@ func (s *Handlers) ListAutosnapshotClusters(
 	return out, nil
 }
 
-// PutAutosnapshotCluster upserts per-cluster overrides (empty Overrides map deletes the row).
+// An empty Overrides map deletes the row.
 func (s *Handlers) PutAutosnapshotCluster(
 	ctx context.Context,
 	req serverhttp.PutAutosnapshotClusterRequestObject,
@@ -162,7 +157,6 @@ func (s *Handlers) PutAutosnapshotCluster(
 	return serverhttp.PutAutosnapshotCluster204Response{}, nil
 }
 
-// GetAutosnapshotTriggerEvents returns paginated event history with filters.
 func (s *Handlers) GetAutosnapshotTriggerEvents(
 	ctx context.Context,
 	req serverhttp.GetAutosnapshotTriggerEventsRequestObject,
@@ -208,7 +202,6 @@ func (s *Handlers) GetAutosnapshotTriggerEvents(
 	return serverhttp.GetAutosnapshotTriggerEvents200JSONResponse(out), nil
 }
 
-// GetAutosnapshotSummary returns per-cluster snapshot/error counts for the summary tab.
 func (s *Handlers) GetAutosnapshotSummary(
 	ctx context.Context,
 	_ serverhttp.GetAutosnapshotSummaryRequestObject,
@@ -235,8 +228,6 @@ func (s *Handlers) GetAutosnapshotSummary(
 
 	return serverhttp.GetAutosnapshotSummary200JSONResponse(out), nil
 }
-
-// --- helpers -------------------------------------------------------------
 
 func configToAPI(cfg autosnapshot.Config) serverhttp.AutoSnapshotConfig {
 	return serverhttp.AutoSnapshotConfig{
@@ -358,7 +349,7 @@ func configFromAPI(api serverhttp.AutoSnapshotConfig) (autosnapshot.Config, erro
 	}, nil
 }
 
-// parseOptionalDuration parses a Go duration string; empty means 0 (disabled).
+// Empty means 0, i.e. disabled.
 func parseOptionalDuration(s string) (time.Duration, error) {
 	if s == "" {
 		return 0, nil

@@ -6,7 +6,6 @@ import (
 	"strconv"
 )
 
-// APIPort is the fixed port of the HTTP API.
 const APIPort = 8000
 
 // Default metrics addresses differ by process, so that dasha and dasha
@@ -23,9 +22,9 @@ type TelemetryConfig struct {
 }
 
 type MetricsEndpointConfig struct {
-	// Enabled is a pointer because the endpoint is on unless set to false.
+	// On unless set to false.
 	Enabled *bool `mapstructure:"enabled"`
-	// Listen is empty for the process default.
+	// Empty for the process default.
 	Listen string `mapstructure:"listen"`
 }
 
@@ -33,7 +32,6 @@ func (c MetricsEndpointConfig) IsEnabled() bool {
 	return c.Enabled == nil || *c.Enabled
 }
 
-// ListenOr returns the configured address, or def when none is set.
 func (c MetricsEndpointConfig) ListenOr(def string) string {
 	if c.Listen == "" {
 		return def

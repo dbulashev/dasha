@@ -1,10 +1,7 @@
-// Package explain holds the plan model shared by the EXPLAIN track (plan built
-// on a live connection) and the auto_explain track (plan taken from a log
-// record): the tree, the parsers, the shape fingerprint and the rule catalog.
-// It reaches nothing outside itself — no pgx, no log provider.
+// Package explain parses EXPLAIN and auto_explain plans into one tree, hashes
+// its shape and runs the rule catalog. No pgx, no log provider.
 package explain
 
-// Source says where the plan came from.
 type Source string
 
 const (
@@ -12,7 +9,6 @@ const (
 	SourceLog     Source = "log"
 )
 
-// Format is the plan text the parser was handed.
 type Format string
 
 const (
@@ -20,7 +16,7 @@ const (
 	FormatJSON Format = "json"
 )
 
-// Parent relationship values, as PostgreSQL prints them.
+// As PostgreSQL prints Parent Relationship.
 const (
 	RelOuter    = "Outer"
 	RelInner    = "Inner"
@@ -30,10 +26,8 @@ const (
 	RelSubPlan  = "SubPlan"
 )
 
-// Capabilities is what a plan can actually back up, decided while parsing and
-// never from the source or the server configuration: a log plan with
-// log_analyze = off and a GENERIC_PLAN from EXPLAIN are identical here, and the
-// rules have to behave the same on both.
+// Decided while parsing, never from the source or server config: a log plan with
+// log_analyze = off and a GENERIC_PLAN must get the same rules.
 type Capabilities struct {
 	Actual   bool
 	Buffers  bool
@@ -41,7 +35,6 @@ type Capabilities struct {
 	Settings bool
 }
 
-// Plan is one parsed plan.
 type Plan struct {
 	Source        Source
 	Format        Format
@@ -60,12 +53,9 @@ type Plan struct {
 	Caps          Capabilities
 }
 
-// Node is one plan node.
-//
-// Type is the canonical name JSON prints ("Aggregate", "Seq Scan"); the
-// modifiers the text format folds into that name (Parallel, Finalize, HashAggregate,
-// Hash Left Join, Index Scan Backward, Insert on) are kept apart so both formats
-// yield the same tree.
+// Type is the JSON name ("Aggregate"); modifiers the text format folds into it
+// (Parallel, HashAggregate, Hash Left Join, Insert on) are kept apart so both
+// formats yield the same tree.
 type Node struct {
 	Type          string
 	Relation      string
@@ -91,14 +81,12 @@ type Node struct {
 	Filter      string
 	IndexCond   string
 	RecheckCond string
-	// A merge join prints both its merge condition and its own join filter, so
-	// one field for all three would drop one of them.
+	// A merge join prints both its condition and a join filter.
 	HashCond   string
 	MergeCond  string
 	JoinFilter string
 	SortKey    []string
-	// A join node counts the two apart: the join condition and the node's own
-	// qual each throw rows away.
+	// A join counts join-condition and own-qual rejects apart.
 	RowsRemovedByFilter     *float64
 	RowsRemovedByJoinFilter *float64
 	HeapFetches             *float64
@@ -114,9 +102,8 @@ type Node struct {
 	Children []Node
 }
 
-// Actual holds the measured numbers of a node. Rows and the times are per
-// single loop, the way PostgreSQL prints them: the node's whole output is
-// Rows × Loops, and the multiplication is left to the caller.
+// Rows and times are per loop, as PostgreSQL prints them; the whole output is
+// Rows × Loops.
 type Actual struct {
 	StartupTime float64
 	TotalTime   float64
@@ -124,7 +111,6 @@ type Actual struct {
 	Loops       float64
 }
 
-// TotalRows is the node's output across all loops.
 func (a *Actual) TotalRows() float64 {
 	if a == nil {
 		return 0
@@ -162,8 +148,7 @@ type JIT struct {
 	Total        *float64
 }
 
-// Walk visits every node depth-first, passing the path from the root as the
-// child indexes taken to reach it. Returning false prunes the subtree.
+// path is the child indexes from the root; returning false prunes the subtree.
 func (p *Plan) Walk(fn func(path []int, n *Node) bool) {
 	walk(&p.Root, nil, fn)
 }
@@ -178,7 +163,6 @@ func walk(n *Node, path []int, fn func([]int, *Node) bool) {
 	}
 }
 
-// NodeAt resolves a path produced by Walk.
 func (p *Plan) NodeAt(path []int) *Node {
 	n := &p.Root
 	for _, i := range path {
@@ -192,7 +176,6 @@ func (p *Plan) NodeAt(path []int) *Node {
 	return n
 }
 
-// NodeCount counts the nodes in the tree.
 func (p *Plan) NodeCount() int {
 	count := 0
 	p.Walk(func(_ []int, _ *Node) bool {
@@ -204,7 +187,6 @@ func (p *Plan) NodeCount() int {
 	return count
 }
 
-// SelfCost is the node's total cost minus what its children already cost.
 func (n *Node) SelfCost() float64 {
 	self := n.TotalCost
 	for i := range n.Children {

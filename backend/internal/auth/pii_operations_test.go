@@ -7,8 +7,6 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
-// piiOperations is written by hand: the audit log documents the operationIds
-// of doc/swagger.yaml, which the generated code no longer carries.
 func TestPIIOperationsMatchSpec(t *testing.T) {
 	t.Parallel()
 

@@ -88,8 +88,7 @@ type ProgressVacuum struct {
 	HeapBlksScanned  int64
 	HeapBlksVacuumed int64
 	IndexVacuumCount int64
-	// MaxDeadTuples is NULL on PG 17+, which caps dead tuples by memory
-	// (MaxDeadTupleBytes) rather than by row count.
+	// NULL on PG 17+: dead tuples are capped by memory (MaxDeadTupleBytes).
 	MaxDeadTuples *int64
 	NumDeadTuples int64
 	// DeadTupleBytes / MaxDeadTupleBytes are PG 17+ only (NULL before).

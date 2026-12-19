@@ -19,8 +19,6 @@ import (
 	"github.com/dbulashev/dasha/internal/pkg/shortcut"
 )
 
-// GetLogsInsights summarizes one window of cluster logs: event categories and
-// the auto_explain plans found in it.
 func (s *Handlers) GetLogsInsights(
 	ctx context.Context,
 	req serverhttp.GetLogsInsightsRequestObject,
@@ -246,8 +244,7 @@ func mapPlanSummary(p *explain.Plan, findings []explain.Finding, dormant []expla
 	return out
 }
 
-// mapPlanNode leaves the measured times out when the plan was logged without
-// timing: PostgreSQL prints rows and loops alone then.
+// Without timing PostgreSQL logs rows and loops alone, so times are left out.
 func mapPlanNode(n *explain.Node, timing bool) serverhttp.PlanNode {
 	out := serverhttp.PlanNode{ //nolint:exhaustruct
 		Type:                    n.Type,
@@ -355,8 +352,6 @@ const (
 	planConditionLimit = 4 << 10
 )
 
-// clip cuts s to at most limit bytes on a rune boundary and returns how many
-// bytes it left out, nil when nothing was cut.
 func clip(s string, limit int) (string, *int) {
 	if len(s) <= limit {
 		return s, nil

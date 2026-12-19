@@ -31,7 +31,7 @@ func coldStatusToAPI(set hotobjects.ColdSet, windowDays int) serverhttp.ColdTabl
 	return out
 }
 
-// noWritesDays resolves a 1-based index into the set the query was given.
+// idx is 1-based, into the set the query was given.
 func noWritesDays(set hotobjects.ColdSet, idx *int) *int {
 	if idx == nil || *idx < 1 || *idx > len(set.Tables) {
 		return nil

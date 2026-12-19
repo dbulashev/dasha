@@ -7,9 +7,8 @@ import (
 	"strings"
 )
 
-// Validate rejects a schema_lint section that cannot do what it says. A typo in
-// a check name is the case that matters: silently doing nothing is exactly how
-// an operator ends up believing a noisy check was switched off.
+// A typo in a check name would silently do nothing while the operator believes
+// the check is off.
 func (c Config) Validate() error {
 	known := make([]string, 0, len(registry))
 	for _, chk := range registry {
@@ -39,9 +38,7 @@ func (c Config) Validate() error {
 	return c.validateSequenceThresholds()
 }
 
-// validateSequenceThresholds keeps the three levels in the order the classifier
-// assumes: a warning threshold below the error one would make the warning band
-// unreachable, and the rule would silently never fire.
+// sequenceLevel assumes error <= warning <= notice; otherwise a band is unreachable.
 func (c Config) validateSequenceThresholds() error {
 	for name := range c.SequenceThresholds {
 		switch Level(name) {

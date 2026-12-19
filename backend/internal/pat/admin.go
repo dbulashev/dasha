@@ -7,15 +7,13 @@ import (
 	"github.com/dbulashev/dasha/internal/config"
 )
 
-// AdminToken is the owner's view of a token plus the owning subject.
 type AdminToken struct {
 	Token
 
 	Subject string
 }
 
-// User is a principal that has signed in at least once. Tokens counts its
-// non-revoked tokens, the same set the token lists return.
+// A principal that has signed in at least once; Tokens counts non-revoked tokens.
 type User struct {
 	Subject     string
 	Name        string
@@ -27,13 +25,12 @@ type User struct {
 
 type AdminStore interface {
 	ListAllAPITokens(ctx context.Context, includeRevoked bool) ([]AdminToken, error)
-	// RevokeAPITokenByID reports false when no active token has this id.
+	// false when no active token has this id.
 	RevokeAPITokenByID(ctx context.Context, id string) (bool, error)
 	ListUsers(ctx context.Context) ([]User, error)
 }
 
-// Admin manages every principal's tokens. Without storage it refuses all
-// requests with ErrForbidden, as the handlers did before it.
+// Without storage every request gets ErrForbidden.
 type Admin struct {
 	store AdminStore
 }
@@ -50,7 +47,7 @@ func (a *Admin) Tokens(ctx context.Context, c Caller, includeRevoked bool) ([]Ad
 	return a.store.ListAllAPITokens(ctx, includeRevoked)
 }
 
-// Revoke reports false when no active token has this id.
+// false when no active token has this id.
 func (a *Admin) Revoke(ctx context.Context, c Caller, id string) (bool, error) {
 	if !a.allowed(c) {
 		return false, ErrForbidden
@@ -67,9 +64,8 @@ func (a *Admin) Users(ctx context.Context, c Caller) ([]User, error) {
 	return a.store.ListUsers(ctx)
 }
 
-// allowed requires an interactive OIDC admin session, the same bar as for
-// minting. A PAT carrying the admin role is refused: a leaked token must not
-// enumerate or revoke the tokens that would replace it.
+// OIDC only: a leaked admin PAT must not enumerate or revoke the tokens that
+// would replace it.
 func (a *Admin) allowed(c Caller) bool {
 	return a.store != nil && c.OIDC && c.Role == config.RoleAdmin
 }

@@ -24,8 +24,6 @@ func TestParseRejectsTextThatCannotYieldCandidates(t *testing.T) {
 			code: ReasonInsufficientPrivilege,
 		},
 		{
-			// A clipped statement often parses — into half a WHERE clause, which
-			// would produce a confidently wrong index.
 			name: "clipped by track_activity_query_size",
 			sql:  `SELECT * FROM orders WHERE tenant_id = $1 AND created_at > $2 ORDER BY...`,
 			code: ReasonTruncated,
@@ -57,8 +55,7 @@ func TestParseRejectsTextThatCannotYieldCandidates(t *testing.T) {
 	}
 }
 
-// A clipped statement must be reported as clipped even when the tail happens to
-// leave valid SQL behind — the mark is the only evidence there is.
+// The rest is valid SQL; the mark is the only evidence.
 func TestParseTreatsTruncationMarkAsTruncated(t *testing.T) {
 	_, err := New(Config{}).Parse(`SELECT * FROM orders WHERE tenant_id = $1...`)
 	if err == nil {
@@ -70,8 +67,7 @@ func TestParseTreatsTruncationMarkAsTruncated(t *testing.T) {
 	}
 }
 
-// statements differing only in constants and formatting collapse into one
-// workload entry, which is also what removes the pgpro_stats planid duplicates.
+// This is also what removes the pgpro_stats planid duplicates.
 func TestFingerprintIgnoresConstantsAndFormatting(t *testing.T) {
 	p := New(Config{})
 
@@ -136,8 +132,6 @@ func TestParseIsCached(t *testing.T) {
 	}
 }
 
-// Failures are cached too: a clipped statement stays clipped, and re-parsing it
-// on every poll would burn WASM time for the same answer.
 func TestParseCachesFailures(t *testing.T) {
 	p := New(Config{})
 
@@ -159,12 +153,8 @@ func TestParseCachesFailures(t *testing.T) {
 	}
 }
 
-// a report parses its whole top at once, so the parser is used from
-// several goroutines. Run with -race.
-//
-// MaxParallel stays at 2: every slot beyond the first makes the library compile
-// another copy of the libpg_query module, which costs seconds of test time and
-// proves nothing extra about the locking here.
+// Run with -race. MaxParallel stays at 2: each extra slot compiles another
+// libpg_query module, which costs seconds.
 func TestParseIsConcurrencySafe(t *testing.T) {
 	p := New(Config{CacheSize: 4, MaxParallel: 2})
 

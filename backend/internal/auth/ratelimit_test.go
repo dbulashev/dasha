@@ -46,7 +46,6 @@ func TestRateLimitMiddleware_AllowsBurst(t *testing.T) {
 	rl := NewRateLimiter(cfg, zap.NewNop())
 	defer rl.Stop()
 
-	// Should allow up to burst size.
 	for i := range 5 {
 		if err := runMW(rl.Middleware, requestFrom("10.0.0.1:12345"), pass); err != nil {
 			t.Fatalf("request %d should be allowed: %v", i, err)
@@ -65,7 +64,6 @@ func TestRateLimitMiddleware_Rejects(t *testing.T) {
 	rl := NewRateLimiter(cfg, zap.NewNop())
 	defer rl.Stop()
 
-	// Exhaust burst.
 	for range 2 {
 		_ = runMW(rl.Middleware, requestFrom("10.0.0.1:12345"), pass)
 	}
@@ -84,10 +82,8 @@ func TestRateLimitMiddleware_PerIdentity(t *testing.T) {
 	rl := NewRateLimiter(cfg, zap.NewNop())
 	defer rl.Stop()
 
-	// First IP exhausts burst.
 	_ = runMW(rl.Middleware, requestFrom("10.0.0.1:12345"), pass)
 
-	// Second IP should still be allowed.
 	if err := runMW(rl.Middleware, requestFrom("10.0.0.2:12345"), pass); err != nil {
 		t.Fatalf("different IP should be allowed: %v", err)
 	}

@@ -116,8 +116,7 @@ func TestPlansFoldLiteralsAndFormats(t *testing.T) {
 	}
 }
 
-// TestPlansKeepNestedStatementsApart: a statement run inside a function shares
-// the query id of the call.
+// A statement run inside a function shares the query id of the call.
 func TestPlansKeepNestedStatementsApart(t *testing.T) {
 	t.Parallel()
 

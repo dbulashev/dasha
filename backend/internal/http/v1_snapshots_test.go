@@ -15,8 +15,8 @@ import (
 	"github.com/dbulashev/dasha/internal/repository"
 )
 
-// snapshotRepo scripts the report and provenance lookups; anything further
-// panics on the nil embedded interface, which is the point.
+// Anything beyond the report and provenance lookups panics on the nil
+// embedded interface.
 type snapshotRepo struct {
 	repository.Repository
 	reports   []dto.QueryReport

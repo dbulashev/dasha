@@ -22,7 +22,7 @@ type Store interface {
 	// status in one transaction. Reports whether the set changed.
 	ApplyPIISnapshot(ctx context.Context, k Key, snap Snapshot) (bool, error)
 	RecordPIIFailure(ctx context.Context, k Key, attemptAt time.Time, errMsg string) error
-	// Deletes databases not attempted since cutoff; returns how many.
+	// Deletes databases not attempted since cutoff.
 	PIIRetention(ctx context.Context, cutoff time.Time) (int64, error)
 }
 
@@ -69,8 +69,8 @@ func NewRunner(
 	}, nil
 }
 
-// Run blocks until ctx is cancelled. Due-ness is derived from the persisted
-// last_attempt_at, so a restart or leader change does not trigger an extra sweep.
+// Due-ness comes from the persisted last_attempt_at, so a restart or leader
+// change does not trigger an extra sweep.
 func (r *Runner) Run(ctx context.Context) {
 	r.logger.Info("pii_catalog: runner started", zap.String("schedule", r.cfg.Schedule))
 
@@ -95,9 +95,8 @@ func (r *Runner) now() time.Time {
 	return r.clock().UTC().Truncate(time.Microsecond)
 }
 
-// runOnce counts as a failed job run when Dasha itself fails: storage, the
-// cluster list or a panic. A database that cannot be collected is recorded in
-// its status instead.
+// Only Dasha's own failures (storage, cluster list, panic) fail the job run;
+// a database that cannot be collected is recorded in its status instead.
 func (r *Runner) runOnce(ctx context.Context) {
 	telemetry.JobDone(ctx, telemetry.JobPIICatalog, r.sweep(ctx))
 }
@@ -182,9 +181,7 @@ func (r *Runner) dueDatabases(cl config.Cluster, status map[Key]Status, now time
 	return due
 }
 
-// collectClusterSafe guards the host probing; per-database panics are caught
-// in collectDatabaseSafe. It reports false when any database of the cluster
-// failed as collectDatabaseSafe describes.
+// Guards the host probing; per-database panics are caught in collectDatabaseSafe.
 func (r *Runner) collectClusterSafe(
 	ctx context.Context, cl config.Cluster, databases []string, attemptAt time.Time,
 ) (stored bool) {

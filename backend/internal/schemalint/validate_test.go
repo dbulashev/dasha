@@ -20,8 +20,6 @@ func TestValidate_AcceptsAnEmptyAndAFullSection(t *testing.T) {
 }
 
 func TestValidate_RejectsUnknownCheckNames(t *testing.T) {
-	// The whole point: a typo that silently does nothing is how an operator ends
-	// up thinking a noisy check is off.
 	if err := (Config{DisabledChecks: []string{"sequence_exhausted"}}).Validate(); err == nil {
 		t.Error("a misspelled code in disabled_checks must be rejected")
 	}

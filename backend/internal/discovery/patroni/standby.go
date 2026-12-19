@@ -6,10 +6,7 @@ import (
 	"github.com/dbulashev/dasha/internal/config"
 )
 
-// standbyOf maps a standby scope to the published name of the cluster it
-// replicates from. scopes are the published scopes of this entry; names maps
-// each of them to its cluster name. The system identifier is tried first,
-// then a literal host:port match against members.
+// Maps a standby scope to the cluster name of its primary; an ambiguous match links nothing.
 func standbyOf(scopes []scopeData, names map[string]config.ClusterName) map[string]config.ClusterName {
 	out := make(map[string]config.ClusterName)
 
@@ -32,7 +29,6 @@ func standbyOf(scopes []scopeData, names map[string]config.ClusterName) map[stri
 	return out
 }
 
-// bySysID returns the only non-standby scope sharing s's system identifier.
 func bySysID(s *scopeData, scopes []scopeData) (string, bool) {
 	if s.SysID == "" {
 		return "", false
@@ -56,8 +52,6 @@ func bySysID(s *scopeData, scopes []scopeData) (string, bool) {
 	return found, found != ""
 }
 
-// byAddress returns the only other scope with a member at one of s's
-// standby_cluster addresses.
 func byAddress(s *scopeData, scopes []scopeData) (string, bool) {
 	found := ""
 

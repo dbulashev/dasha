@@ -591,7 +591,6 @@ func TestFleet_ClusterFilter(t *testing.T) {
 	}
 }
 
-// The fleet row and the card come from the same Scorer, so they agree.
 func TestFleet_ParityWithCard(t *testing.T) {
 	repo, ms := newFakes()
 	repo.delay, ms.delay = 0, 0

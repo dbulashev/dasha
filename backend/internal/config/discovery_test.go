@@ -6,8 +6,7 @@ import (
 	"time"
 )
 
-// probeConfig stands in for a provider config: it covers the decoder settings
-// (weak typing, slice and duration hooks) without tying the test to one type.
+// Covers the decoder settings without tying the test to one provider type.
 type probeConfig struct {
 	Port  string        `mapstructure:"port"`
 	Hosts []string      `mapstructure:"hosts"`
@@ -70,8 +69,7 @@ func TestDecodeDiscoveryConfigYandexMDB(t *testing.T) {
 func TestDecodeDiscoveryConfigWeakTyping(t *testing.T) {
 	t.Parallel()
 
-	// A yaml number into a string field, a comma-separated list into a slice and
-	// a duration string — all three come from viper's decoder settings.
+	// All three conversions come from viper's decoder settings.
 	raw := map[string]any{
 		"port":  5432,
 		"hosts": "a,b",
@@ -126,8 +124,8 @@ func TestDecodeDiscoveryConfigTypeMismatch(t *testing.T) {
 func TestDecodeDiscoveryConfigReportsTypos(t *testing.T) {
 	t.Parallel()
 
-	// A misspelled key is not an error — an old config keeps working — but it is
-	// reported, because "excludedb" silently widens what gets monitored.
+	// Not an error, so old configs keep working, but reported: "excludedb"
+	// silently widens what gets monitored.
 	cfg, unused, err := DecodeDiscoveryConfig[probeConfig](map[string]any{
 		"port":      "5432",
 		"excludedb": "template.*",

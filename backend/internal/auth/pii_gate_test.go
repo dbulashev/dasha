@@ -70,8 +70,7 @@ type gateEnv struct {
 	reached *bool
 }
 
-// newGateEnv wires the gate the way http.New does, behind a real auth
-// middleware, so the route pattern and the user are set as in production.
+// Wired as in http.New, so the route pattern and the user are set as in production.
 func newGateEnv(t *testing.T, mode config.AuthMode, enabled bool, allowed []string) gateEnv {
 	t.Helper()
 

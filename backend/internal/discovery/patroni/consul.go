@@ -103,8 +103,8 @@ func (s *consulStore) list(ctx context.Context, prefix string) ([]kv, error) {
 	return out, err
 }
 
-// get lists prefix. A recursive list drops the keys the token may not read
-// instead of refusing, so an empty answer is confirmed with checkRead.
+// A recursive list drops keys the token may not read instead of refusing,
+// so an empty answer is confirmed with checkRead.
 func (s *consulStore) get(ctx context.Context, prefix string) (_ []kv, retry bool, _ error) {
 	resp, retry, err := s.send(ctx, prefix, true)
 	if err != nil {
@@ -139,8 +139,7 @@ func (s *consulStore) get(ctx context.Context, prefix string) (_ []kv, retry boo
 	return out, false, nil
 }
 
-// checkRead reads the prefix itself as a single key: unlike a list, a
-// single-key read is refused with 403 when the token may not read it.
+// Unlike a list, a single-key read is refused with 403 when the token may not read it.
 func (s *consulStore) checkRead(ctx context.Context, prefix string) (retry bool, _ error) {
 	resp, retry, err := s.send(ctx, prefix, false)
 	if err != nil {
@@ -203,8 +202,7 @@ func decodeKVs(body io.Reader) ([]kv, error) {
 	return out, nil
 }
 
-// kvURL keeps the trailing slash of prefix: without it Consul would also match
-// sibling namespaces ("service2/").
+// Keep the trailing slash of prefix, or Consul also matches "service2/".
 func (s *consulStore) kvURL(prefix string, recurse bool) string {
 	u := *s.base
 	u.Path = strings.TrimSuffix(u.Path, "/") + "/v1/kv/" + prefix

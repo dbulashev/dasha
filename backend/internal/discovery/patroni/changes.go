@@ -9,10 +9,8 @@ import (
 	"github.com/dbulashev/dasha/internal/pkg/mapstruct"
 )
 
-// maxListedScopes caps the scope list in the first-cycle log line.
 const maxListedScopes = 50
 
-// logChanges logs what next changes against the published state.
 func (p *Provider) logChanges(next map[string]scopeState) {
 	names := slices.Sorted(maps.Keys(next))
 

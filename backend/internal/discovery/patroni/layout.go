@@ -40,16 +40,14 @@ type scopeData struct {
 	IsStandby bool       // standby_cluster present, with or without host
 }
 
-// skippedMember is a member key whose value gave no usable address.
 type skippedMember struct {
 	Scope  string
 	Member string
 	Reason error
 }
 
-// parseLayout groups keys under prefix into scopes, sorted by name. Only
-// scopes with at least one valid member are returned; keys outside the
-// Patroni layout, including Citus groups, are ignored.
+// Scopes without a valid member are dropped; keys outside the Patroni layout,
+// Citus groups included, are ignored.
 func parseLayout(kvs []kv, prefix string) ([]scopeData, []skippedMember) {
 	byName := make(map[string]*scopeData)
 
@@ -114,8 +112,7 @@ func parseLayout(kvs []kv, prefix string) ([]scopeData, []skippedMember) {
 	return scopes, skipped
 }
 
-// memberAddr extracts host and port from a member's JSON value. Errors never
-// carry conn_url: it may hold credentials.
+// Errors never carry conn_url: it may hold credentials.
 func memberAddr(value []byte) (string, string, error) {
 	var m struct {
 		ConnURL    string `json:"conn_url"`
@@ -164,9 +161,7 @@ func memberAddr(value []byte) (string, string, error) {
 	return host, port, nil
 }
 
-// standbyCluster reads standby_cluster from a scope's dynamic config. Patroni
-// allows host to be a comma-separated list; port is one value or a list of the
-// same length.
+// Patroni allows host to be a comma-separated list; port is one value or a list of the same length.
 func standbyCluster(value []byte) (bool, []hostPort) {
 	var dyn struct {
 		StandbyCluster json.RawMessage `json:"standby_cluster"`
@@ -215,7 +210,6 @@ func standbyCluster(value []byte) (bool, []hostPort) {
 	return true, out
 }
 
-// rawScalar returns a JSON string or number as text; anything else is "".
 func rawScalar(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {

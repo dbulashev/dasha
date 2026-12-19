@@ -26,8 +26,7 @@ const (
 	classifierKey = "classifier-secret"
 )
 
-// routerStub answers the routes these tests reach; the PII catalog goes to
-// the real handlers.
+// The PII catalog goes to the real handlers.
 type routerStub struct {
 	*Handlers
 	clustersErr error
@@ -62,7 +61,7 @@ type router struct {
 	audit *observer.ObservedLogs
 }
 
-// newRouter wires New the way cmd/main.go does.
+// Wires New the way cmd/main.go does.
 func newRouter(t *testing.T, o routerOpts) router {
 	t.Helper()
 

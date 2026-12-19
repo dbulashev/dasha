@@ -14,8 +14,7 @@ import (
 	"github.com/dbulashev/dasha/internal/hotobjects"
 )
 
-// hotStore scripts the stored side; anything further panics on the nil
-// embedded interface.
+// Anything beyond the stored side panics on the nil embedded interface.
 type hotStore struct {
 	hotobjects.ReadStore
 	snap *hotobjects.Snapshot

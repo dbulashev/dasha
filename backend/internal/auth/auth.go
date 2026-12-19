@@ -101,30 +101,22 @@ func GetUser(r *http.Request) *UserContext {
 	return UserFromContext(r.Context())
 }
 
-// UserFromContext returns the authenticated user put by SetUser; strict-server
-// handlers receive only the context.
+// Strict-server handlers receive only the context.
 func UserFromContext(ctx context.Context) *UserContext {
 	u, _ := ctx.Value(ctxUserKey{}).(*UserContext)
 	return u
 }
 
-// SetUser returns r carrying u; the middleware passes it on instead of r.
 func SetUser(r *http.Request, u *UserContext) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), ctxUserKey{}, u))
 }
 
-// PATResolver resolves a presented X-API-Key to a user via a personal access
-// token, checked after the static config tokens. A nil resolver disables PAT
-// auth (e.g. when snapshot storage is not configured). Returns ok=false for an
-// unknown/expired/revoked token, or on a backend error (auth fails closed).
+// A nil resolver disables PAT auth. ok=false also on a backend error: auth fails closed.
 type PATResolver interface {
 	ResolveToken(ctx context.Context, presented string) (*UserContext, bool)
 }
 
-// LoginRecorder records a successful interactive sign-in, so operators can see
-// who has access and when they last used it. A nil recorder disables the audit
-// (storage not configured). Implementations must be safe to fail: login never
-// depends on the record being written.
+// A nil recorder disables the audit; login never depends on the record being written.
 type LoginRecorder interface {
 	RecordLogin(ctx context.Context, subject, name, role string) error
 }
