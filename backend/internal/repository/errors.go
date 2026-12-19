@@ -133,6 +133,14 @@ func InstanceUnavailable(err error) (Unavailability, bool) {
 	}
 }
 
+// AvoidClusterAppName keeps a pool that is not a cluster's from passing for one
+// in isClusterConnect when its DSN or PGAPPNAME carries the same name.
+func AvoidClusterAppName(rp map[string]string) {
+	if rp[applicationNameRtParam] == runtimeParams[applicationNameRtParam] {
+		rp[applicationNameRtParam] += " storage"
+	}
+}
+
 // isClusterConnect tells a cluster pool's failed connect from storage's: only
 // getPool stamps runtimeParams over the DSN, so only it carries Dasha's
 // application_name.

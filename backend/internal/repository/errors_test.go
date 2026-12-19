@@ -81,6 +81,23 @@ func TestInstanceUnavailable(t *testing.T) {
 		{"storage connect refused", func(t *testing.T) error {
 			return storagePing(t, "postgres://dasha@"+pgfake.ClosedAddr(t)+"/postgres?sslmode=disable")
 		}, 0},
+		{"storage connect refused, cluster's application_name", func(t *testing.T) error {
+			cfg, err := pgxpool.ParseConfig("postgres://dasha@" + pgfake.ClosedAddr(t) + "/postgres?sslmode=disable")
+			if err != nil {
+				t.Fatalf("ParseConfig: %v", err)
+			}
+
+			cfg.ConnConfig.RuntimeParams[applicationNameRtParam] = runtimeParams[applicationNameRtParam]
+			AvoidClusterAppName(cfg.ConnConfig.RuntimeParams)
+
+			pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+			if err != nil {
+				t.Fatalf("pgxpool.NewWithConfig: %v", err)
+			}
+			defer pool.Close()
+
+			return pool.Ping(t.Context())
+		}, 0},
 
 		// Without a connect error.
 		{"query deadline", func(*testing.T) error { return fmt.Errorf("acquire | %w", context.DeadlineExceeded) }, 0},
