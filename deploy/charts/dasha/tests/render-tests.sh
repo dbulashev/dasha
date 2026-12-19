@@ -258,4 +258,13 @@ render_fails "metrics: port out of range" "metrics.port" --set metrics.port=0
 render_ok "metrics: MCP port free while MCP is off" --set metrics.port=8765
 render_ok "metrics: off with a clashing port" --set metrics.enabled=false --set metrics.port=8000
 
+d=$(doc "$(helm template test "$CHART")" Deployment test-dasha-backend)
+expect "probes: readiness path" "$d" 'path: /readyz'
+expect "probes: preStop" "$d" 'command: ["sleep", "5"]'
+expect_not "probes: preStop off" "$(doc "$(helm template test "$CHART" --set backend.preStopSleepSeconds=0)" \
+  Deployment test-dasha-backend)" 'lifecycle:'
+# `helm upgrade --reuse-values` from a chart without these keys.
+expect_not "probes: no values" "$(doc "$(helm template test "$CHART" --set backend.readinessProbe=null \
+  --set backend.livenessProbe=null)" Deployment test-dasha-backend)" 'null'
+
 exit "$FAILED"

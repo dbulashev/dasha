@@ -32,6 +32,7 @@ type API struct {
 type serveOptions struct {
 	port                                                      int
 	readTimeout, readHeaderTimeout, writeTimeout, idleTimeout time.Duration
+	readiness                                                 Readiness
 }
 
 type ServeOptFunc func(opt *serveOptions)
@@ -84,7 +85,20 @@ func New(
 		)
 	}
 
-	handler := countInFlight(httpx.NewHandler(mux, errorHandler(logger), observeRequest,
+	opts := serveOptions{
+		port:              defaultPort,
+		readTimeout:       config.DefaultHTTPServerReadTimeout,
+		readHeaderTimeout: config.DefaultHTTPServerReadHeaderTimeout,
+		writeTimeout:      config.DefaultHTTPServerWriteTimeout,
+		idleTimeout:       config.DefaultHTTPServerIdleTimeout,
+		readiness:         nil,
+	}
+
+	for _, f := range optionalFn {
+		f(&opts)
+	}
+
+	handler := probes(opts.readiness, countInFlight(httpx.NewHandler(mux, errorHandler(logger), observeRequest,
 		piiGate.WrapCheck(httpx.CrossOrigin()),
 		piiGate.WrapCheck(httpx.RequireJSON),
 		extendDeadlines(activityProfilePath, profileWriteTimeout, logger),
@@ -96,19 +110,7 @@ func New(
 		rateLimitMW,
 		logsRateLimitMW,
 		skipPublic(casbinMW),
-	))
-
-	opts := serveOptions{
-		port:              defaultPort,
-		readTimeout:       config.DefaultHTTPServerReadTimeout,
-		readHeaderTimeout: config.DefaultHTTPServerReadHeaderTimeout,
-		writeTimeout:      config.DefaultHTTPServerWriteTimeout,
-		idleTimeout:       config.DefaultHTTPServerIdleTimeout,
-	}
-
-	for _, f := range optionalFn {
-		f(&opts)
-	}
+	)))
 
 	api := &API{Mux: mux, Logger: logger, handler: handler, server: nil, port: opts.port}
 

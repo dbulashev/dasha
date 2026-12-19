@@ -3,8 +3,12 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
+	"sync"
 	"time"
 
 	"go.uber.org/zap"
@@ -21,12 +25,17 @@ const (
 	discoveryTypePatroni   = config.SourcePatroni
 )
 
+const defaultPassTimeout = 4 * time.Minute
+
+var errPassTimeout = errors.New("discovery pass timed out")
+
 // Provider discovers clusters from a single configured source. A provider that
 // also implements io.Closer is closed when its loop stops.
 type Provider interface {
 	// Discover returns the current set of clusters for this source. A non-nil
 	// error means the cycle failed: the engine then keeps whatever the source
-	// published last instead of replacing it.
+	// published last instead of replacing it. Discover must return soon after
+	// ctx is cancelled: a pass that outlives the engine's timeout is discarded.
 	Discover(ctx context.Context) ([]config.Cluster, error)
 	// Interval is how often Discover is called.
 	Interval() time.Duration
@@ -38,6 +47,13 @@ type Engine struct {
 	clusters config.Clusters
 	registry *yandex.Registry
 	logger   *zap.Logger
+
+	passTimeout time.Duration
+
+	started time.Time
+	mu      sync.Mutex
+	pending map[string]struct{} // entries with a provider and no finished first pass
+	settled chan struct{}
 
 	// OnUpdate, if set before Start, is called after every successful pass of
 	// an entry, even when the pass changed nothing.
@@ -58,18 +74,21 @@ func NewEngine(
 		clusters: clusters,
 		registry: registry,
 		logger:   logger,
-		OnUpdate: nil,
+
+		passTimeout: defaultPassTimeout,
+		started:     time.Time{},
+		mu:          sync.Mutex{},
+		pending:     make(map[string]struct{}),
+		settled:     make(chan struct{}),
+		OnUpdate:    nil,
 	}
 }
 
 // Start launches background goroutines for each discovery entry.
 // It returns immediately. Cancel the context to stop all discovery loops.
 func (e *Engine) Start(ctx context.Context) error {
-	if len(e.cfg) == 0 {
-		return nil
-	}
-
 	prefixNames := prefixByType(e.cfg)
+	providers := make(map[string]Provider, len(e.cfg))
 
 	for name, entry := range e.cfg {
 		provider, err := e.newProvider(name, entry, prefixNames[entry.Type])
@@ -83,16 +102,70 @@ func (e *Engine) Start(ctx context.Context) error {
 			continue
 		}
 
+		providers[name] = provider
+	}
+
+	e.run(ctx, providers)
+
+	return nil
+}
+
+// run registers every provider as pending before starting any loop: otherwise
+// a fast entry could finish its first pass before a slow one is registered and
+// close settled too early.
+func (e *Engine) run(ctx context.Context, providers map[string]Provider) {
+	e.mu.Lock()
+	e.started = time.Now()
+
+	for name := range providers {
+		e.pending[name] = struct{}{}
+	}
+
+	if len(e.pending) == 0 {
+		close(e.settled)
+	}
+
+	e.mu.Unlock()
+
+	for name, provider := range providers {
 		go e.runLoop(ctx, name, provider)
 
 		e.logger.Info("discovery started",
 			zap.String("entry", name),
-			zap.String("type", entry.Type),
+			zap.String("type", e.cfg[name].Type),
 			zap.Duration("interval", provider.Interval()),
 		)
 	}
+}
 
-	return nil
+// Failed first passes count too.
+func (e *Engine) Done() <-chan struct{} {
+	return e.settled
+}
+
+func (e *Engine) Pending() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return slices.Sorted(maps.Keys(e.pending))
+}
+
+func (e *Engine) firstPassDone(name string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if _, ok := e.pending[name]; !ok {
+		return
+	}
+
+	delete(e.pending, name)
+
+	if len(e.pending) > 0 {
+		return
+	}
+
+	close(e.settled)
+	e.logger.Info("initial discovery complete", zap.Duration("elapsed", time.Since(e.started)))
 }
 
 // countEntries returns how many discovery entries have the given type.
@@ -139,6 +212,11 @@ func (e *Engine) runLoop(ctx context.Context, name string, provider Provider) {
 	// Run first discovery immediately.
 	e.discover(ctx, name, provider)
 
+	// A pass cut by the shutdown must not be reported as the first one.
+	if ctx.Err() == nil {
+		e.firstPassDone(name)
+	}
+
 	ticker := time.NewTicker(provider.Interval())
 	defer ticker.Stop()
 
@@ -166,14 +244,31 @@ func closeProvider(name string, provider Provider, logger *zap.Logger) {
 }
 
 func (e *Engine) discover(ctx context.Context, name string, provider Provider) {
+	passCtx, cancel := context.WithTimeout(ctx, e.passTimeout)
+	defer cancel()
+
 	start := time.Now()
-	discovered, err := provider.Discover(ctx)
-	if err != nil {
-		// A pass cut by the shutdown says nothing about the provider.
-		if ctx.Err() == nil {
-			recordDiscovery(name, start, nil, err)
-			e.logger.Warn("discovery cycle failed", zap.String("entry", name), zap.Error(err))
-		}
+	discovered, err := provider.Discover(passCtx)
+
+	// The order matters: a pass cut by the shutdown says nothing about the
+	// provider, and an error after the deadline is usually the wrapped
+	// DeadlineExceeded, less clear in the log than the timeout itself.
+	switch {
+	case ctx.Err() != nil:
+		return
+	case passCtx.Err() != nil:
+		// The provider may return what it managed to collect: a partial list
+		// must not be published.
+		recordDiscovery(name, start, nil, errPassTimeout)
+		e.logger.Warn("discovery pass timed out",
+			zap.String("entry", name),
+			zap.Duration("timeout", e.passTimeout),
+		)
+
+		return
+	case err != nil:
+		recordDiscovery(name, start, nil, err)
+		e.logger.Warn("discovery cycle failed", zap.String("entry", name), zap.Error(err))
 
 		return
 	}
