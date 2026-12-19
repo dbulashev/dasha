@@ -357,7 +357,6 @@ func TestStartWithoutEntries(t *testing.T) {
 	waitDone(t, engine)
 }
 
-// hangingProvider blocks until ctx is done, then returns clusters and err.
 type hangingProvider struct {
 	clusters []config.Cluster
 	err      error
@@ -442,8 +441,6 @@ func TestDiscoverPassTimeout(t *testing.T) {
 	}
 }
 
-// blockingProvider holds its pass until release is closed or ctx is done.
-// closed is closed when the loop stops.
 type blockingProvider struct {
 	release chan struct{}
 	closed  chan struct{}
@@ -491,7 +488,6 @@ func waitDone(t *testing.T, engine *Engine) {
 	}
 }
 
-// waitPending waits until only the want entries are left without a first pass.
 func waitPending(t *testing.T, engine *Engine, want ...string) {
 	t.Helper()
 

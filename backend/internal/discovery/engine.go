@@ -138,13 +138,11 @@ func (e *Engine) run(ctx context.Context, providers map[string]Provider) {
 	}
 }
 
-// Done is closed once every entry with a provider has finished its first pass,
-// failed or not.
+// Failed first passes count too.
 func (e *Engine) Done() <-chan struct{} {
 	return e.settled
 }
 
-// Pending returns the sorted names of entries still waiting for their first pass.
 func (e *Engine) Pending() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()

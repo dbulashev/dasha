@@ -176,6 +176,18 @@ C — счётчик, G — gauge, H — гистограмма.
 
 `entry` — имя записи в `discovery`. Кластеры, отклонённые из-за совпадения имён, не считаются.
 
+Если источник discovery недоступен, пробы этого не заметят: готовность выставляется только на старте, а
+перезапуск пода облачный API не починит. Поэтому нужен алерт. Пример для `refresh_interval: 5m`, вторая
+ветка срабатывает на запись, у которой не было ни одного удачного прохода:
+
+```yaml
+- alert: DashaDiscoveryStale
+  expr: |
+    time() - dasha_discovery_last_success_timestamp_seconds > 3 * 300
+    or (dasha_discovery_last_run_duration_seconds unless dasha_discovery_last_success_timestamp_seconds)
+  for: 5m
+```
+
 ### Storage и фоновые задачи
 
 | Метрика | Тип | Метки |

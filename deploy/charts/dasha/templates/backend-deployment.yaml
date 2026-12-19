@@ -78,15 +78,25 @@ spec:
             {{- . | nindent 12 }}
             {{- end }}
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /livez
               port: http
-            initialDelaySeconds: 5
-            periodSeconds: 30
+            {{- with .Values.backend.livenessProbe }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           readinessProbe:
-            tcpSocket:
+            httpGet:
+              path: /readyz
               port: http
-            initialDelaySeconds: 3
-            periodSeconds: 10
+            {{- with .Values.backend.readinessProbe }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.backend.preStopSleepSeconds }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", {{ toString . | quote }}]
+          {{- end }}
           env:
             {{- include "dasha.metricsEnv" . | nindent 12 }}
             {{- with .Values.backend.extraEnv }}
