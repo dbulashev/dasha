@@ -78,7 +78,6 @@ func TestDashboardMetrics(t *testing.T) {
 	}
 }
 
-// walkQueries collects panel queries ("expr") and variable queries.
 func walkQueries(v any, exprs, queries *[]string) {
 	switch v := v.(type) {
 	case map[string]any:
@@ -101,10 +100,8 @@ func walkQueries(v any, exprs, queries *[]string) {
 	}
 }
 
-// histograms lists the histograms and summaries the dashboard may query by
-// their _bucket, _count and _sum series. The registry does not tell a metric's
-// type, and without the list a typo like dasha_http_requests_total_count would
-// pass as a series of a registered counter.
+// The registry does not tell a metric's type: without this list a typo like
+// dasha_http_requests_total_count would pass as a series of a registered counter.
 //
 //nolint:gochecknoglobals
 var histograms = map[string]bool{
@@ -128,10 +125,8 @@ func known(reg *prometheus.Registry, name string) bool {
 	return registered(reg, name)
 }
 
-// registered tells whether reg holds a metric named name. The registry has no
-// listing, but refuses a descriptor whose name is taken with other labels or
-// help. A free name stays reserved for the probe's labels after Unregister,
-// which only matters to a test that fails anyway.
+// The registry has no listing but refuses a descriptor whose name is taken with
+// other labels or help. A free name stays reserved after Unregister.
 func registered(reg *prometheus.Registry, name string) bool {
 	p := probe{prometheus.NewDesc(name, "dashboard test probe", nil, nil)}
 	if err := reg.Register(p); err != nil {

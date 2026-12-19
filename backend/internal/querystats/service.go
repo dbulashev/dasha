@@ -19,8 +19,8 @@ var (
 type Snapshot struct {
 	Reports []dto.QueryReport
 
-	// Attributed is true when every row names its database. Storage derives it
-	// from the stored format, so no format number leaks out of storage.
+	// Every row names its database. Storage derives it from the stored format,
+	// so no format number leaks out.
 	Attributed bool
 }
 
@@ -43,8 +43,8 @@ type CompareRequest struct {
 	ExcludeUsers []string
 }
 
-// Pair is one statement on both sides, each already narrowed to the scope.
-// Key and Query come from whichever side has them, the left one first.
+// Both sides are already narrowed to the scope. Key and Query come from
+// whichever side has them, the left one first.
 type Pair struct {
 	Key         Key
 	Query       string
@@ -60,8 +60,7 @@ func NewService(snaps SnapshotStore, live LiveSource) *Service {
 	return &Service{snaps: snaps, live: live}
 }
 
-// Compare pairs snapshot A with snapshot B or, without B, with live
-// statistics. A LiveSource error is returned wrapped, dto.ErrNotFound included.
+// A LiveSource error is returned wrapped, dto.ErrNotFound included.
 func (s *Service) Compare(ctx context.Context, req CompareRequest) ([]Pair, error) {
 	a, err := s.snaps.GetSnapshotReport(ctx, req.SnapshotA)
 	if err != nil {
@@ -122,7 +121,6 @@ func (s *Service) Compare(ctx context.Context, req CompareRequest) ([]Pair, erro
 	return pairs, nil
 }
 
-// Snapshot reads a stored snapshot narrowed to the requested scope.
 func (s *Service) Snapshot(ctx context.Context, id uuid.UUID, scope *string, database string) ([]dto.QueryReport, error) {
 	snap, err := s.snaps.GetSnapshotReport(ctx, id)
 	if err != nil {

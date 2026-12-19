@@ -14,12 +14,10 @@ import (
 )
 
 const (
-	// matchAllClusters satisfies filter.New: this provider serves a single
-	// cluster, so only the database patterns matter.
+	// A single cluster: only the database patterns matter.
 	matchAllClusters = ".*"
 )
 
-// Provider discovers the databases of one PostgreSQL cluster.
 type Provider struct {
 	name     string
 	cfg      Config
@@ -27,17 +25,14 @@ type Provider struct {
 	list     pgdb.Lister
 	logger   *zap.Logger
 	interval time.Duration
-	// hostIdx is the host that answered last, so a dead first host is not
-	// retried first every cycle. Only the discovery loop touches it, one cycle
-	// at a time.
+	// The host that answered last, so a dead first host is not retried first
+	// every cycle. Only the discovery loop touches it.
 	hostIdx int
-	// published is the database list of the previous cycle, kept to log what
-	// changed. Same single-goroutine ownership as hostIdx.
+	// The previous cycle's list, to log what changed. Owned like hostIdx.
 	published []string
 }
 
-// NewProvider decodes a postgres discovery block. The entry name becomes the
-// cluster name.
+// The entry name becomes the cluster name.
 func NewProvider(name string, raw map[string]any, logger *zap.Logger) (*Provider, error) {
 	cfg, unused, err := config.DecodeDiscoveryConfig[Config](raw)
 	if err != nil {
@@ -97,12 +92,10 @@ func NewProvider(name string, raw map[string]any, logger *zap.Logger) (*Provider
 	}, nil
 }
 
-// Interval returns the configured refresh interval.
 func (p *Provider) Interval() time.Duration {
 	return p.interval
 }
 
-// Discover lists the cluster's databases and returns it as a single cluster.
 func (p *Provider) Discover(ctx context.Context) ([]config.Cluster, error) {
 	names, err := p.listDatabases(ctx)
 	if err != nil {
@@ -112,7 +105,6 @@ func (p *Provider) Discover(ctx context.Context) ([]config.Cluster, error) {
 	return p.clusters(names), nil
 }
 
-// clusters applies the db filters and wraps the result into one cluster.
 func (p *Provider) clusters(names []string) []config.Cluster {
 	databases := make([]config.Database, 0, len(names))
 	kept := make([]string, 0, len(names))
@@ -151,8 +143,7 @@ func (p *Provider) clusters(names []string) []config.Cluster {
 	}}
 }
 
-// logChanges reports what this cycle added or dropped, so a CREATE/DROP
-// DATABASE leaves a trace in the log and not only in the UI.
+// So a CREATE/DROP DATABASE leaves a trace in the log, not only in the UI.
 func (p *Provider) logChanges(current []string) {
 	if p.published == nil {
 		p.logger.Info("databases discovered",
@@ -179,8 +170,6 @@ func (p *Provider) logChanges(current []string) {
 	p.published = current
 }
 
-// listDatabases queries the first host that answers, starting from the one that
-// answered last cycle.
 func (p *Provider) listDatabases(ctx context.Context) ([]string, error) {
 	names, idx, err := pgdb.ListFirst(ctx, p.list, p.targets(), p.hostIdx)
 	if err != nil {

@@ -69,8 +69,7 @@ func TestDiscoverTelemetrySkipsShutdown(t *testing.T) {
 	}
 }
 
-// forgetEntry drops the series of a test-owned entry, so that -count=N starts
-// each run from zero.
+// So that -count=N starts each run from zero.
 func forgetEntry(entry string) {
 	discoveryRuns.DeletePartialMatch(prometheus.Labels{"entry": entry})
 

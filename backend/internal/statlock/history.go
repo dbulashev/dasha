@@ -29,8 +29,7 @@ func NewHistoryReader(store HistoryStore) *HistoryReader {
 	return &HistoryReader{store: store}
 }
 
-// Read lays [from, to] out into at most points buckets, loading only the
-// captures the bucket plan names.
+// Loads only the captures the bucket plan names.
 func (r *HistoryReader) Read(ctx context.Context, cluster, instance string, from, to time.Time, points int) (History, error) {
 	metas, err := r.store.GetLockSnapshotMetas(ctx, cluster, instance, from, to)
 	if err != nil {

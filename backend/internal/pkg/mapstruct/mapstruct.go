@@ -23,13 +23,11 @@ func SliceMapWithErr[T any, U any](slice []T, fn func(T) (U, error)) ([]U, error
 	return result, nil
 }
 
-// JoinPair holds the result of a full outer join for a single key.
 type JoinPair[T1, T2 any] struct {
 	Left  *T1
 	Right *T2
 }
 
-// SliceFullJoin performs a full outer join of two slices by key.
 func SliceFullJoin[T1, T2 any, K comparable](
 	left []T1,
 	right []T2,
@@ -81,7 +79,7 @@ func SliceUniqueMember[T any, U comparable](slice []T, fn func(T) U) []U {
 	return ret
 }
 
-// SliceMissing returns the elements of from that other does not contain, in from's order.
+// In from's order.
 func SliceMissing[T comparable](from, other []T) []T {
 	present := make(map[T]bool, len(other))
 	for _, v := range other {

@@ -13,8 +13,7 @@ import (
 	"github.com/dbulashev/dasha/internal/config"
 )
 
-// writeTestKey writes an authorized key that passes loadAuthorizedKey's checks.
-// Nothing here is parsed as a real key: the SDK is only built on first API call.
+// Not a real key: the SDK is only built on the first API call.
 func writeTestKey(t *testing.T) string {
 	t.Helper()
 

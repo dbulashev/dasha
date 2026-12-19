@@ -43,6 +43,8 @@ func Get(serverVersion int, query enums.Query, data TemplateData) (string, error
 	return result.String(), nil
 }
 
+// Dir N holds the template for server versions below N; the smallest N above
+// serverVersion wins, and the base template serves the newest versions.
 func findTemplate(serverVersion int, queryName string) (string, error) {
 	basePath := filepath.Join("sql", queryName)
 

@@ -147,7 +147,6 @@ func (s *Sampler) fetch(ctx context.Context, key hostKey) (any, error) {
 	return result{sample: smp, access: access}, nil
 }
 
-// Recent returns the sample of the host taken at at, while it is still remembered.
 func (s *Sampler) Recent(cluster, instance string, at time.Time) (Sample, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -66,7 +66,6 @@ const (
 	parallelWorker = "parallel worker"
 )
 
-// RunsStatement reports whether a backend type executes a client statement.
 // A parallel worker runs its leader's statement under the same query_id.
 func RunsStatement(backendType string) bool {
 	return backendType == clientBackend || backendType == parallelWorker
@@ -105,8 +104,6 @@ type Access struct {
 	TrackUtility bool
 }
 
-// QueryIDAvailable reports whether the server computes query_id by itself
-// given compute_query_id and whether pg_stat_statements is preloaded.
 func QueryIDAvailable(computeQueryID string, pgssPreloaded bool) bool {
 	switch strings.ToLower(computeQueryID) {
 	case "on", "regress":
@@ -162,8 +159,7 @@ var (
 	tupleList      = regexp.MustCompile(`\(\?\)(?:\s*,\s*\(\?\))+`)
 )
 
-// QueryKey groups sessions running the same statement. Expects the full
-// sanitized text, before truncation for display.
+// Expects the full sanitized text, before truncation for display.
 func QueryKey(s Session, fp Fingerprinter) (key, kind string) {
 	if s.QueryID != 0 {
 		return "q:" + strconv.FormatInt(s.QueryID, 10), KeyKindQueryID

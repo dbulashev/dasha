@@ -12,14 +12,12 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// SDK wraps the Yandex Cloud SDK with lazy initialization.
 type SDK struct {
 	mu    sync.Mutex
 	key   *authorizedKey
 	ycsdk *ycsdk.SDK
 }
 
-// NewSDK loads an authorized key from a JSON file and returns an SDK.
 func NewSDK(jsonFilePath string) (*SDK, error) {
 	key, err := loadAuthorizedKey(jsonFilePath)
 	if err != nil {
@@ -51,7 +49,6 @@ func (sdk *SDK) build(ctx context.Context) (*ycsdk.SDK, error) {
 	return y, nil
 }
 
-// Client returns the underlying Yandex SDK, building it lazily on first call.
 func (sdk *SDK) Client(ctx context.Context) (*ycsdk.SDK, error) {
 	sdk.mu.Lock()
 	defer sdk.mu.Unlock()

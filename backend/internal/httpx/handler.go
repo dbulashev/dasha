@@ -35,7 +35,6 @@ func state(r *http.Request) *requestState {
 	return st
 }
 
-// Observation describes one served request.
 type Observation struct {
 	// Pattern is the route without the method; empty for an unmatched route.
 	Pattern string
@@ -46,12 +45,10 @@ type Observation struct {
 	Duration time.Duration
 }
 
-// NewHandler runs mws around mux. The route pattern is resolved before the
-// chain, so middleware sees it through Pattern. An error returned by the
-// chain, or reported by a route through Fail, reaches onErr once, after the
-// chain unwinds, so middleware can inspect it as it propagates. Unmatched
-// routes become *Error 404 and 405. observe, unless nil, gets every request
-// after onErr, with the final status.
+// The route pattern is resolved before the chain, so middleware sees it through
+// Pattern. An error from the chain or from Fail reaches onErr once, after the chain
+// unwinds. Unmatched routes become *Error 404 and 405. observe, unless nil, gets
+// every request after onErr, with the final status.
 func NewHandler(mux *http.ServeMux, onErr ErrorHandler, observe func(Observation), mws ...Middleware) http.Handler {
 	h := Chain(func(w http.ResponseWriter, r *http.Request) error {
 		st := state(r)
@@ -164,8 +161,7 @@ func stripMethod(pattern string) string {
 	return pattern
 }
 
-// Committed reports whether the response has started. Only writers created
-// by NewHandler, or wrapping one, are tracked.
+// Only writers created by NewHandler, or wrapping one, are tracked.
 func Committed(w http.ResponseWriter) bool {
 	for {
 		switch t := w.(type) {
