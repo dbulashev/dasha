@@ -10,6 +10,13 @@
 
 ### UX
 - **A clear message when an instance is unavailable.** When an instance is starting up, recovering, has run out of connections or does not answer, Dasha says so and names the reason instead of showing an internal server error.
+- **The Health Score history chart loads several times faster.** Signals are fetched from VictoriaMetrics in parallel, at most `max_concurrency` at a time. See the [Health Score README](README-health-score.md#configuration).
+
+### Fixes
+- **Autosnapshots poll clusters at the configured poll interval.** The interval used to start after the tick ended, so with 30 s set, clusters were polled about every 50 s.
+
+### Dependencies
+- **Updates:** Go toolchain 1.27.4→1.27.5, alpine 3.24→3.25 in the backend and MCP images, go-oidc 3.21.0→3.22.0, MCP go-sdk 1.8.0→1.9.1, Yandex Cloud go-sdk 0.36.0→0.58.0, etcd client 3.7.3→3.7.5, kin-openapi 0.153.0→0.154.0; frontend: chart.js 4.6.3, vue-chartjs 5.3.7.
 
 ## v1.12.0
 

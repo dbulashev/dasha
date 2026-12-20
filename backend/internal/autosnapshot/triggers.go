@@ -119,7 +119,7 @@ func (d *Daemon) tickActivitySpike(
 	}
 
 	// Without this, load flapping around the threshold would qualify.
-	coverage := state.spikeCoverage()
+	coverage := state.spikeCoverage(effectivePollInterval(cfg.PollInterval))
 	if coverage < minSpikeCoverage {
 		return
 	}
