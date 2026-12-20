@@ -177,6 +177,17 @@ counts partitions, not snapshots.
 
 `entry` is the name of the `discovery` entry. Clusters rejected for a duplicate name are not counted.
 
+Probes do not catch a failing discovery source: readiness is set once, and restarting the pod would not fix
+the cloud API. An alert for `refresh_interval: 5m` (the second branch covers an entry that never succeeded):
+
+```yaml
+- alert: DashaDiscoveryStale
+  expr: |
+    time() - dasha_discovery_last_success_timestamp_seconds > 3 * 300
+    or (dasha_discovery_last_run_duration_seconds unless dasha_discovery_last_success_timestamp_seconds)
+  for: 5m
+```
+
 ### Storage and background jobs
 
 | Metric | Type | Labels |

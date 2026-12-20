@@ -3,10 +3,13 @@ package discovery
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"go.uber.org/zap"
 
 	"github.com/dbulashev/dasha/internal/config"
@@ -348,5 +351,265 @@ func TestStartWithoutEntries(t *testing.T) {
 
 	if err := engine.Start(t.Context()); err != nil {
 		t.Fatalf("Start() error = %v", err)
+	}
+
+	waitDone(t, engine)
+}
+
+type hangingProvider struct {
+	clusters []config.Cluster
+	err      error
+}
+
+func (h *hangingProvider) Discover(ctx context.Context) ([]config.Cluster, error) {
+	<-ctx.Done()
+
+	return h.clusters, h.err
+}
+
+func (h *hangingProvider) Interval() time.Duration {
+	return time.Minute
+}
+
+func TestDiscoverPassTimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		entry    string
+		provider *hangingProvider
+	}{
+		{
+			name:     "provider returns ctx error",
+			entry:    "timeout-error",
+			provider: &hangingProvider{clusters: nil, err: context.DeadlineExceeded},
+		},
+		{
+			name:  "provider returns partial list without error",
+			entry: "timeout-partial",
+			provider: &hangingProvider{
+				clusters: []config.Cluster{{Name: "partial"}}, //nolint:exhaustruct
+				err:      nil,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			engine, clusters := newTestEngine(t)
+			engine.passTimeout = 50 * time.Millisecond
+
+			var updates int
+
+			engine.OnUpdate = func(string) { updates++ }
+
+			engine.discover(t.Context(), tt.entry, &fakeProvider{ //nolint:exhaustruct
+				clusters: []config.Cluster{{Name: "prod"}}, //nolint:exhaustruct
+			})
+
+			failed := discoveryRuns.WithLabelValues(tt.entry, "error")
+			before := testutil.ToFloat64(failed)
+
+			done := make(chan struct{})
+
+			go func() {
+				engine.discover(t.Context(), tt.entry, tt.provider)
+				close(done)
+			}()
+
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("discover did not return after the pass timeout")
+			}
+
+			if got := testutil.ToFloat64(failed) - before; got != 1 {
+				t.Errorf("runs error delta = %v, want 1", got)
+			}
+
+			if got := clusterNames(t, clusters); len(got) != 1 || got[0] != "prod" {
+				t.Errorf("clusters = %v, want [prod]", got)
+			}
+
+			if updates != 1 {
+				t.Errorf("OnUpdate called %d times, want 1", updates)
+			}
+		})
+	}
+}
+
+type blockingProvider struct {
+	release chan struct{}
+	closed  chan struct{}
+}
+
+func newBlockingProvider() *blockingProvider {
+	return &blockingProvider{release: make(chan struct{}), closed: make(chan struct{})}
+}
+
+func (b *blockingProvider) Discover(ctx context.Context) ([]config.Cluster, error) {
+	select {
+	case <-b.release:
+		return []config.Cluster{}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (b *blockingProvider) Interval() time.Duration {
+	return time.Minute
+}
+
+func (b *blockingProvider) Close() error {
+	close(b.closed)
+
+	return nil
+}
+
+func isDone(engine *Engine) bool {
+	select {
+	case <-engine.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+func waitDone(t *testing.T, engine *Engine) {
+	t.Helper()
+
+	select {
+	case <-engine.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatalf("Done() not closed, pending %v", engine.Pending())
+	}
+}
+
+func waitPending(t *testing.T, engine *Engine, want ...string) {
+	t.Helper()
+
+	deadline := time.Now().Add(5 * time.Second)
+
+	for !slices.Equal(engine.Pending(), want) {
+		if time.Now().After(deadline) {
+			t.Fatalf("Pending() = %v, want %v", engine.Pending(), want)
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestEngineDoneWaitsForEveryEntry(t *testing.T) {
+	t.Parallel()
+
+	engine, _ := newTestEngine(t)
+	slow := newBlockingProvider()
+
+	engine.run(t.Context(), map[string]Provider{
+		"fast": &fakeProvider{}, //nolint:exhaustruct
+		"slow": slow,
+	})
+
+	waitPending(t, engine, "slow")
+
+	if isDone(engine) {
+		t.Fatal("Done() closed while slow has not finished its first pass")
+	}
+
+	close(slow.release)
+	waitDone(t, engine)
+
+	if got := engine.Pending(); len(got) != 0 {
+		t.Errorf("Pending() = %v after Done(), want none", got)
+	}
+}
+
+func TestEngineDoneWaitsForSlowAmongMany(t *testing.T) {
+	t.Parallel()
+
+	engine, _ := newTestEngine(t)
+	slow := newBlockingProvider()
+
+	providers := map[string]Provider{"slow": slow}
+	for i := range 50 {
+		providers[fmt.Sprintf("fast-%02d", i)] = &fakeProvider{} //nolint:exhaustruct
+	}
+
+	engine.run(t.Context(), providers)
+
+	waitPending(t, engine, "slow")
+
+	if isDone(engine) {
+		t.Fatal("Done() closed before the slow entry")
+	}
+
+	close(slow.release)
+	waitDone(t, engine)
+}
+
+func TestEngineDoneSkipsInvalidEntry(t *testing.T) {
+	t.Parallel()
+
+	clusters := config.NewClustersFromConfig(config.Config{}) //nolint:exhaustruct
+	engine := NewEngine(map[string]config.DiscoveryEntry{
+		"broken": {Type: "redis-mdb"}, //nolint:exhaustruct
+	}, clusters, nil, zap.NewNop())
+
+	if err := engine.Start(t.Context()); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+
+	waitDone(t, engine)
+}
+
+func TestEngineFailedFirstPassCounts(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		provider Provider
+	}{
+		{name: "provider error", provider: &fakeProvider{err: errors.New("api unavailable")}}, //nolint:exhaustruct
+		{name: "pass timeout", provider: &hangingProvider{clusters: nil, err: context.DeadlineExceeded}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			engine, _ := newTestEngine(t)
+			engine.passTimeout = 50 * time.Millisecond
+
+			engine.run(t.Context(), map[string]Provider{"entry-" + tt.name: tt.provider})
+
+			waitDone(t, engine)
+		})
+	}
+}
+
+func TestEngineShutdownDoesNotCountFirstPass(t *testing.T) {
+	t.Parallel()
+
+	engine, _ := newTestEngine(t)
+	slow := newBlockingProvider()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	engine.run(ctx, map[string]Provider{"slow": slow})
+	cancel()
+
+	select {
+	case <-slow.closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("runLoop did not stop after cancel")
+	}
+
+	if isDone(engine) {
+		t.Error("Done() closed by a first pass cut by the shutdown")
+	}
+
+	if got := engine.Pending(); !slices.Equal(got, []string{"slow"}) {
+		t.Errorf("Pending() = %v, want [slow]", got)
 	}
 }

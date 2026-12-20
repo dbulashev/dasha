@@ -265,12 +265,15 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 
 	defer stopMetrics()
 
-	if engine := container.Discovery(); engine != nil {
+	engine := container.Discovery()
+	if engine != nil {
 		if err := engine.Start(cmd.Context()); err != nil {
 			serverLogger.Warn("failed to start discovery engine", zap.Error(err))
 		}
 	}
 
+	// /readyz does not wait for storage and auth: both are set up synchronously
+	// before Serve. Add them to Readiness if that changes.
 	st, err := storage.New(cmd.Context(), container.Config().Storage, serverLogger)
 	if err != nil {
 		serverLogger.Fatal("failed to initialize storage", zap.Error(err))
@@ -340,9 +343,16 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 	httpServerCfg := container.Config().HTTPServer
 
 	piiGate := auth.NewPIICatalogGate(container.Config().PIICatalog, serverLogger)
+
+	opts := []http.ServeOptFunc{http.WithTimeouts(httpServerCfg)}
+	// A nil *discovery.Engine is not a nil Readiness and would panic on Done.
+	if engine != nil {
+		opts = append(opts, http.WithReadiness(engine))
+	}
+
 	svc := http.New(
 		d, authMW.RequireHTTPS, authMW.RateLimit, logsRateLimit, authMW.Auth, authMW.Casbin, piiGate, logger,
-		http.WithTimeouts(httpServerCfg),
+		opts...,
 	)
 	svc.WithBasePath(container.Config().BasePath)
 

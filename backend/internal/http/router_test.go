@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/prometheus/client_golang/prometheus"
+	clientmodel "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -54,6 +56,8 @@ type routerOpts struct {
 	rateLimit, logsLimit, compareLimit *config.RateLimitConfig
 	clustersErr                        error
 	pii                                *fakePIIStore
+	requireHTTPS                       bool
+	readiness                          Readiness
 }
 
 type router struct {
@@ -80,7 +84,8 @@ func newRouter(t *testing.T, o routerOpts) router {
 			{Name: "admin", Token: adminKey, Role: config.RoleAdmin},
 			{Name: "classifier", Token: classifierKey, Role: config.RoleViewer},
 		},
-		RateLimit: o.rateLimit,
+		RateLimit:    o.rateLimit,
+		RequireHTTPS: o.requireHTTPS,
 	}
 
 	mws, err := auth.NewMiddlewares(t.Context(), cfg, o.basePath, nil, zap.NewNop())
@@ -109,7 +114,7 @@ func newRouter(t *testing.T, o routerOpts) router {
 	stub := routerStub{Handlers: newPIIHandlers(o.pii), clustersErr: o.clustersErr}
 	api := New(stub, mws.RequireHTTPS, mws.RateLimit,
 		func(next httpx.HandlerFunc) httpx.HandlerFunc { return logsRL.Middleware(compareRL.Middleware(next)) },
-		mws.Auth, mws.Casbin, gate, logger)
+		mws.Auth, mws.Casbin, gate, logger, WithReadiness(o.readiness))
 	api.WithBasePath(o.basePath)
 
 	return router{h: api, audit: logs}
@@ -346,4 +351,62 @@ func TestRouter_BasePath(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, rt.do(http.MethodGet, "/tools/dasha/api/pii-catalog/status", classifierKey).Code)
 	assert.Equal(t, []string{"allowed getPiiCatalogStatus"}, rt.auditOps(), "the pattern is found without the prefix")
+}
+
+// Not parallel: the other tests here move dasha_http_requests_total too.
+func TestRouter_ProbesBypassMiddleware(t *testing.T) { //nolint:paralleltest
+	ready := &fakeReadiness{done: make(chan struct{}), pending: []string{"yc-prod"}}
+	rt := newRouter(t, routerOpts{ //nolint:exhaustruct
+		basePath:     "/dasha",
+		requireHTTPS: true,
+		rateLimit:    &config.RateLimitConfig{RequestsPerSecond: 0.001, Burst: 1},
+		readiness:    ready,
+	})
+
+	before := httpRequestsTotal(t)
+
+	for range 3 {
+		for _, path := range []string{"/readyz", "/dasha/readyz"} {
+			rec := rt.do(http.MethodGet, path, "")
+			require.Equal(t, http.StatusServiceUnavailable, rec.Code, path)
+			assert.JSONEq(t, `{"status":"starting","pending":["yc-prod"]}`, rec.Body.String(), path)
+		}
+
+		for _, path := range []string{"/livez", "/dasha/livez"} {
+			rec := rt.do(http.MethodGet, path, "")
+			require.Equal(t, http.StatusOK, rec.Code, path)
+			assert.JSONEq(t, `{"status":"ok"}`, rec.Body.String(), path)
+		}
+	}
+
+	close(ready.done)
+	assert.Equal(t, http.StatusOK, rt.do(http.MethodGet, "/dasha/readyz", "").Code)
+	assert.Equal(t, http.StatusOK, rt.do(http.MethodHead, "/readyz", "").Code)
+	assert.InDelta(t, 0, httpRequestsTotal(t)-before, 0, "probes stay out of dasha_http_requests_total")
+
+	// The chain is in place: an API call over plain HTTP is refused and counted.
+	assertMessage(t, rt.do(http.MethodGet, "/dasha/api/clusters", viewerKey), http.StatusForbidden)
+	assert.InDelta(t, 1, httpRequestsTotal(t)-before, 0)
+}
+
+func httpRequestsTotal(t *testing.T) float64 {
+	t.Helper()
+
+	ch := make(chan prometheus.Metric)
+
+	go func() {
+		httpRequests.Collect(ch)
+		close(ch)
+	}()
+
+	var total float64
+
+	for m := range ch {
+		var pb clientmodel.Metric
+		require.NoError(t, m.Write(&pb))
+
+		total += pb.GetCounter().GetValue()
+	}
+
+	return total
 }

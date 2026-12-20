@@ -247,6 +247,30 @@ One ServiceMonitor per release selects the Services by `dasha.io/metrics`. If `m
 or `metrics.port`, otherwise the chart does not render. Metric catalog and dashboard:
 [Dasha's own metrics](monitoring.md).
 
+### Probes
+
+The backend answers `/livez` and `/readyz` on its main port without authentication, over plain HTTP even with
+`require_https`, with and without the `base_path` prefix. They are not counted in `dasha_http_*`. The chart's
+Ingress and HTTPRoute do not route to them, but with `service.type: LoadBalancer` or another direct exposure of
+the backend Service they are reachable from outside, and `/readyz` shows pending discovery entry names.
+
+| Endpoint | Code | Body |
+| --- | --- | --- |
+| `/livez` | 200 | `{"status":"ok"}` |
+| `/readyz`, waiting for discovery | 503 | `{"status":"starting","pending":["yc-prod"]}` |
+| `/readyz`, ready | 200 | `{"status":"ready"}` |
+
+- The pod is ready once every `discovery` entry has finished its first pass, successful or not. Readiness is
+  set once. A pass longer than 4 minutes is cancelled and counts as failed.
+- Storage and OIDC are checked before the port opens. With the IdP down the pod is ready, tokens work, and
+  browser login works once the IdP answers.
+- When a source fails, the pod is ready but the entry has no clusters until a pass succeeds: see the alert in
+  [Discovery](monitoring.md#discovery).
+- If the Deployment sets `progressDeadlineSeconds`, keep it at 5 minutes or more: the first pass may take 4
+  minutes on top of backend startup.
+
+Probe timings, `preStopSleepSeconds` and `terminationGracePeriodSeconds` are under `backend` in `values.yaml`.
+
 ### API-only mode (without frontend)
 
 ```yaml
