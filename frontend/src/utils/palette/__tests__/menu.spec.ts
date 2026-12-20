@@ -30,7 +30,7 @@ function menuLinks(source: string): Map<string, { slug: string; keepQuery: strin
   const out = new Map<string, { slug: string; keepQuery: string[] }>()
   const re = /const (\w+Link) = computed\(\(\) => (\{[\s\S]*?\n\}\)|withQuery\([^)]*\)\))/g
   for (const [, name, body] of source.matchAll(re)) {
-    const slug = body!.match(/withQuery\("([^"]+)"\)/)?.[1]
+    const slug = body!.match(/withQuery\((["'])([^"']+)\1\)/)?.[2]
     if (!slug) throw new Error(`${name}: no withQuery("<slug>")`)
     const keepQuery = [...body!.matchAll(/route\.query\.(\w+)/g)].map(m => m[1]!)
     out.set(name!, { slug, keepQuery: [...new Set(keepQuery)] })
