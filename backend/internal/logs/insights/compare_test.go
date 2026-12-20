@@ -7,7 +7,6 @@ import (
 	"github.com/dbulashev/dasha/internal/health"
 )
 
-// row is one group of a window: a statement running with one plan shape.
 func row(queryID int64, hash string, p50, p95 float64, indexes ...string) GroupRow {
 	return GroupRow{ //nolint:exhaustruct
 		QueryID:    queryID,
@@ -144,8 +143,6 @@ func TestCompareIgnoresAStatementOnlyOneWindowHolds(t *testing.T) {
 	}
 }
 
-// The percentiles come from the shape the statement spent its time in, not from
-// the one that merely ran slowest once.
 func TestCompareReadsTheDominantShape(t *testing.T) {
 	t.Parallel()
 

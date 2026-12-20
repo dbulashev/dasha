@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// ObjectKey identifies one object of one kind.
 type ObjectKey struct {
 	Kind Kind
 	ObjectRef
@@ -17,8 +16,7 @@ func Key(kind Kind, schema, object string) ObjectKey {
 	return ObjectKey{Kind: kind, Schema: schema, Object: object}
 }
 
-// RankKey extracts the class ranking value from a counter set (cumulative or
-// delta — the formula is the same).
+// Works for both cumulatives and deltas.
 func RankKey(kind Kind, class Class, c Counters) int64 {
 	switch kind {
 	case KindTable:
@@ -42,7 +40,6 @@ func RankKey(kind Kind, class Class, c Counters) int64 {
 	return 0
 }
 
-// ClassesFor returns the classes tracked for a kind.
 func ClassesFor(kind Kind) []Class {
 	if kind == KindIndex {
 		return IndexClasses
@@ -51,10 +48,8 @@ func ClassesFor(kind Kind) []Class {
 	return TableClasses
 }
 
-// Delta returns cur − prev. ok is false when any counter went backwards while
-// the epoch looked intact — the object was dropped and recreated under the
-// same name, so the interval is not measurable. A key absent from prev counts
-// as zero (a new counter appearing after a PG upgrade).
+// Not ok when a counter went backwards: the object was recreated under the same
+// name. A key missing from prev counts as zero (new counter after a PG upgrade).
 func Delta(prev, cur Counters) (Counters, bool) {
 	out := make(Counters, len(cur))
 
@@ -70,8 +65,6 @@ func Delta(prev, cur Counters) (Counters, bool) {
 	return out, true
 }
 
-// HostSample is one host's raw capture: every object's cumulative counters
-// plus the host's stats_reset epoch and role.
 type HostSample struct {
 	Instance   string
 	CapturedAt time.Time
@@ -80,17 +73,15 @@ type HostSample struct {
 	Rows       []AnchorRow
 }
 
-// BuildInput pairs a host's fresh sample with its stored anchors (nil on the
-// very first run — no deltas can be computed then). PrevWindow is the host's
-// window from the latest snapshot of the database that has one.
+// Anchors are nil on the first run. PrevWindow comes from the latest snapshot
+// that has a window for this host.
 type BuildInput struct {
 	Sample     HostSample
 	Anchors    map[ObjectKey]AnchorRow
 	PrevWindow *HostWindow
 }
 
-// aggObject accumulates one object's cluster-wide delta. Hash-partition leaves
-// are already summed into their parent by the sample query, so one sample
+// The sample query already sums hash-partition leaves into the parent, so one
 // row per host maps to one aggObject.
 type aggObject struct {
 	kind      Kind
@@ -102,12 +93,7 @@ type aggObject struct {
 	perHost   map[string]HostDelta
 }
 
-// BuildSnapshot turns per-host samples+anchors into a stored snapshot: per-host
-// epoch/regression checks, cluster-wide summing, per-class top-N, tail histograms
-// and coverage. hostsMissing lists hosts that could not be sampled at all (they
-// contribute nothing but mark the snapshot partial). Hash-partition rollup is
-// already applied by the sample query, so each sample row is one rollup
-// target; PartSig guards a target whose partition set changed since its anchor.
+// hostsMissing are hosts that could not be sampled; they only mark the snapshot partial.
 func BuildSnapshot(
 	clusterName, database string,
 	capturedAt time.Time,
@@ -217,7 +203,6 @@ func observedSince(in BuildInput, complete bool, capturedAt time.Time) *time.Tim
 	}
 }
 
-// AdvanceQuiet returns the host's sample rows with QuietSince carried or reset.
 func AdvanceQuiet(in BuildInput, capturedAt time.Time) []AnchorRow {
 	out := make([]AnchorRow, len(in.Sample.Rows))
 	intact := epochIntact(in)
@@ -249,9 +234,8 @@ func quietSince(in BuildInput, intact bool, row AnchorRow, capturedAt time.Time)
 	return anchor.QuietSince
 }
 
-// epochIntact reports whether the host's stats epoch matched its anchors.
-// Anchors carry the stats_reset observed at their capture; any mismatch (reset
-// happened, or reset time appeared/disappeared) breaks every delta of the host.
+// Any stats_reset mismatch with the anchors, including NULL vs not NULL, breaks
+// every delta of the host.
 func epochIntact(in BuildInput) bool {
 	if len(in.Anchors) == 0 {
 		return false
@@ -277,7 +261,6 @@ func epochIntact(in BuildInput) bool {
 	}
 }
 
-// rankClass fills one kind+class top and its tail histogram/coverage.
 func (s *Snapshot) rankClass(kind Kind, class Class, agg map[ObjectKey]*aggObject, topN int) {
 	type ranked struct {
 		obj *aggObject
@@ -308,12 +291,8 @@ func (s *Snapshot) rankClass(kind Kind, class Class, agg map[ObjectKey]*aggObjec
 
 	n := min(topN, len(all))
 
-	// Zero-activity objects never make the top: a rank among idle objects is
-	// noise ("in the hot top" while doing nothing). On small schemas the top
-	// would otherwise pad itself with silence — the demo lab's top-7 over 17
-	// mostly-idle tables showed exactly that. all is sorted descending, so
-	// trimming from the boundary is enough; the zeros land in the tail
-	// histogram, where the idle mass is meaningful.
+	// Idle objects stay out of the top, otherwise small schemas pad it with them;
+	// they go to the tail histogram.
 	for n > 0 && all[n-1].key <= 0 {
 		n--
 	}
@@ -374,18 +353,13 @@ func (s *Snapshot) rankClass(kind Kind, class Class, agg map[ObjectKey]*aggObjec
 	s.Coverage[class] = kr
 }
 
-// hotDecileProbs is the uniform density grid stored in every tail Histogram;
-// hotUpperProbs adds resolution in the upper tail, where hot objects
-// concentrate and equal-width deciles run out of detail.
 var (
 	hotDecileProbs = []float64{0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9}
 	hotUpperProbs  = []float64{0.95, 0.99}
 )
 
-// quantiles returns the nearest-rank quantiles of vals at each probability in
-// probs (each 0..1); vals may arrive in any order. Empty input yields an empty
-// slice. The -1e-9 nudge absorbs float error so an exact rank (e.g. 0.3*10)
-// isn't rounded up to the next object.
+// Nearest-rank. The -1e-9 keeps an exact rank (0.3*10) from rounding up to the
+// next object.
 func quantiles(vals, probs []float64) []float64 {
 	if len(vals) == 0 {
 		return []float64{}
@@ -406,22 +380,17 @@ func quantiles(vals, probs []float64) []float64 {
 	return out
 }
 
-// deciles returns the 10th..90th percentiles of vals (the tail Histogram's
-// density grid).
 func deciles(vals []float64) []float64 {
 	return quantiles(vals, hotDecileProbs)
 }
 
-// Percentile is the fraction of tail objects a value exceeds, interpolated over
-// the quantile ladder (0 → deciles → P95/P99 → Max). The dense upper grid keeps
-// the long tail's top from collapsing onto one value. v<=0 returns 0 (an idle,
-// all-zero tail must not read as hot).
+// Fraction of tail objects v exceeds, interpolated over 0 → deciles → P95/P99 → Max.
+// v <= 0 gives 0 so an all-zero tail does not read as hot.
 func (h *Histogram) Percentile(v float64) float64 {
 	if h == nil || len(h.Deciles) != len(hotDecileProbs) || v <= 0 {
 		return 0
 	}
 
-	// Monotonic (probability, value) ladder: origin → deciles → upper → Max.
 	probs := make([]float64, 1, 1+len(hotDecileProbs)+len(hotUpperProbs)+1)
 	vals := make([]float64, 1, cap(probs)) // probs[0]=vals[0]=0: the origin
 
@@ -438,11 +407,8 @@ func (h *Histogram) Percentile(v float64) float64 {
 		vals = append(vals, m)
 	}
 
-	// Invert the quantile function: find the first ladder value strictly above
-	// v and interpolate the probability across that segment. vals is
-	// non-decreasing, so vals[i-1] <= v holds at the break; on a flat segment
-	// (equal values — e.g. an idle tail's zero deciles) v lands at the
-	// segment's top edge, so an object at the flat value is not credited above.
+	// Strictly above: on a flat segment (an idle tail's zero deciles) v is not
+	// credited above the flat value.
 	for i := 1; i < len(vals); i++ {
 		if v >= vals[i] {
 			continue
@@ -453,11 +419,9 @@ func (h *Histogram) Percentile(v float64) float64 {
 		return probs[i-1] + (probs[i]-probs[i-1])*(v-lo)/(hi-lo)
 	}
 
-	// v is at or above the top of the ladder.
 	return probs[len(probs)-1]
 }
 
-// sortTop orders entries kind, class, rank for stable storage and output.
 func sortTop(top []TopEntry) {
 	sort.Slice(top, func(i, j int) bool {
 		if top[i].Kind != top[j].Kind {

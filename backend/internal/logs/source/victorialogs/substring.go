@@ -32,8 +32,7 @@ func inFoldOrbit(r, x rune) bool {
 	return false
 }
 
-// substringPattern is a regexp matching every value in which containsFold of
-// the logs service finds s.
+// Matches every value in which containsFold of the logs service finds s.
 func substringPattern(s string) string {
 	var b strings.Builder
 

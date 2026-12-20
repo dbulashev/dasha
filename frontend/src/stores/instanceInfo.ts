@@ -6,10 +6,9 @@ import { assertOk } from '@/utils/api'
 
 const CACHE_TTL_MS = 30 * 1000
 
-// Persisted entries are dropped on hydrate once older than this. The cache only
-// exists to paint a known role on the first frame after a reload, and the role
-// gates menu items (Maintenance, Schema lint), so a value that outlives a
-// failover by much is worse than a moment of skeleton: keep the bound short.
+// Persisted entries older than this are dropped on hydrate. The role gates menu
+// items (Maintenance, Schema lint), so a value that outlives a failover by much
+// is worse than a moment of skeleton.
 const PERSIST_TTL_MS = 5 * 60 * 1000
 
 interface CacheEntry {
@@ -36,9 +35,8 @@ export const useInstanceInfoStore = defineStore('instanceInfo', {
         return Date.now() - entry.fetchedAt < CACHE_TTL_MS ? entry.info : null
       }
     },
-    // Last known info, ignoring the TTL: the TTL decides when to refetch, not
-    // what to display — a role badge or a primary-only menu item must not
-    // flicker while a refresh is pending.
+    // Ignores the TTL, which decides only when to refetch: a role badge or a
+    // primary-only menu item must not flicker while a refresh is pending.
     known(): (cluster: string, host: string) => InstanceInfo | null {
       return (cluster, host) => this.byHost[key(cluster, host)]?.info ?? null
     },
@@ -55,9 +53,8 @@ export const useInstanceInfoStore = defineStore('instanceInfo', {
         return info.InRecovery ? 'replica' : 'primary'
       }
     },
-    // True while the role is not known yet and the host has not been ruled out:
-    // a request is running, or none has been made since the last success. Lets
-    // the UI show a placeholder instead of claiming the role is unknown.
+    // True while the role is unknown and the host has not been ruled out: a request
+    // is running, or none has been made since the last success.
     pending(): (cluster: string, host: string) => boolean {
       return (cluster, host) => {
         if (!cluster || !host) return false
@@ -107,9 +104,7 @@ export const useInstanceInfoStore = defineStore('instanceInfo', {
       this.failed = {}
     },
   },
-  // Persist the cache so a reload paints the role straight away instead of
-  // going through a loading state. inflight holds Promises and failed must not
-  // outlive the session, so neither is persisted.
+  // inflight holds Promises and failed must not outlive the session.
   persist: {
     storage: localStorage,
     pick: ['byHost'],

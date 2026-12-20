@@ -20,7 +20,11 @@ const { clusterName, hostName } = useClusterInfo()
 const { t } = useI18n()
 const { onError } = useViewError()
 
-const { items: data, loading, load } = useApiLoader<HealthScoreRecommendations | null>(
+const {
+  items: data,
+  loading,
+  load,
+} = useApiLoader<HealthScoreRecommendations | null>(
   () =>
     getHealthScoreRecommendations({
       cluster_name: clusterName.value!,
@@ -35,8 +39,10 @@ const { items: data, loading, load } = useApiLoader<HealthScoreRecommendations |
   },
 )
 
-// Reload when drill-down database changes.
-watch(() => props.database, () => load())
+watch(
+  () => props.database,
+  () => load(),
+)
 
 const recs = computed(() => data.value?.recommendations ?? [])
 </script>

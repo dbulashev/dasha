@@ -31,7 +31,6 @@ func (f *fakeStore) Close() error {
 	return nil
 }
 
-// fakePG answers with dbs for every host not in down and records the targets asked.
 type fakePG struct {
 	mu    sync.Mutex
 	dbs   []string

@@ -25,7 +25,6 @@ func TestGetCommonSummary(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, result, "should return object summary (tables, indexes, sequences)")
 
-	// Should have at least tables and indexes
 	kinds := make(map[string]bool)
 	for _, s := range result {
 		kinds[s.Kind] = true

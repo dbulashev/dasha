@@ -5,13 +5,12 @@ import (
 	"strings"
 )
 
-// WithBasePath strips the external URL prefix before routing and authentication.
 func (api *API) WithBasePath(basePath string) {
 	api.handler = StripBasePath(basePath, api.handler)
 }
 
-// StripBasePath must wrap httpx.NewHandler from outside: the route pattern is
-// looked up by the path without the prefix.
+// Must wrap httpx.NewHandler from outside: the route pattern is looked up by
+// the path without the prefix.
 func StripBasePath(basePath string, next http.Handler) http.Handler {
 	if basePath == "" {
 		return next

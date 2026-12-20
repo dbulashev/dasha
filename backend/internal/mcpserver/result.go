@@ -14,11 +14,10 @@ const (
 	defaultMaxResultBytes = 64 << 10
 	unshapedResultBytes   = 256 << 10
 
-	// maxShrinkSteps stops a shrink() that never reaches its floor.
 	maxShrinkSteps = 32
 )
 
-// shapedTools narrow their own result and live under the configured budget; the
+// Shaped tools narrow their own result and live under the configured budget; the
 // rest keep unshapedResultBytes. A tool joins together with its shapedResult.
 var shapedTools = map[string]bool{
 	"describe_table":   true,
@@ -42,7 +41,6 @@ func budgetFor(shaped bool, budget int) int {
 	return budget
 }
 
-// shapedResult is a tool answer that knows how to narrow itself.
 type shapedResult interface {
 	// shrink returns a narrower form and the step name; once nothing is left to
 	// narrow it returns ok=false and the string names the parameter to reduce.
@@ -65,8 +63,6 @@ type shapeNote struct {
 
 type toolResultFunc func(payload any, err error) (*mcp.CallToolResult, any, error)
 
-// jsonResult renders a payload as compact JSON text, or an error as an isError
-// tool result. A result over the call's budget is narrowed by its own shrink().
 func jsonResult(ctx context.Context) toolResultFunc {
 	return func(payload any, err error) (*mcp.CallToolResult, any, error) {
 		return renderResult(ctx, payload, err)
@@ -117,7 +113,7 @@ func renderResult(ctx context.Context, payload any, err error) (*mcp.CallToolRes
 				continue
 			}
 
-			// at its floor a shaped result gets the unshaped tools' ceiling
+			// At its floor a shaped result gets the unshaped tools' ceiling.
 			if size <= unshapedResultBytes {
 				rec.markShaped(note != "", steps)
 
@@ -167,8 +163,6 @@ func shapedContent(note string, body []byte) *mcp.CallToolResult {
 	}
 }
 
-// oversizedResult tells the model the result was too large to return and how to
-// get a smaller one, as a structured isError payload it can act on.
 func oversizedResult(size, limit int, hint string) *mcp.CallToolResult {
 	if hint == "" {
 		hint = "narrow the request — target a single database, use a more specific tool, " +
@@ -192,8 +186,7 @@ func errResult(msg string) *mcp.CallToolResult {
 	}
 }
 
-// section folds one part of a composite result in, recording a per-part error
-// rather than failing the whole call (e.g. one replication sub-query failing).
+// A per-part error is recorded instead of failing the whole call.
 func section(out map[string]any, key string, v any, err error) {
 	if err != nil {
 		out[key+"_error"] = err.Error()
@@ -202,9 +195,7 @@ func section(out map[string]any, key string, v any, err error) {
 	}
 }
 
-// sectionsResult renders a composite result, but marks it IsError when EVERY
-// section failed (e.g. a permission error on every sub-request) so the model
-// does not treat an all-errors payload as usable data.
+// Marked IsError when every section failed, so the model does not treat the payload as data.
 func sectionsResult[M ~map[string]any](ctx context.Context, out M) (*mcp.CallToolResult, any, error) {
 	allFailed := len(out) > 0
 	allNotFound := allFailed

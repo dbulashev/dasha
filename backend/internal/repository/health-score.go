@@ -14,12 +14,9 @@ import (
 	"github.com/dbulashev/dasha/internal/query"
 )
 
-// GetHealthScoreMetrics returns instance-level health metrics. When databaseName
-// is non-empty, the query runs against that database's pool so that per-DB
-// fields (cache_hit_ratio, dead_tuples, vacuum age) reflect the selected
-// database; instance-wide fields (pg_stat_activity, replication, GUCs,
-// pg_database) are unaffected. Pass "" to fall back to the first pool found
-// for the (cluster, instance) pair. cold is keyed by database; a missing entry
+// A non-empty databaseName runs the query on that database's pool, so per-DB fields
+// (cache_hit_ratio, dead_tuples, vacuum age) reflect it; "" falls back to the
+// first pool found for the instance. cold is keyed by database; a missing entry
 // means no cold tables.
 func (p *PgxPool) GetHealthScoreMetrics(
 	ctx context.Context,
@@ -130,10 +127,8 @@ func (p *PgxPool) healthScoreMetrics(ctx context.Context, pool *pgxpool.Pool, co
 	return &m, nil
 }
 
-// GetHealthScorePerDatabase iterates over all per-database pools configured for
-// the given instance and collects per-DB metrics (Performance / Storage /
-// Maintenance). Each query runs against its own database pool because
-// pg_stat_user_tables / pg_statio_user_tables are scoped to the current database.
+// Each query runs on its own database pool because pg_stat_user_tables /
+// pg_statio_user_tables are scoped to the current database.
 func (p *PgxPool) GetHealthScorePerDatabase(
 	ctx context.Context,
 	clusterName, instanceName string,
@@ -211,8 +206,7 @@ func (p *PgxPool) GetHealthScorePerDatabase(
 		return strings.Compare(a.Database, b.Database)
 	})
 
-	// All per-DB collections failed — surface as error so the handler returns
-	// 5xx instead of an empty list that looks like a valid "no databases" state.
+	// An error, not an empty list that looks like a valid "no databases" state.
 	if len(results) == 0 {
 		return nil, fmt.Errorf("GetHealthScorePerDatabase | %s/%s: all %d database collections failed",
 			clusterName, instanceName, len(pools))
@@ -274,8 +268,7 @@ func (p *PgxPool) collectHealthScorePerDatabase(
 	return m, nil
 }
 
-// GetHealthScoreColdTables returns up to limit cold tables that need a manual
-// VACUUM, worst first, and how many qualified in total.
+// Worst first; the count is of all that qualified, not just the limit.
 func (p *PgxPool) GetHealthScoreColdTables(
 	ctx context.Context,
 	clusterName, instanceName, databaseName string,

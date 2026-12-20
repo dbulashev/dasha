@@ -8,7 +8,7 @@ import (
 
 var basePathPattern = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)+$`)
 
-// NormalizeBasePath validates the URL prefix and returns an empty string for root.
+// Root normalizes to an empty string.
 func NormalizeBasePath(value string) (string, error) {
 	value = strings.TrimSuffix(value, "/")
 	if value == "" {

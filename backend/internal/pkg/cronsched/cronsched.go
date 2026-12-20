@@ -42,9 +42,8 @@ const (
 	gapHorizon = 4*365*24*time.Hour + 24*time.Hour
 )
 
-// HasGap reports whether sched can go d or longer without firing, to within
-// gapResolution (a gap slightly shorter than d may also be reported). A
-// schedule that never fires has no gap.
+// To within gapResolution: a gap slightly shorter than d may also be reported.
+// A schedule that never fires has no gap.
 func HasGap(sched cron.Schedule, d time.Duration) bool {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := start.Add(gapHorizon)

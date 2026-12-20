@@ -125,8 +125,7 @@ func TestPlansAsksTheStoreToNarrowAndSaysSo(t *testing.T) {
 	}
 }
 
-// A store that cannot run part of the filter must not make the answer claim it
-// did, and the records it hands back are filtered here regardless.
+// The answer must not claim narrowing the store did not run.
 func TestPlansReportsOnlyTheNarrowingTheStoreAccepted(t *testing.T) {
 	t.Parallel()
 
@@ -207,9 +206,7 @@ func TestPlansNarrowsByTheLevelAutoExplainLogsWith(t *testing.T) {
 	}
 }
 
-// A guessed level is worse than a wide scan: the store would drop every plan
-// record of a cluster that logs at another one, and the answer would read as an
-// empty window.
+// A guessed level is worse than a wide scan: it would read as an empty window.
 func TestPlansRunsOnAClusterThatDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 

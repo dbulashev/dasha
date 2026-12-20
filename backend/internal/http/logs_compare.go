@@ -15,8 +15,6 @@ import (
 	"github.com/dbulashev/dasha/internal/pkg/shortcut"
 )
 
-// GetLogsPlansCompare reads the plans of two windows and lists the statements
-// whose plans changed for the worse.
 func (s *Handlers) GetLogsPlansCompare(
 	ctx context.Context,
 	req serverhttp.GetLogsPlansCompareRequestObject,

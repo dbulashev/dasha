@@ -35,7 +35,6 @@ export interface LockStatsRow {
   sharePct: number | null
 }
 
-// Totals over the window, longest waits first.
 export function windowRows(history: LockStatsHistory | null): LockStatsRow[] {
   const rows = (history?.series ?? []).map((s) => {
     let waits = 0
@@ -60,7 +59,8 @@ export function windowRows(history: LockStatsHistory | null): LockStatsRow[] {
   for (const r of rows) r.sharePct = totalTime > 0 ? (r.waitTimeMs / totalTime) * 100 : null
 
   return rows.sort(
-    (a, b) => b.waitTimeMs - a.waitTimeMs || b.waits - a.waits || a.locktype.localeCompare(b.locktype),
+    (a, b) =>
+      b.waitTimeMs - a.waitTimeMs || b.waits - a.waits || a.locktype.localeCompare(b.locktype),
   )
 }
 
@@ -84,12 +84,10 @@ export function fastpathExceeded(rows: LockStatsRow[]): boolean {
   return rows.some((r) => r.fastpathExceeded > 0)
 }
 
-// Nothing happened to this lock type in the window: no waits and no fast-path overflow.
 export function isQuietRow(r: LockStatsRow): boolean {
   return r.waits === 0 && r.waitTimeMs === 0 && r.fastpathExceeded === 0
 }
 
-// A series that would be a flat zero on the chart in either metric.
 export function isQuietSeries(points: LockStatsPoint[]): boolean {
   return points.every((p) => p.waits === 0 && p.wait_time_ms === 0)
 }

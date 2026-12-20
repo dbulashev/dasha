@@ -7,8 +7,7 @@ import (
 	"github.com/dbulashev/dasha/internal/health"
 )
 
-// Rule codes. They are stable strings: the locale files, the MCP knowledge base
-// and the API all key on them, so renaming one changes the contract.
+// Stable: the locale files, the MCP knowledge base and the API key on them.
 const (
 	RuleSeqScanLarge       = "seq_scan_large"
 	RuleCostHotspot        = "cost_hotspot"
@@ -27,7 +26,7 @@ const (
 	RuleTriggerTime        = "trigger_time"
 )
 
-// Finding parameter keys, passed to i18n as-is.
+// Passed to i18n as-is.
 const (
 	ParamTableRows       = "table_rows"
 	ParamPlanRows        = "plan_rows"
@@ -59,8 +58,7 @@ const (
 	ParamEstimateOnly    = "estimate_only"
 )
 
-// Thresholds. Findings quote the value they tripped on, so the numbers reach
-// the user from here rather than from a copy in the prose.
+// Findings quote these values; the prose must not copy them.
 const (
 	seqScanMinTableRows    = 100_000.0
 	seqScanMinCost         = 1_000.0
@@ -140,8 +138,7 @@ func evalSeqScanLarge(p *Plan, ctx Context) []Finding {
 	return out
 }
 
-// scannedRows is what the scan actually read: the rows it returned plus the
-// ones the filter threw away, across all loops.
+// Rows returned plus rows the filter threw away, across all loops.
 func scannedRows(n *Node) float64 {
 	if n.Actual == nil {
 		return 0
@@ -150,7 +147,6 @@ func scannedRows(n *Node) float64 {
 	return n.Actual.TotalRows() + rowsRemoved(n)*n.Actual.Loops
 }
 
-// evalCostHotspot works on estimates only; a plan with actual numbers skips it.
 func evalCostHotspot(p *Plan, _ Context) []Finding {
 	total := p.Root.TotalCost
 	if total <= 0 || p.Caps.Actual {
@@ -242,8 +238,8 @@ func evalIndexCandidateJoin(p *Plan, _ Context) []Finding {
 	return out
 }
 
-// joinSides locates the two sides of a join. An InitPlan or a SubPlan shares
-// the child slice without holding a side, and PostgreSQL prints it first.
+// An InitPlan or SubPlan shares the child slice without holding a side, and
+// PostgreSQL prints it first.
 func joinSides(n *Node) (outer, inner int, ok bool) {
 	outer, inner = -1, -1
 
@@ -259,8 +255,8 @@ func joinSides(n *Node) (outer, inner int, ok bool) {
 	return outer, inner, outer >= 0 && inner >= 0
 }
 
-// unwrapBuffered steps through the nodes that only hold another node's output,
-// where the scan underneath is what a new index would serve.
+// Skips nodes that only buffer another node's output: the scan underneath is
+// what a new index would serve.
 func unwrapBuffered(n *Node, path []int) (*Node, []int) {
 	for (n.Type == "Materialize" || n.Type == "Memoize") && len(n.Children) == 1 {
 		n = &n.Children[0]
@@ -320,8 +316,7 @@ func evalCTEMaterialize(p *Plan, _ Context) []Finding {
 	return out
 }
 
-// evalRowMisestimate compares per-loop numbers: both the estimate and the
-// measured row count are what one pass of the node produced.
+// Per loop: PlanRows and Actual.Rows both describe one pass of the node.
 func evalRowMisestimate(p *Plan, _ Context) []Finding {
 	var out []Finding
 
@@ -370,8 +365,7 @@ func evalSortSpillActual(p *Plan, _ Context) []Finding {
 	return out
 }
 
-// rowsRemoved is what the node threw away per loop: a join counts the rows its
-// join condition rejected apart from the ones its own qual did.
+// Per loop; a join counts join-condition and own-qual rejects apart.
 func rowsRemoved(n *Node) float64 {
 	removed := 0.0
 
@@ -563,8 +557,8 @@ func evalTriggerTime(p *Plan, _ Context) []Finding {
 	})}
 }
 
-// totalTimeMs is the plan's wall time: EXPLAIN reports it, auto_explain puts it
-// in the log record instead, and a plan with neither falls back to the root node.
+// EXPLAIN reports Execution Time, auto_explain puts the duration in the log
+// record; with neither, fall back to the root node.
 func totalTimeMs(p *Plan) float64 {
 	switch {
 	case p.ExecutionTime != nil:

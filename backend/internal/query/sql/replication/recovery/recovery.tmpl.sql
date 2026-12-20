@@ -1,6 +1,5 @@
--- The constant on the left guarantees exactly one row: pg_stat_recovery is
--- empty outside recovery and hides its values without pg_read_all_stats, and
--- the flags beside it tell the two apart.
+-- The constant on the left guarantees one row: pg_stat_recovery is empty outside
+-- recovery and hides values without pg_read_all_stats; the flags tell the cases apart.
 SELECT
     pg_is_in_recovery()                                           AS in_recovery,
     pg_has_role('pg_read_all_stats', 'USAGE')                     AS can_read_all_stats,

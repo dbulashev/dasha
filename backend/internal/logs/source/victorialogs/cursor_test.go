@@ -78,8 +78,7 @@ func TestHashRecordIgnoresFieldOrderAndSeparatesContent(t *testing.T) {
 	}
 }
 
-// TestHashRecordSeparatesContentHoldingTheSeparator: a log line may carry any
-// byte, so field boundaries cannot rest on one.
+// A log line may carry any byte, so field boundaries cannot rest on one.
 func TestHashRecordSeparatesContentHoldingTheSeparator(t *testing.T) {
 	t.Parallel()
 
@@ -101,8 +100,7 @@ func TestHashRecordSeparatesContentHoldingTheSeparator(t *testing.T) {
 	}
 }
 
-// TestEmitDistinguishesRecordsWhoseFieldsRunTogether: a colliding hash at the
-// boundary timestamp drops a record from the next page.
+// A colliding hash at the boundary timestamp drops a record from the next page.
 func TestEmitDistinguishesRecordsWhoseFieldsRunTogether(t *testing.T) {
 	t.Parallel()
 
@@ -175,8 +173,6 @@ func emitAll(t *testing.T, records []map[string]string, b *boundary, maxHashes i
 	return out, res, err
 }
 
-// TestEmitOrdersNewestFirst: the order of an answer is not guaranteed, so the
-// batch is ordered in the provider.
 func TestEmitOrdersNewestFirst(t *testing.T) {
 	t.Parallel()
 
@@ -206,8 +202,6 @@ func TestEmitOrdersNewestFirst(t *testing.T) {
 	}
 }
 
-// TestEmitSkipsOnlyAsManyDuplicatesAsWereDelivered: two identical records at
-// one timestamp are two records, so the skip list is a multiset.
 func TestEmitSkipsOnlyAsManyDuplicatesAsWereDelivered(t *testing.T) {
 	t.Parallel()
 
@@ -241,8 +235,6 @@ func TestEmitSkipsOnlyAsManyDuplicatesAsWereDelivered(t *testing.T) {
 	}
 }
 
-// TestEmitDropsTheSkipListOnANewTimestamp: the list only ever covers the
-// records of the boundary timestamp.
 func TestEmitDropsTheSkipListOnANewTimestamp(t *testing.T) {
 	t.Parallel()
 
@@ -279,8 +271,6 @@ func TestEmitStopsAtMaxBoundaryHashes(t *testing.T) {
 	}
 }
 
-// TestEmitStopsWhenTheTokenOutgrowsTheQueryParameter: the cursor travels as a
-// query parameter, so its size bounds a read as much as the hash count does.
 func TestEmitStopsWhenTheTokenOutgrowsTheQueryParameter(t *testing.T) {
 	t.Parallel()
 

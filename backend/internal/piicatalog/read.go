@@ -23,7 +23,7 @@ var (
 	ErrNoCatalog = errors.New("piicatalog: no collected catalog in storage")
 )
 
-// Catalog is the current set of one database, ordered by (schema, table, column).
+// Columns are ordered by (schema, table, column).
 type Catalog struct {
 	SetHash   []byte
 	ChangedAt time.Time
@@ -55,8 +55,8 @@ func NewReader(store ReadStore, clusters config.Clusters, schedule string) *Read
 
 func (r *Reader) Schedule() string { return r.schedule }
 
-// Statuses returns the union of configured and stored databases ordered by
-// key; an empty cluster means every cluster.
+// Union of configured and stored databases, ordered by key; an empty cluster
+// means every cluster.
 func (r *Reader) Statuses(ctx context.Context, cluster string) ([]DatabaseStatus, error) {
 	statuses, err := r.store.ListPIIStatus(ctx)
 	if err != nil {

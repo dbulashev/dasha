@@ -1,7 +1,5 @@
-// Command dasha-mcp is a read-only MCP server over the Dasha REST API. It runs
-// over stdio (for Claude Desktop / IDE) and exposes the fleet's PostgreSQL
-// diagnostics as MCP tools, forwarding the configured token to Dasha as
-// X-API-Key so its RBAC is preserved.
+// Command dasha-mcp is a read-only MCP server over the Dasha REST API. It forwards
+// the configured token to Dasha as X-API-Key, so Dasha's RBAC applies.
 //
 // Configure a Claude Desktop mcpServers entry, for example:
 //
@@ -35,8 +33,6 @@ import (
 	"github.com/dbulashev/dasha/internal/version"
 )
 
-// httpShutdownTimeout bounds the graceful drain of in-flight requests once
-// SIGTERM/SIGINT arrives (Kubernetes sends SIGTERM on pod stop).
 const httpShutdownTimeout = 10 * time.Second
 
 const (
@@ -44,8 +40,7 @@ const (
 	defaultMetricsListen = ":9090"
 )
 
-// options carries the CLI flags; secrets stay in env (DASHA_MCP_TOKEN) so they
-// never appear in process listings.
+// The token stays in env (DASHA_MCP_TOKEN) so it never appears in process listings.
 type options struct {
 	dashaURL    string
 	httpAddr    string
@@ -65,7 +60,6 @@ func main() {
 	cobra.CheckErr(Execute(ctx))
 }
 
-// Execute builds and runs the root command (Cobra, matching the backend CLI).
 func Execute(ctx context.Context) error {
 	var opts options
 
@@ -76,8 +70,7 @@ func Execute(ctx context.Context) error {
 			"knowledge-base resources. It runs over stdio (single identity from DASHA_MCP_TOKEN)\n" +
 			"or HTTP/SSE (--http; per-user token passthrough).",
 		SilenceUsage: true,
-		// cobra.CheckErr in main is the single error printer; without this the
-		// error would be printed twice (once by Execute, once by CheckErr).
+		// cobra.CheckErr in main prints the error; otherwise it is printed twice.
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			opts.metricsListenSet = cmd.Flags().Changed(metricsListenFlag)
@@ -104,8 +97,7 @@ func Execute(ctx context.Context) error {
 }
 
 func run(ctx context.Context, opts options) error {
-	// Logs go to stderr (zap's production default): stdout belongs to the MCP
-	// stdio transport and must stay protocol-clean.
+	// zap's production default logs to stderr: stdout belongs to the stdio transport.
 	logger := zap.Must(zap.NewProduction())
 	defer func() { _ = logger.Sync() }()
 
@@ -163,9 +155,6 @@ func run(ctx context.Context, opts options) error {
 	}
 
 	if opts.httpAddr != "" {
-		// HTTP/SSE: each request carries its own token (passthrough). A request
-		// without an auth header falls back to DASHA_MCP_TOKEN when set; warn so
-		// the shared-identity exposure is not a surprise.
 		if os.Getenv("DASHA_MCP_TOKEN") != "" {
 			logger.Warn("DASHA_MCP_TOKEN is set in HTTP mode: requests without an Authorization or X-API-Key header will use this shared identity; unset it to require per-user credentials")
 		}
@@ -173,12 +162,10 @@ func run(ctx context.Context, opts options) error {
 		return serveHTTP(ctx, opts.httpAddr, client, lang, logger)
 	}
 
-	// stdio: single identity from DASHA_MCP_TOKEN.
 	logger.Info("stdio transport", zap.String("dasha", opts.dashaURL), zap.String("version", serverVersion()))
 
 	server := mcpserver.NewMCPServer(client, serverVersion(), lang)
-	// A cancelled context (SIGINT/SIGTERM) is a clean shutdown: the SDK's Run
-	// returns ctx.Err() then, mirroring how the HTTP path treats ErrServerClosed.
+	// On SIGINT/SIGTERM the SDK's Run returns ctx.Err(): a clean shutdown.
 	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil && !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("stdio transport: %w", err)
 	}
@@ -208,9 +195,8 @@ func resolveMaxResult(flag int) (int, error) {
 	return n, nil
 }
 
-// resolveMetricsListen: an explicit flag, even empty, wins over the env. Over
-// stdio the endpoint is off unless asked for: the client may start several
-// copies on the user's machine, and the second would fail on a taken port.
+// An explicit flag, even empty, wins over the env. Over stdio the endpoint is off
+// by default: the client may start several copies, and the second would fail to bind.
 func resolveMetricsListen(opts options) string {
 	if opts.metricsListenSet {
 		return opts.metricsListen
@@ -227,8 +213,7 @@ func resolveMetricsListen(opts options) string {
 	return ""
 }
 
-// sharePort reports whether two listen addresses would collide on bind. A
-// malformed address is left for the bind to report.
+// A malformed address is left for the bind to report.
 func sharePort(a, b string) bool {
 	hostA, portA, errA := net.SplitHostPort(a)
 	hostB, portB, errB := net.SplitHostPort(b)
@@ -242,8 +227,6 @@ func sharePort(a, b string) bool {
 	return hostA == hostB || wildcard(hostA) || wildcard(hostB)
 }
 
-// serveHTTP runs the streamable-HTTP transport until the context is cancelled,
-// then drains in-flight requests before exiting.
 func serveHTTP(ctx context.Context, addr string, client *mcpserver.DashaClient, lang string, logger *zap.Logger) error {
 	srv := &http.Server{ //nolint:exhaustruct
 		Addr:              addr,
@@ -276,9 +259,6 @@ func serveHTTP(ctx context.Context, addr string, client *mcpserver.DashaClient, 
 	return nil
 }
 
-// serverVersion resolves the advertised MCP server version: an explicit
-// DASHA_MCP_VERSION override, else the release build number stamped via ldflags
-// (same internal/version scheme as the backend), else "dev".
 func serverVersion() string {
 	if v := os.Getenv("DASHA_MCP_VERSION"); v != "" {
 		return v

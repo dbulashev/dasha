@@ -1,7 +1,7 @@
 //go:build integration
 
-// Package testinfra provides test infrastructure for integration tests.
-// It manages PostgreSQL test containers and provides isolated database pools.
+// Package testinfra runs PostgreSQL containers and per-test database pools for
+// integration tests.
 package testinfra
 
 import (
@@ -15,10 +15,8 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// Default PostgreSQL version if POSTGRES_VERSION env is not set.
 const defaultPGVersion = "19"
 
-// TestContainer holds the primary PostgreSQL container and admin connection pool.
 type TestContainer struct {
 	AdminDSN  string
 	Admin     *pgxpool.Pool
@@ -28,8 +26,7 @@ type TestContainer struct {
 	Port      string
 }
 
-// MustNew creates a new primary PostgreSQL test container.
-// Panics on failure — intended for use in TestMain.
+// Panics on failure; meant for TestMain.
 func MustNew(ctx context.Context) *TestContainer {
 	tc, err := newTestContainer(ctx)
 	if err != nil {
@@ -46,7 +43,6 @@ func newTestContainer(ctx context.Context) (*TestContainer, error) {
 
 	image := fmt.Sprintf("postgres:%s-alpine", pgVersion)
 
-	// Primary container with replication support and pg_stat_statements
 	req := testcontainers.ContainerRequest{
 		Image:        image,
 		ExposedPorts: []string{"5432/tcp"},
@@ -63,7 +59,7 @@ func newTestContainer(ctx context.Context) (*TestContainer, error) {
 			"-c", "max_wal_senders=4",
 			"-c", "max_replication_slots=4",
 			"-c", "hot_standby=on",
-			// Allow replication connections from any host (for replica container)
+			// Lets the replica container connect for replication.
 			"-c", "hba_file=/tmp/pg_hba.conf",
 		},
 		Files: []testcontainers.ContainerFile{
@@ -117,7 +113,6 @@ func newTestContainer(ctx context.Context) (*TestContainer, error) {
 	}, nil
 }
 
-// TearDown stops the container and closes the admin pool.
 func (tc *TestContainer) TearDown(ctx context.Context) {
 	if tc.Admin != nil {
 		tc.Admin.Close()
@@ -127,7 +122,6 @@ func (tc *TestContainer) TearDown(ctx context.Context) {
 	}
 }
 
-// poolConnect establishes a pgxpool connection with retry logic.
 func poolConnect(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

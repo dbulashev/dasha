@@ -37,6 +37,10 @@ test-integration-dcs: ## Run Patroni discovery integration tests: etcd, Consul (
 .PHONY: test-integration
 test-integration: test-integration-pg test-integration-logs test-integration-dcs ## Run every integration suite (requires docker)
 
+.PHONY: test-vue
+test-vue: ## Run frontend unit tests (vitest)
+	cd frontend && npm run test:unit -- --run
+
 .PHONY: test-locales
 test-locales: ## Check i18n locale files; fails on duplicates/placeholder drift, warns on missing translations
 	frontend/scripts/check-locales.py
@@ -46,7 +50,7 @@ test-helm: ## Run Helm chart render tests (requires helm)
 	deploy/charts/dasha/tests/render-tests.sh
 
 .PHONY: test-all
-test-all: test-unit test-locales test-integration ## Run all tests
+test-all: test-unit test-vue test-locales test-integration ## Run all tests
 
 .PHONY: test-coverage
 test-coverage: ## Run all tests with combined coverage report

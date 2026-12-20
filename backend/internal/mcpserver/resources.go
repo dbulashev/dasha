@@ -10,28 +10,20 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// kbFS embeds the static knowledge base served as MCP resources, one directory
-// per language. Content is reference material for the model (rule thresholds,
-// wait-event glossary, diagnostic workflows) — it compensates for LLMs without
-// deep PostgreSQL expertise and never triggers outbound calls.
+// Reference material for the model; never triggers outbound calls.
 //
 //go:embed kb
 var kbFS embed.FS
 
 const kbDefaultLang = "en"
 
-// validLang reports whether the knowledge base ships in this language. The set of
-// supported languages is the keys of the prompt texts map, so the CLI, the server
-// and the resources cannot disagree on what is valid.
+// The language set is the prompt texts map keys, so CLI, server and resources agree.
 func validLang(lang string) bool {
 	_, ok := texts[lang]
 
 	return ok
 }
 
-// SupportedLangs lists the knowledge-base languages in stable order, derived from
-// the single source (the prompt texts map). Exported for the CLI to validate its
-// --lang flag against the same set the server uses.
 func SupportedLangs() []string {
 	langs := make([]string, 0, len(texts))
 	for l := range texts {
@@ -43,9 +35,7 @@ func SupportedLangs() []string {
 	return langs
 }
 
-// registerResources exposes the embedded knowledge base as MCP resources. lang is
-// already normalized by newServer. The Description tells the model when to read
-// each one — that is the only nudge a weak model gets, so it names the tools whose
+// The Description is the only nudge a weak model gets, so it names the tools whose
 // output the resource explains.
 func registerResources(s *mcp.Server, lang string) {
 	for _, r := range []struct {
@@ -108,12 +98,9 @@ func registerResources(s *mcp.Server, lang string) {
 	}
 }
 
-// kbCache memoizes each embedded KB file's text by path. The files are immutable
-// compile-time assets, so a resource read after the first is a map lookup of the
-// already-allocated (immutable) string rather than an FS read + string copy.
+// Files are immutable compile-time assets, so a repeat read is a map lookup.
 var kbCache sync.Map // path -> string
 
-// kbHandler serves one embedded knowledge-base file as a resource read.
 func kbHandler(uri, path string) mcp.ResourceHandler {
 	return func(_ context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		text, ok := kbCache.Load(path)

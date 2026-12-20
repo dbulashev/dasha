@@ -13,9 +13,7 @@ func GetBuildNumber() string {
 	return buildNumber
 }
 
-// Resolved returns the stamped release build number, or "dev" when it was not set
-// by the release ldflags (buildNumber still holds its unset sentinel). Keeps the
-// sentinel value private to this package.
+// "dev" when the release ldflags did not stamp the build number.
 func Resolved() string {
 	if buildNumber == "BUILD_NUMBER" {
 		return "dev"
@@ -24,8 +22,7 @@ func Resolved() string {
 	return buildNumber
 }
 
-// ResolvedBuildDate returns the stamped build date, or "unknown" when the
-// release ldflags did not set it, as the release Dockerfiles default to.
+// "unknown" when the ldflags did not stamp it, as the release Dockerfiles default to.
 func ResolvedBuildDate() string {
 	if buildDate == "BUILD_DATE" {
 		return "unknown"

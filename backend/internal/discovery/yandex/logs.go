@@ -11,13 +11,11 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// ServiceType selects which Yandex MDB log stream to read.
 type ServiceType int
 
 const (
-	// ServicePostgreSQL reads the PostgreSQL server log.
 	ServicePostgreSQL ServiceType = iota
-	// ServicePooler reads the connection pooler (Odyssey) log.
+	// Connection pooler (Odyssey) log.
 	ServicePooler
 )
 
@@ -29,16 +27,13 @@ func (t ServiceType) proto() postgresql.StreamClusterLogsRequest_ServiceType {
 	return postgresql.StreamClusterLogsRequest_POSTGRESQL
 }
 
-// LogRecord is a single decoded log line: a timestamp, the raw message map
-// whose keys depend on the service type,
-// and the cursor token that resumes streaming right after this record.
+// Fields keys depend on the service type; Token resumes streaming right after this record.
 type LogRecord struct {
 	Timestamp time.Time
 	Fields    map[string]string
 	Token     string
 }
 
-// StreamLogsParams configures a single StreamClusterLogs read.
 type StreamLogsParams struct {
 	ClusterID   string
 	ServiceType ServiceType
@@ -48,10 +43,8 @@ type StreamLogsParams struct {
 	RecordToken string   // cursor to resume from a previous read
 }
 
-// StreamLogs opens StreamClusterLogs as a bounded historical read (from/to set)
-// and invokes fn for each decoded record. It stops when fn returns false, when
-// the stream ends, or when ctx is cancelled. The caller controls the scan budget
-// and per-record cursor via fn (each LogRecord carries its resume Token).
+// A bounded historical read; stops when fn returns false, the stream ends or ctx
+// is cancelled.
 func (sdk *SDK) StreamLogs(
 	ctx context.Context,
 	p StreamLogsParams,

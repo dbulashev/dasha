@@ -6,11 +6,8 @@ import (
 	"strings"
 )
 
-// ClientIP returns the client address. X-Forwarded-For is walked from the
-// right, starting at the direct peer, past loopback, link-local and private
-// addresses; the first other address is the client. Anything unparsable makes
-// the whole header untrusted. The algorithm and trusted ranges are those of
-// echo.ExtractIPFromXFFHeader with its defaults: the rate limiter keys
+// Same algorithm and trusted ranges as echo.ExtractIPFromXFFHeader defaults:
+// anything unparsable makes the whole header untrusted. The rate limiter keys
 // anonymous callers by this address, so a forged header must not move it.
 func ClientIP(r *http.Request) string {
 	direct, _, err := net.SplitHostPort(r.RemoteAddr)

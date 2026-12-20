@@ -12,8 +12,8 @@ import (
 
 const defaultHealthDBConcurrency = 4
 
-// acquireConn waits for a pool slot under ctx, whose deadline also bounds the
-// query that follows. A deadline hit with every slot taken is ErrPoolBusy.
+// The deadline of ctx also bounds the query that follows; hitting it with every
+// slot taken is ErrPoolBusy.
 func (p *PgxPool) acquireConn(ctx context.Context, pool *pgxpool.Pool) (*pgxpool.Conn, error) {
 	conn, err := pool.Acquire(ctx)
 	if err == nil {
@@ -51,7 +51,6 @@ func (p *PgxPool) healthDatabaseConcurrency() int {
 	return defaultHealthDBConcurrency
 }
 
-// forEachLimited calls fn for every item, at most limit at a time, and waits.
 func forEachLimited[T any](limit int, items []T, fn func(i int, item T)) {
 	var g errgroup.Group
 

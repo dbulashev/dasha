@@ -97,7 +97,6 @@ func TestLogsQLHostSuffixMatchesFQDN(t *testing.T) {
 	}
 }
 
-// TestLogsQLQuotesEveryValue: a value that looks like LogsQL stays a value.
 func TestLogsQLQuotesEveryValue(t *testing.T) {
 	t.Parallel()
 
@@ -194,8 +193,7 @@ func TestReadRecords(t *testing.T) {
 	}
 }
 
-// TestReadRecordsStopsAtTheLimit: the limit bounds the answer a source may
-// hold in memory, not only the request.
+// The limit bounds the answer held in memory, not only the request.
 func TestReadRecordsStopsAtTheLimit(t *testing.T) {
 	t.Parallel()
 
@@ -214,8 +212,6 @@ func TestReadRecordsStopsAtTheLimit(t *testing.T) {
 	}
 }
 
-// TestReadRecordsOnATruncatedStream: the answer is streamed, so a failure
-// upstream arrives as a cut-off body and must not read as the end of the data.
 func TestReadRecordsOnATruncatedStream(t *testing.T) {
 	t.Parallel()
 

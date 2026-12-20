@@ -9,7 +9,6 @@ import (
 // sigUncatalogued has no catalog template under any provider.
 const sigUncatalogued SignalKind = "test_uncatalogued"
 
-// valueClient returns a fixed value for every term of a query.
 type valueClient struct{ v float64 }
 
 func (c valueClient) QueryInstant(_ context.Context, expr string, _ time.Time) ([]Sample, error) {

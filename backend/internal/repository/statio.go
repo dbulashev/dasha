@@ -13,9 +13,7 @@ import (
 	"github.com/dbulashev/dasha/internal/statio"
 )
 
-// GetIOSample reads the whole pg_stat_io matrix of one host as a raw cumulative
-// slice. pg_stat_io is instance-wide, so the host's default pool is used and no
-// database narrows the answer.
+// pg_stat_io is instance-wide, so the default pool is used.
 func (p *PgxPool) GetIOSample(ctx context.Context, clusterName, instanceName string) (*statio.Snapshot, error) {
 	pool, err := p.getPoolByClusterNameAndInstance(ctx, clusterName, instanceName, "")
 	if err != nil {

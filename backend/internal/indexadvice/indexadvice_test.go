@@ -8,9 +8,7 @@ import (
 	"github.com/dbulashev/dasha/internal/dto"
 )
 
-// Every code the package can produce. A code added to indexadvice.go but not here is
-// still caught at runtime by the loud unknownCode text — this list is what catches it
-// at build time instead, so keep it complete.
+// Must list every code the package can produce.
 var (
 	allReasonCodes = []ReasonCode{
 		ReasonUnreachableHosts, ReasonNoEvidence, ReasonUsedOnReplicaOnly, ReasonUsed,
@@ -19,8 +17,6 @@ var (
 	allNoteCodes = []NoteCode{NoteStatsResetNever, NotePartitioned}
 )
 
-// A code with no sentence used to render as "", quietly shortening the explanation.
-// It now renders a loud marker, and this test fails before that ever ships.
 func TestEveryCodeRendersProse(t *testing.T) {
 	t.Parallel()
 
@@ -129,8 +125,7 @@ func TestDecide(t *testing.T) {
 			wantCode: ReasonNeverScanned,
 		},
 		{
-			// The case the cluster-wide view exists for: idle on the primary, hot on a
-			// replica. A per-instance check against the primary would say "drop it".
+			// A check against the primary alone would say "drop it".
 			name:      "used only on a replica",
 			hosts:     []HostUsage{host("primary", false, 0, 60), host("replica", true, 90000, 60)},
 			want:      VerdictUsed,
@@ -151,16 +146,13 @@ func TestDecide(t *testing.T) {
 			wantCode: ReasonWindowTooShort,
 		},
 		{
-			// A short window on ONE host must be enough to withhold the verdict: that
-			// host's silence is not evidence.
 			name:     "one host has a short window",
 			hosts:    []HostUsage{host("primary", false, 0, 400), host("replica", true, 0, 0.5)},
 			want:     VerdictInsufficientData,
 			wantCode: ReasonWindowTooShort,
 		},
 		{
-			// Scanned 3 times in a year: the rate is negligible, but the counter cannot
-			// say whether those scans were last January or this morning.
+			// The counter cannot say whether the scans were last January or this morning.
 			name:      "a few scans over a long window",
 			hosts:     []HostUsage{host("primary", false, 3, 365)},
 			want:      VerdictStaleEvidence,
@@ -168,8 +160,6 @@ func TestDecide(t *testing.T) {
 			reasonHas: "pg_stat_reset",
 		},
 		{
-			// An unreachable host must never yield a drop recommendation, even though
-			// every host we DID read shows zero scans.
 			name:        "a host is unreachable",
 			hosts:       []HostUsage{host("primary", false, 0, 400)},
 			unreachable: []string{"replica"},
@@ -192,8 +182,7 @@ func TestDecide(t *testing.T) {
 				t.Errorf("decide() code = %q, want %q", reason.Code, tt.wantCode)
 			}
 
-			// The English text is rendered from the code and params a UI localizes, so
-			// checking it also checks that those carry what the sentence needs.
+			// Also checks that Params carry what the sentence needs.
 			if tt.reasonHas != "" && !strings.Contains(reason.Text(), tt.reasonHas) {
 				t.Errorf("reason %q does not mention %q", reason.Text(), tt.reasonHas)
 			}
@@ -201,8 +190,6 @@ func TestDecide(t *testing.T) {
 	}
 }
 
-// A drop_candidate must never be produced from an incomplete picture — this is the
-// property that makes the report safe to act on.
 func TestDecide_UnreachableHostNeverDrops(t *testing.T) {
 	t.Parallel()
 
@@ -214,13 +201,8 @@ func TestDecide_UnreachableHostNeverDrops(t *testing.T) {
 	}
 }
 
-// The partitioning trap. pg_stat_user_indexes lists only the per-partition child
-// indexes, never the parent, so a cold partition shows zero scans — that is partition
-// pruning working, not a dead index. Judged individually, evt_jan_tag_idx would be a
-// drop_candidate; and acting on that is worse than useless, because PostgreSQL refuses
-// to drop a child and its HINT points at the parent, which would strip the index off
-// EVERY partition — including the hot one. Summing the children to the parent makes one
-// busy partition enough to keep the whole index.
+// pg_stat_user_indexes lists only child indexes; judged alone, the cold
+// evt_jan_tag_idx would be a drop candidate.
 func TestReport_PartitionedIndexRollsUpToParent(t *testing.T) {
 	t.Parallel()
 
@@ -251,8 +233,6 @@ func TestReport_PartitionedIndexRollsUpToParent(t *testing.T) {
 	}
 }
 
-// With every partition cold, the parent really is unused — and then the drop target is
-// the parent, not a child.
 func TestReport_PartitionedIndexUnusedEverywhere(t *testing.T) {
 	t.Parallel()
 

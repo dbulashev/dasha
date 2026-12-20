@@ -14,8 +14,7 @@ const { t } = useI18n()
 
 const HISTORY_DAYS = 30
 
-// Silent block: 501 (no storage) and 404 (no snapshots / no anchors yet) both
-// simply hide it — hotness is an enrichment, not a required describe section.
+// 501 (no storage) and 404 (no snapshots / no anchors yet) hide the block: hotness is an enrichment.
 const percentiles = ref<HotPercentile[]>([])
 const history = ref<HotObjectHistory | null>(null)
 const loaded = ref(false)
@@ -36,12 +35,11 @@ async function load() {
 
   try {
     const results = await Promise.all(
-      (['reads', 'writes'] as const).map(cls =>
-        getHotPercentile({ ...base, class: cls })),
+      (['reads', 'writes'] as const).map((cls) => getHotPercentile({ ...base, class: cls })),
     )
     percentiles.value = results
-      .filter(r => r.status === 200)
-      .map(r => assertOk<HotPercentile>(r))
+      .filter((r) => r.status === 200)
+      .map((r) => assertOk<HotPercentile>(r))
 
     const histRes = await getHotObjectHistory({ ...base, days: HISTORY_DAYS })
     if (histRes.status === 200) {
@@ -51,15 +49,17 @@ async function load() {
     loaded.value = true
   } catch (err) {
     if (err instanceof ApiError && (err.status === 501 || err.status === 404)) return
-    // Any other failure also just hides the block — never break describe.
+    // Any other failure hides the block too; never break describe.
   }
 }
 
-watch([clusterName, databaseName, () => props.schema, () => props.table], () => load(), { immediate: true })
+watch([clusterName, databaseName, () => props.schema, () => props.table], () => load(), {
+  immediate: true,
+})
 
 const daysInTop = computed(() => {
   const items = history.value?.items ?? []
-  return new Set(items.map(i => i.captured_at.slice(0, 10))).size
+  return new Set(items.map((i) => i.captured_at.slice(0, 10))).size
 })
 
 const lastTopDay = computed(() => {
@@ -67,9 +67,7 @@ const lastTopDay = computed(() => {
   return items.length ? fmtDateTime(items[0].captured_at) : null
 })
 
-// Always lead with the absolute rate: the percentile alone misleads on quiet
-// databases, where trivial activity outruns an idle tail ("hotter than 90%"
-// while doing 100 rows/day).
+// Lead with the absolute rate: the percentile alone misleads on quiet databases ("hotter than 90%" at 100 rows/day).
 function pctLabel(p: HotPercentile): string {
   const cls = t(`hot.class.${p.class}`)
   const rate = fmtCompact(Math.round(p.rate_per_day))
@@ -82,13 +80,12 @@ function pctLabel(p: HotPercentile): string {
 
 const show = computed(() => loaded.value && percentiles.value.length > 0)
 
-// A fully idle table collapses to one muted line: two identical "~0/day"
-// chips answer the same question with more noise. History (if any) keeps the
-// full view — "was hot, quiet now" is worth the chips.
-const allQuiet = computed(() =>
-  percentiles.value.length > 0
-  && percentiles.value.every(p => !p.in_top && Math.round(p.rate_per_day) === 0)
-  && daysInTop.value === 0,
+// A fully idle table collapses to one muted line; history, if any, keeps the full view.
+const allQuiet = computed(
+  () =>
+    percentiles.value.length > 0 &&
+    percentiles.value.every((p) => !p.in_top && Math.round(p.rate_per_day) === 0) &&
+    daysInTop.value === 0,
 )
 </script>
 
@@ -118,7 +115,13 @@ const allQuiet = computed(() =>
           {{ pctLabel(p) }}
         </v-chip>
         <span v-if="daysInTop" class="text-caption text-medium-emphasis">
-          {{ t('hot.describe.topAppearances', { n: daysInTop, days: HISTORY_DAYS, date: lastTopDay ?? '—' }) }}
+          {{
+            t('hot.describe.topAppearances', {
+              n: daysInTop,
+              days: HISTORY_DAYS,
+              date: lastTopDay ?? '—',
+            })
+          }}
         </span>
       </template>
     </v-card-text>

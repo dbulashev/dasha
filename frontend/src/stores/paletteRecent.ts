@@ -27,12 +27,14 @@ function isEntry(v: unknown): v is RecentEntry {
 }
 
 /**
- * Entries that can still be shown: the section must exist (a route may have been
- * renamed), the cluster too once the cluster list is known. Without a list the
- * clusters cannot be checked, and the entries are kept.
+ * The section must still exist (a route may have been renamed), and the cluster
+ * too once the cluster list is known; without a list the entries are kept.
  */
-export function liveRecent(items: readonly RecentEntry[], clusters: readonly Cluster[] | null): LiveRecentEntry[] {
-  const names = clusters ? new Set(clusters.map(c => c.name)) : null
+export function liveRecent(
+  items: readonly RecentEntry[],
+  clusters: readonly Cluster[] | null,
+): LiveRecentEntry[] {
+  const names = clusters ? new Set(clusters.map((c) => c.name)) : null
   const out: LiveRecentEntry[] = []
   for (const item of items) {
     const section = sectionBySlug(item.section)
@@ -41,8 +43,7 @@ export function liveRecent(items: readonly RecentEntry[], clusters: readonly Clu
   return out
 }
 
-// Navigation made from the palette only, newest first: the array order is the
-// recency, so no timestamps are kept.
+// Newest first: the array order is the recency, so no timestamps are kept.
 export const usePaletteRecentStore = defineStore(
   'paletteRecent',
   () => {
@@ -57,7 +58,7 @@ export const usePaletteRecentStore = defineStore(
       usePaletteRecentStore().$hydrate()
       items.value = [
         { cluster, section },
-        ...items.value.filter(i => i.cluster !== cluster || i.section !== section),
+        ...items.value.filter((i) => i.cluster !== cluster || i.section !== section),
       ].slice(0, RECENT_LIMIT)
     }
 

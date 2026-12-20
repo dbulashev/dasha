@@ -145,8 +145,7 @@ func TestNormalizedKeepsNativeByteCounters(t *testing.T) {
 	}
 }
 
-// ioRun is a chronological run of captures one minute apart whose single
-// counter grows by step between them.
+// Captures one minute apart; the single counter grows by step between them.
 func ioRun(n int, step int64, reset *time.Time) []Snapshot {
 	out := make([]Snapshot, 0, n)
 
@@ -167,7 +166,6 @@ func metasOf(snaps []Snapshot) []Meta {
 	return out
 }
 
-// loaded keeps only the captures the plan asked for — what the handler reads.
 func loaded(snaps []Snapshot, at []time.Time) []Snapshot {
 	want := make(map[int64]struct{}, len(at))
 	for _, t := range at {

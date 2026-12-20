@@ -11,8 +11,7 @@ import (
 	"github.com/dbulashev/dasha/internal/statio"
 )
 
-// GetIOCurrent serves one host's raw cumulative pg_stat_io slice. It needs no
-// snapshot storage: this is what the live mode polls.
+// Needs no snapshot storage: this is what the live mode polls.
 func (s *Handlers) GetIOCurrent(
 	ctx context.Context,
 	req serverhttp.GetIOCurrentRequestObject,
@@ -31,7 +30,6 @@ func (s *Handlers) GetIOCurrent(
 	return serverhttp.GetIOCurrent200JSONResponse(ioSnapshotToAPI(req.Params.Instance, snap.Normalized())), nil
 }
 
-// GetIOHistory serves the delta series of one host over a period.
 func (s *Handlers) GetIOHistory(
 	ctx context.Context,
 	req serverhttp.GetIOHistoryRequestObject,
@@ -62,10 +60,8 @@ func (s *Handlers) GetIOHistory(
 	return serverhttp.GetIOHistory200JSONResponse(out), nil
 }
 
-// ioSeries reduces every bucket to the requested grouping and transposes the
-// result into one series per key. Every series carries a point for every
-// bucket — including the buckets where its key saw no activity — so the
-// consumer can align series by index without re-deriving the time axis.
+// Every series has a point for every bucket, even with no activity, so series
+// align by index.
 func ioSeries(buckets []statio.Bucket, filter statio.Filter, by statio.GroupBy) []serverhttp.IOSeries {
 	perBucket := make([]map[statio.Key]map[string]int64, 0, len(buckets))
 	keys := make([]statio.Key, 0)
@@ -131,9 +127,6 @@ func ioSeriesKey(k statio.Key) serverhttp.IOSeriesKey {
 	return key
 }
 
-// ioHistoryMeta reports what the period itself says about its own readability:
-// where stored history begins and ends, and whether the timing setting or the
-// server version moved while it was being collected.
 func ioHistoryMeta(instance string, earliest, latest *time.Time, metas []statio.Meta) serverhttp.IOHistoryMeta {
 	meta := serverhttp.IOHistoryMeta{
 		Instance:   instance,
@@ -162,8 +155,8 @@ func ioHistoryMeta(instance string, earliest, latest *time.Time, metas []statio.
 	return meta
 }
 
-// Captures older than the track_wal_io_timing column carry no value at all;
-// they are skipped, so an unknown state never counts as a toggle.
+// Captures older than the track_wal_io_timing column have no value; skipped so
+// an unknown state never counts as a toggle.
 func setWALTiming(meta *serverhttp.IOHistoryMeta, metas []statio.Meta) {
 	var first *bool
 

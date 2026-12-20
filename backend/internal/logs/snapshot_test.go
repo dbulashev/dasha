@@ -77,7 +77,6 @@ func (f *slowSnapshots) GetInsightsScan(_ context.Context, id uuid.UUID, _ int) 
 	return scan, nil
 }
 
-// awaitSnapshotWrite blocks until the background write of id is over.
 func awaitSnapshotWrite(t *testing.T, svc Service, id uuid.UUID) {
 	t.Helper()
 
@@ -91,8 +90,7 @@ func awaitSnapshotWrite(t *testing.T, svc Service, id uuid.UUID) {
 	}
 }
 
-// planOf builds an auto_explain record whose plan is unique per table and whose
-// total time grows with the table number.
+// The plan is unique per table; total time grows with the table number.
 func planOf(i int) string {
 	table := fmt.Sprintf("t%d", i)
 

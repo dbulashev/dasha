@@ -8,11 +8,8 @@ import (
 	"github.com/dbulashev/dasha/internal/pkg/cronsched"
 )
 
-// dueForCapture reports whether one sweep target is due, recording the attempt
-// in attempts. The target is judged by the newer of its stored snapshot and its
-// last attempt — one that keeps failing to store (an unreachable host, a server
-// without the source view) would otherwise be retried on every daemon tick
-// rather than once per schedule tick.
+// Judged by the newer of the stored snapshot and the last attempt, so a target that
+// keeps failing to store is not retried on every daemon tick.
 func (d *Daemon) dueForCapture(
 	attempts map[string]time.Time,
 	sched cron.Schedule,

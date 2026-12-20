@@ -93,7 +93,7 @@ type Fleet struct {
 	known     map[metrics.TargetRef]knownScore
 	computing int
 
-	// slots is the snapshot_concurrency pool shared by every computation.
+	// snapshot_concurrency pool shared by every computation.
 	slots    chan struct{}
 	waiting  atomic.Int32
 	sweeping atomic.Bool
@@ -106,8 +106,7 @@ type fleetFlight struct {
 	expires time.Time
 }
 
-// knownScore remembers the last exact score; topAt is when it last made the
-// returned top.
+// topAt is when it last made the returned top.
 type knownScore struct {
 	score float64
 	at    time.Time
@@ -119,8 +118,7 @@ type clusterInputs struct {
 	err error
 }
 
-// NewFleet builds the overview. A nil or disabled ms scores the whole fleet
-// through the SQL snapshot.
+// A nil or disabled ms scores the whole fleet through the SQL snapshot.
 func NewFleet(cfg *config.Config, scorer *Scorer, ms FleetMetrics, clusters ClusterLister, logger *zap.Logger) *Fleet {
 	return newFleet(cfg.HealthScore.Fleet, cfg.SchemaLint.SequenceThresholds, scorer, ms, clusters, logger)
 }
@@ -143,10 +141,9 @@ func newFleet(cfg config.FleetConfig, seq map[string]float64, scorer instanceSco
 	}
 }
 
-// Worst returns the lowest-scored instances. Concurrent calls over the same
-// set of instances share one computation of the top MaxFleetLimit, detached
-// from the callers' cancellation and reused for result_ttl. A call that needs a
-// new computation while max_computations are running gets ErrFleetBusy.
+// Calls over the same instances share one computation of the top MaxFleetLimit,
+// detached from the callers' cancellation and reused for result_ttl. A call that
+// needs a new computation while max_computations are running gets ErrFleetBusy.
 func (f *Fleet) Worst(ctx context.Context, req FleetRequest) (FleetResult, error) {
 	if req.Exhaustive && !f.cfg.AllowExhaustive {
 		return FleetResult{}, ErrExhaustiveNotAllowed
@@ -182,7 +179,6 @@ func (f *Fleet) Worst(ctx context.Context, req FleetRequest) (FleetResult, error
 	return res, nil
 }
 
-// RetryAfter is how long a caller turned away with ErrFleetBusy should wait.
 func (f *Fleet) RetryAfter() time.Duration {
 	return f.cfg.Budget
 }
@@ -219,8 +215,6 @@ func (f *Fleet) join(ctx context.Context, exhaustive bool, targets []metrics.Tar
 	return fl, nil
 }
 
-// run computes the flight, publishes it, then spends the rest of the budget on
-// the sweep.
 func (f *Fleet) run(ctx context.Context, key string, fl *fleetFlight, exhaustive bool, targets []metrics.TargetRef, walFixed map[string]bool) {
 	release := sync.OnceFunc(func() {
 		f.mu.Lock()
@@ -277,8 +271,7 @@ func (f *Fleet) run(ctx context.Context, key string, fl *fleetFlight, exhaustive
 	}
 }
 
-// flightKey identifies a computation by the instances it covers; targets are
-// sorted.
+// targets must be sorted.
 func flightKey(exhaustive bool, targets []metrics.TargetRef) string {
 	h := fnv.New64a()
 
@@ -289,8 +282,6 @@ func flightKey(exhaustive bool, targets []metrics.TargetRef) string {
 	return fmt.Sprintf("%t/%x", exhaustive, h.Sum64())
 }
 
-// targets lists the filtered fleet and, per cluster, whether its provider fixes
-// wal_level.
 func (f *Fleet) targets(ctx context.Context, filter []string) ([]metrics.TargetRef, map[string]bool, error) {
 	clusters, err := f.clusters.Clusters(ctx)
 	if err != nil {
@@ -359,9 +350,8 @@ func (f *Fleet) metricsTimeout() time.Duration {
 	return f.cfg.Budget / metricsBudgetDivisor
 }
 
-// fleetPlan is the phase-2 queue: metrics candidates first, then the
-// snapshot-only instances. sweep is the rest of the ranked fleet, stalest
-// known score first.
+// Phase-2 queue: candidates first, then sqlOnly. sweep is the rest of the ranked
+// fleet, stalest known score first.
 type fleetPlan struct {
 	candidates  []metrics.TargetRef
 	sqlOnly     []metrics.TargetRef
@@ -446,9 +436,7 @@ func (f *Fleet) compute(
 	return res, plan.sweep
 }
 
-// prefilter splits the fleet into metrics candidates, snapshot-only instances
-// and the sweep. Exhaustive makes every target a candidate. An instance ranks
-// by the lower of its metrics estimate and its last exact score.
+// An instance ranks by the lower of its metrics estimate and its last exact score.
 func (f *Fleet) prefilter(ctx context.Context, targets []metrics.TargetRef, clusters map[string]clusterInputs, exhaustive bool) fleetPlan {
 	var plan fleetPlan
 
@@ -592,7 +580,6 @@ func (f *Fleet) prefilter(ctx context.Context, targets []metrics.TargetRef, clus
 	return plan
 }
 
-// byKnownScore orders targets by their last exact score, unknown last.
 func (f *Fleet) byKnownScore(targets []metrics.TargetRef) []metrics.TargetRef {
 	now := time.Now()
 	scores := make(map[metrics.TargetRef]float64)
@@ -625,8 +612,7 @@ func (f *Fleet) byKnownScore(targets []metrics.TargetRef) []metrics.TargetRef {
 	return out
 }
 
-// stalestFirst orders targets by the age of their last exact score, unknown
-// first.
+// Unknown scores (zero time) go first.
 func (f *Fleet) stalestFirst(targets []metrics.TargetRef) []metrics.TargetRef {
 	at := make(map[metrics.TargetRef]time.Time, len(targets))
 
@@ -641,8 +627,7 @@ func (f *Fleet) stalestFirst(targets []metrics.TargetRef) []metrics.TargetRef {
 	return targets
 }
 
-// sweep exact-scores the instances the prefilter passed over, for the ranking
-// of the next computations.
+// Scores what the prefilter passed over, for the ranking of the next computations.
 func (f *Fleet) sweep(ctx context.Context, targets []metrics.TargetRef, clusters map[string]clusterInputs, at time.Time) {
 	scored := 0
 
@@ -672,10 +657,8 @@ type fleetJob struct {
 	pre *metrics.RawResult
 }
 
-// scoreAll scores the plan's queue and returns the rows sorted worst first,
-// unscored last. Snapshot-only instances start while the candidates' metrics
-// are read; candidates go first once they are in. Rows the budget did not reach
-// are marked uncomputed.
+// Snapshot-only instances start while the candidates' metrics are read;
+// candidates go first once they are in.
 func (f *Fleet) scoreAll(ctx context.Context, plan fleetPlan, clusters map[string]clusterInputs, acquire func(context.Context) bool) []FleetItem {
 	cands, sqlOnly := plan.candidates, plan.sqlOnly
 
@@ -865,8 +848,7 @@ func uncomputedItem(t metrics.TargetRef) FleetItem {
 	return FleetItem{Target: t, Source: SourceNone, Err: errBudgetExceeded.Error(), uncomputed: true}
 }
 
-// remember records the exact scores of a finished computation; the first
-// limit rows become sticky candidates for the next ones.
+// The first limit rows become sticky candidates for the next computations.
 func (f *Fleet) remember(items []FleetItem, limit int, at time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -87,7 +87,6 @@ func parityConfig() Config {
 	return c
 }
 
-// positiveLabels turns `k="v"` / `k=~"v|w"` matchers into concrete labels.
 func positiveLabels(s string) map[string]string {
 	out := map[string]string{}
 
@@ -108,7 +107,7 @@ func positiveLabels(s string) map[string]string {
 	return out
 }
 
-// regexSample returns one string the regex matches. It covers the subset the
+// Covers only the regex subset the
 // catalog and selectors use: alternation, groups, character classes, ?, *, +.
 func regexSample(re string) string {
 	re = firstAlternative(re)
@@ -237,8 +236,6 @@ func parityPairs(t *testing.T) []parityPair {
 	return out
 }
 
-// seedParity writes rising series for every metric the pairs select, over the
-// 15 minutes before end.
 func seedParity(t *testing.T, pairs []parityPair, end time.Time) {
 	t.Helper()
 

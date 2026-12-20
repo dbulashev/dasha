@@ -14,7 +14,6 @@ import (
 
 const defaultHotLimit = 30
 
-// GetTablesHot serves the stored hot-tables top for one class.
 func (s *Handlers) GetTablesHot(
 	ctx context.Context,
 	req serverhttp.GetTablesHotRequestObject,
@@ -36,7 +35,6 @@ func (s *Handlers) GetTablesHot(
 	return serverhttp.GetTablesHot200JSONResponse(report), nil
 }
 
-// GetIndexesHot serves the stored hot-indexes top for one class.
 func (s *Handlers) GetIndexesHot(
 	ctx context.Context,
 	req serverhttp.GetIndexesHotRequestObject,
@@ -167,7 +165,6 @@ func countersMap(c hotobjects.Counters) map[string]int64 {
 	return out
 }
 
-// GetHotObjectHistory lists the days an object appeared in a stored top.
 func (s *Handlers) GetHotObjectHistory(
 	ctx context.Context,
 	req serverhttp.GetHotObjectHistoryRequestObject,
@@ -203,8 +200,6 @@ func (s *Handlers) GetHotObjectHistory(
 	return serverhttp.GetHotObjectHistory200JSONResponse(ret), nil
 }
 
-// GetHotPercentile projects an object's live per-day rate onto the latest
-// snapshot's tail histogram.
 func (s *Handlers) GetHotPercentile(
 	ctx context.Context,
 	req serverhttp.GetHotPercentileRequestObject,

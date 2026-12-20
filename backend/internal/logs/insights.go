@@ -58,11 +58,9 @@ type InsightsQuery struct {
 	Host     string
 }
 
-// ScanResult is one read of a window, by either scanning endpoint. Covered
-// spans the records read; PlansCovered spans those read while the plan budget
-// lasted. Categories are counted by an insights scan only. NarrowedBy names the
-// filters the log store executed itself. EmptyReason is set when Plans holds no
-// group. ScanID is uuid.Nil when no snapshot was stored.
+// PlansCovered spans the records read while the plan budget lasted. NarrowedBy
+// names the filters the log store executed itself. EmptyReason is set when Plans
+// holds no group. ScanID is uuid.Nil when no snapshot was stored.
 type ScanResult struct {
 	ScanID         uuid.UUID
 	Scanned        int
@@ -80,9 +78,7 @@ type ScanResult struct {
 	Configuration *Configuration
 }
 
-// Insights reads the window once: every record is classified, and a record
-// carrying a plan is also parsed. Only the host is pushed down: the categories
-// need every record.
+// Only the host is pushed down: the categories need every record.
 func (s *service) Insights(ctx context.Context, q InsightsQuery) (ScanResult, error) {
 	if !s.insights.IsEnabled() {
 		return ScanResult{}, ErrDisabled
@@ -189,9 +185,8 @@ func (s *service) Insights(ctx context.Context, q InsightsQuery) (ScanResult, er
 	return res, nil
 }
 
-// scanBudget bounds one read by the configured limits. capRecord marks the
-// records charged at most MaxPlanBytes: a plan an order of magnitude larger
-// than a log line would otherwise eat the whole byte budget.
+// capRecord marks the records charged at most MaxPlanBytes: a plan is far larger
+// than a log line and would eat the whole byte budget.
 func (s *service) scanBudget(capRecord func(source.Record) bool) scanLimits {
 	return scanLimits{
 		MaxRecords:     s.insights.MaxRecords,
@@ -208,8 +203,7 @@ func (s *service) newPlans() *insights.Plans {
 	})
 }
 
-// partialReasons says why a read covered less than the whole window. A failure
-// that left nothing to report comes back as an error instead.
+// A failure that left nothing to report comes back as an error.
 func partialReasons(st scanStats, err error, limits scanLimits, planBudgetExhausted bool) ([]string, error) {
 	var reasons []string
 

@@ -39,8 +39,7 @@ const (
 	idleTimeout        = time.Minute
 )
 
-// Serve registers the process, Go and build_info metrics, starts the server and
-// returns its stop function. A bind error is returned at once.
+// A bind error is returned at once.
 func Serve(mode Mode, listen string, logger *zap.Logger) (stop func(context.Context) error, err error) {
 	if err := registerProcess(Registry, mode); err != nil {
 		return nil, err
@@ -100,8 +99,7 @@ func serve(g prometheus.Gatherer, listen string, logger *zap.Logger) (func(conte
 	return srv.Shutdown, nil
 }
 
-// handler answers GET /metrics only, without the API's auth, rate limits and
-// request log.
+// Without the API's auth, rate limits and request log.
 func handler(g prometheus.Gatherer, logger *zap.Logger) http.Handler {
 	metrics := promhttp.HandlerFor(g, promhttp.HandlerOpts{ //nolint:exhaustruct
 		ErrorLog:            zap.NewStdLog(logger),

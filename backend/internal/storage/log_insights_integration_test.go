@@ -111,8 +111,7 @@ func TestInsightsScanRoundTrip(t *testing.T) {
 	assert.Equal(t, 4200, scan.Result.Scanned)
 	assert.Equal(t, 3, scan.Result.Plans.TotalGroups)
 
-	// The top by total time plus the top by slowest run — the two the scan
-	// itself answered with.
+	// Top by total time plus top by slowest run.
 	require.Len(t, scan.Result.Plans.Groups, 2)
 	assert.Equal(t, 0, scan.Result.Plans.Groups[0].Ord)
 	assert.Equal(t, 1, scan.Result.Plans.Groups[1].Ord)

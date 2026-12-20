@@ -31,14 +31,11 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// TestSmoke_IsolatePool verifies that the test infrastructure works:
-// container starts, fixture is applied, IsolatePool creates an isolated DB.
 func TestSmoke_IsolatePool(t *testing.T) {
 	t.Parallel()
 	pool := testinfra.IsolatePool(t)
 	ctx := t.Context()
 
-	// Verify fixture data exists
 	var count int
 	err := pool.QueryRow(ctx, "SELECT count(*) FROM orders").Scan(&count)
 	require.NoError(t, err)
@@ -50,7 +47,6 @@ func TestSmoke_IsolatePool(t *testing.T) {
 	assert.Equal(t, 1000, usersCount, "users table should have 1000 rows")
 }
 
-// TestSmoke_ServerVersion verifies that getServerVersionNum works with the test pool.
 func TestSmoke_ServerVersion(t *testing.T) {
 	t.Parallel()
 	pool := testinfra.IsolatePool(t)

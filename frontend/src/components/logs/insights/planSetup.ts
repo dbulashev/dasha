@@ -5,8 +5,7 @@ type TFunc = (key: string, named?: Record<string, unknown>) => string
 
 const PARSED_FORMATS = ['text', 'json']
 
-// What keeps plans out of the log. Each state names what to switch on, rather
-// than one "nothing found".
+// What keeps plans out of the log; each state names what to switch on.
 export function planBlocker(c: LogPlanConfiguration | undefined, t: TFunc): string {
   if (!c) return ''
   if (!c.auto_explain) return t('logs.insights.setup.noExtension', { instance: c.instance })
@@ -34,8 +33,7 @@ export function planEmptyReason(
   return te(key) ? t(key) : code
 }
 
-// What the plans of this window do and do not carry. Facts about the scan, next
-// to the rest of its numbers.
+// What the plans of this window do and do not carry.
 export function planNotes(
   c: LogPlanConfiguration | undefined,
   summary: LogPlansSummary | null,

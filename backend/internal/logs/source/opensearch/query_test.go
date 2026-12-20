@@ -74,8 +74,7 @@ func TestBuildSearchPushesDownOnlyNarrowingFilters(t *testing.T) {
 		}
 	}
 
-	// The message, database and user filters stay on the Dasha side: pushing
-	// them down would drop records the substring match would keep.
+	// Pushing these down would drop records the substring match keeps.
 	for _, unwanted := range []string{"message", "dbname", `"user"`} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("query body pushes down %s\ngot: %s", unwanted, body)

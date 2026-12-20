@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Filter narrows the sessions a profile counts. Empty fields match everything.
+// Empty fields match everything.
 type Filter struct {
 	Database          string
 	Class             string
@@ -75,7 +75,7 @@ type queryAcc struct {
 	text    string
 }
 
-// Aggregate folds successful samples into a profile; top bounds every list but ByClass.
+// top bounds every list but ByClass.
 func Aggregate(samples []Sample, f Filter, top int) Profile {
 	p := Profile{Samples: len(samples)}
 	if len(samples) == 0 {

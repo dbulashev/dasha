@@ -12,15 +12,13 @@ import (
 
 const templateInputBytes = 1024
 
-// TemplateCount is one message template inside a category.
 type TemplateCount struct {
 	Template    string
 	Count       int
 	First, Last time.Time
 }
 
-// CategorySummary is one category over a window. Share is the fraction of all
-// classified records, 0..1.
+// Share is of all classified records in the window, 0..1.
 type CategorySummary struct {
 	Code        string
 	Count       int
@@ -34,7 +32,6 @@ type categoryAcc struct {
 	templates map[string]*TemplateCount
 }
 
-// CategoryCounts accumulates classified records of one window.
 type CategoryCounts struct {
 	total  int
 	byCode map[string]*categoryAcc
@@ -44,8 +41,7 @@ func NewCategoryCounts() *CategoryCounts {
 	return &CategoryCounts{byCode: map[string]*categoryAcc{}}
 }
 
-// Add counts one record. The text of a plan record is not templated: the plan
-// summary covers those.
+// Plan text is not templated: the plan summary covers it.
 func (c *CategoryCounts) Add(code, text string, ts time.Time) {
 	c.total++
 
@@ -77,8 +73,6 @@ func (c *CategoryCounts) Add(code, text string, ts time.Time) {
 	t.First, t.Last = widen(t.First, t.Last, ts)
 }
 
-// Summary lists the categories seen, most frequent first, each with at most
-// topTemplates templates.
 func (c *CategoryCounts) Summary(topTemplates int) []CategorySummary {
 	out := make([]CategorySummary, 0, len(c.byCode))
 
@@ -121,7 +115,6 @@ func widen(first, last, ts time.Time) (time.Time, time.Time) {
 	return first, last
 }
 
-// truncate cuts s to at most n bytes without splitting a UTF-8 sequence.
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s

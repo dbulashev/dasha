@@ -155,7 +155,6 @@ func (api *API) Close() error {
 	return nil
 }
 
-// badRequest answers malformed parameters and bodies.
 func badRequest(w http.ResponseWriter, r *http.Request, err error) {
 	httpx.Fail(w, r, httpx.NewError(http.StatusBadRequest, err.Error()).WithInternal(err))
 }
@@ -192,8 +191,7 @@ func errorHandler(logger *zap.Logger) httpx.ErrorHandler {
 			return
 		}
 
-		// A cancelled request context means the client disconnected — nobody
-		// will receive the response, so don't log it as a server error.
+		// A cancelled context means the client disconnected; not a server error.
 		if !httpx.Committed(w) && !errors.Is(err, context.Canceled) {
 			if code, _ := httpx.StatusOf(err); code >= http.StatusInternalServerError {
 				logger.Error("internal server error",
@@ -211,8 +209,8 @@ func errorHandler(logger *zap.Logger) httpx.ErrorHandler {
 }
 
 const (
-	// Every handler shares this one, and not all of them talk to PostgreSQL —
-	// so it names no table and no lock. A wait on a lock is a 423.
+	// Shared by handlers that do not all talk to PostgreSQL, so it names no
+	// table and no lock. A lock wait is a 423.
 	msgQueryTimeout = "the request timed out: the database, or another service " +
 		"it queries, did not answer in time"
 	msgObjectLocked = "another transaction holds a lock that blocks reading this table " +
@@ -279,8 +277,7 @@ func instanceUnavailable(u repository.Unavailability) *dbFailure {
 	return f
 }
 
-// extendDeadlines lets one long-polling route outlive the server-wide timeouts.
-// The read deadline matters too: when it passes, net/http cancels the request context.
+// The read deadline is extended too: when it passes, net/http cancels the request context.
 func extendDeadlines(path string, d time.Duration, logger *zap.Logger) httpx.Middleware {
 	return func(next httpx.HandlerFunc) httpx.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) error {

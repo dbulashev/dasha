@@ -10,29 +10,24 @@ import (
 	"github.com/dbulashev/dasha/internal/pkg/mapstruct"
 )
 
-// Why a statement is listed as a regression.
 const (
 	ReasonNewShape  = "new_shape"
 	ReasonLostIndex = "lost_index"
 	ReasonSlower    = "slower"
 )
 
-// Growth of p95 that makes a statement a regression, and the growth that makes
-// it a severe one.
+// p95 growth for a regression and for a severe one.
 const (
 	slowdownFactor = 2.0
 	severeFactor   = 10.0
 )
 
-// Plans a shape needs in both windows before their p95 is compared: percentiles
-// go by nearest rank, so below this the p95 is the slowest run and an ordinary
-// spread between two executions reads as a slowdown.
+// Plans needed in both windows: below this the nearest-rank p95 is the slowest
+// run, and ordinary spread reads as a slowdown.
 const minSlowerPlans = 20
 
-// Regression is one statement whose plans differ between a baseline window and
-// the current one. Current and Baseline are the durations of the shape that
-// took the most time in each window: percentiles of two shapes cannot be merged
-// after the fact, and that shape is where the statement spent its time.
+// Current and Baseline are of the shape that took the most time in each window:
+// percentiles of two shapes cannot be merged.
 type Regression struct {
 	QueryID       int64
 	HasQueryID    bool
@@ -44,8 +39,7 @@ type Regression struct {
 	LostIndexes   []string
 	Current       DurationStats
 	Baseline      DurationStats
-	// CurrentCount and BaselineCount are the plans behind the dominant shape of
-	// each window, which is what the ratios are measured over.
+	// Plans behind the dominant shape, which the ratios are measured over.
 	CurrentCount  int
 	BaselineCount int
 	P50Ratio      float64
@@ -53,11 +47,9 @@ type Regression struct {
 	Severity      health.Severity
 }
 
-// Compare lists the statements whose plans changed for the worse between the
-// two windows, worst first. A statement only one window holds is left out: a
-// first appearance is not a regression, and neither is a disappearance.
-// indexesKnown false leaves indexes out of the comparison: the groups of a
-// window that recorded none cannot tell a dropped index from an unrecorded one.
+// A statement present in one window only is not a regression. indexesKnown false
+// skips indexes: a window that recorded none cannot tell a dropped index from an
+// unrecorded one.
 func Compare(current, baseline []GroupRow, indexesKnown bool) []Regression {
 	cur, base := statements(current), statements(baseline)
 
@@ -87,8 +79,6 @@ func Compare(current, baseline []GroupRow, indexesKnown bool) []Regression {
 	return out
 }
 
-// statement is what one statement did in one window: every shape it ran with,
-// every index those shapes read, and the group that took the most time.
 type statement struct {
 	dominant GroupRow
 	hashes   []string
@@ -121,10 +111,8 @@ func statements(rows []GroupRow) map[string]*statement {
 	return out
 }
 
-// statementKey ties the groups of one statement together across the two
-// windows: the query id when the record carries one, the normalized text when
-// it does not. A group carrying neither is left out, else every such group of a
-// window would merge into one statement.
+// A group with neither query id nor text is left out, else all such groups
+// would merge into one statement.
 func statementKey(r GroupRow) (string, bool) {
 	if r.HasQueryID {
 		return "q:" + strconv.FormatInt(r.QueryID, 10), true
@@ -184,10 +172,6 @@ func compareStatement(cur, base *statement, indexesKnown bool) (Regression, bool
 	return r, true
 }
 
-// regressionSeverity ranks what the change costs: an index the current window
-// stopped using, or a tenfold p95, outweighs a shape that appeared without
-// costing time. A ratio that did not earn ReasonSlower carries no weight here
-// either.
 func regressionSeverity(r Regression) health.Severity {
 	slower := slices.Contains(r.Reasons, ReasonSlower)
 
@@ -201,8 +185,7 @@ func regressionSeverity(r Regression) health.Severity {
 	}
 }
 
-// ratio is zero when the baseline measured nothing: a growth from zero is not a
-// multiple.
+// Growth from zero is not a multiple.
 func ratio(cur, base float64) float64 {
 	if base <= 0 {
 		return 0

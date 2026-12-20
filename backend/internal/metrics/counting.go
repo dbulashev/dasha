@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// QueryStats counts the datasource requests issued under a context carrying it.
 type QueryStats struct {
 	mu      sync.Mutex
 	instant int
@@ -17,7 +16,7 @@ type QueryStats struct {
 	byCode  map[int]int
 }
 
-// QueryCounts is a snapshot of QueryStats. Code 0 is a request that got no HTTP answer.
+// Code 0 is a request that got no HTTP answer.
 type QueryCounts struct {
 	Instant int
 	Range   int
@@ -26,7 +25,6 @@ type QueryCounts struct {
 
 type queryStatsKey struct{}
 
-// WithQueryStats makes every datasource request under ctx count into st.
 func WithQueryStats(ctx context.Context, st *QueryStats) context.Context {
 	return context.WithValue(ctx, queryStatsKey{}, st)
 }

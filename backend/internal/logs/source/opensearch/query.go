@@ -13,8 +13,7 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/source"
 )
 
-// validIndex constrains an expanded index pattern to what may appear in a
-// request path: no traversal, no query string, no host of its own.
+// No path traversal, query string or host of its own in the request path.
 var validIndex = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.+*,\-]*$`)
 
 func expandIndex(tmpl string, data source.TemplateData) (string, error) {
@@ -30,8 +29,7 @@ func expandIndex(tmpl string, data source.TemplateData) (string, error) {
 	return index, nil
 }
 
-// searchRequest is the body of one _search call. Every user-supplied value
-// enters it as a JSON literal, never as a fragment of a query expression.
+// User values enter only as JSON literals, never as query-expression fragments.
 type searchRequest struct {
 	Size           int              `json:"size"`
 	Sort           []map[string]any `json:"sort"`
@@ -39,8 +37,7 @@ type searchRequest struct {
 	TrackTotalHits bool             `json:"track_total_hits"`
 }
 
-// buildSearch assembles the bounded query from the filter Narrow has already
-// reduced to what the index can execute without dropping a matching record.
+// f must already be reduced by Narrow.
 func buildSearch(
 	fm source.FieldMap,
 	selector map[string]string,
@@ -99,7 +96,6 @@ func phrase(field, w string) map[string]any {
 	return map[string]any{"match_phrase": map[string]any{field: w}}
 }
 
-// anyPhrase matches a record holding at least one of words.
 func anyPhrase(field string, words []string) map[string]any {
 	if len(words) == 1 {
 		return phrase(field, words[0])
@@ -113,8 +109,7 @@ func anyPhrase(field string, words []string) map[string]any {
 	return map[string]any{"bool": map[string]any{"should": should, "minimum_should_match": 1}}
 }
 
-// hostFilter matches the cluster host name against the host field. In suffix
-// mode the index holds an FQDN whose first label is the configured host.
+// In suffix mode the index holds an FQDN whose first label is the configured host.
 func hostFilter(fm source.FieldMap, host string) map[string]any {
 	field := fm.Keyword(fm.Host)
 
@@ -142,7 +137,6 @@ func sortedKeys(m map[string]string) []string {
 	return keys
 }
 
-// searchResponse is the part of the _search answer Dasha reads.
 type searchResponse struct {
 	Hits struct {
 		Total struct {
@@ -174,9 +168,7 @@ func (s *hitSource) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// fieldCapsResponse maps a field name to the types it has across the indices
-// the pattern resolves to, unmappedType among them where an index does not hold
-// the field.
+// Types include unmappedType where an index of the pattern lacks the field.
 type fieldCapsResponse struct {
 	Fields map[string]map[string]struct {
 		Type       string `json:"type"`
@@ -184,8 +176,7 @@ type fieldCapsResponse struct {
 	} `json:"fields"`
 }
 
-// flatten turns a decoded _source into the dotted-key string map the rest of
-// the pipeline works with, so a field map may name a nested field as "host.name".
+// Dotted keys let a field map name a nested field as "host.name".
 func flatten(prefix string, src map[string]any, out map[string]string) {
 	for k, v := range src {
 		key := k
@@ -225,8 +216,6 @@ func scalar(v any) string {
 	}
 }
 
-// streamsFromConfig resolves every configured stream into an index pattern and
-// a validated field map.
 func streamsFromConfig(cfg config.LogSourceConfig) (map[string]streamDef, error) {
 	out := make(map[string]streamDef, len(cfg.Streams))
 

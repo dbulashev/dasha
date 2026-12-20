@@ -2,9 +2,18 @@ import type { ActivitySample } from '@/api/models/activitySample'
 import type { ActivityQueryKeyKind } from '@/api/models/activityQueryKeyKind'
 import { CLASSES, CLASS_INDEX } from './classes'
 
-export type Dimension = 'query' | 'session' | 'database' | 'user' | 'application' | 'event' | 'backendType'
+export type Dimension =
+  'query' | 'session' | 'database' | 'user' | 'application' | 'event' | 'backendType'
 
-export const DIMENSIONS: Dimension[] = ['query', 'session', 'database', 'user', 'application', 'event', 'backendType']
+export const DIMENSIONS: Dimension[] = [
+  'query',
+  'session',
+  'database',
+  'user',
+  'application',
+  'event',
+  'backendType',
+]
 
 // Values of one dimension are ORed, dimensions are ANDed.
 export type Filters = Partial<Record<Dimension, Set<string>>>
@@ -195,7 +204,6 @@ export class ActivityBuffer {
     this.truncatedSeen = false
   }
 
-  // Sessions arrive with background processes included; includeBackground filters them.
   // A sample with the sampled_at of the previous one is the server's cached copy of it: skipped.
   push(sample: ActivitySample, clientNow = Date.now()) {
     const at = Date.parse(sample.sampled_at)
@@ -373,7 +381,8 @@ export class ActivityBuffer {
       if (f.app && !f.app.has(s.app[i])) return false
       if (f.btype && !f.btype.has(s.btype[i])) return false
       if (pids && !pids.has(s.pid[i])) return false
-      if (events && !events.has(eventValue(CLASSES[s.cls[i]], this.events.get(s.event[i])))) return false
+      if (events && !events.has(eventValue(CLASSES[s.cls[i]], this.events.get(s.event[i]))))
+        return false
       return true
     }
 
@@ -403,7 +412,12 @@ export class ActivityBuffer {
     }
   }
 
-  aggregate(range: Range, filters: Filters, dim: Dimension, hidden = new Set<number>()): AggregateRow[] {
+  aggregate(
+    range: Range,
+    filters: Filters,
+    dim: Dimension,
+    hidden = new Set<number>(),
+  ): AggregateRow[] {
     const samples = this.slice(range)
     const measured = samples.filter((s) => !s.gap).length
     if (!measured) return []
@@ -418,7 +432,13 @@ export class ActivityBuffer {
         const v = this.dimensionValue(dim, s, i)
         let row = rows.get(v)
         if (!row) {
-          row = { value: v, count: 0, aas: 0, sharePct: 0, byClass: new Array(CLASSES.length).fill(0) }
+          row = {
+            value: v,
+            count: 0,
+            aas: 0,
+            sharePct: 0,
+            byClass: new Array(CLASSES.length).fill(0),
+          }
           rows.set(v, row)
         }
         row.count++
@@ -461,7 +481,9 @@ export class ActivityBuffer {
       : CLASSES.filter((_, c) => !hidden.has(c))
     const index = new Map(keys.map((k, i) => [k, i]))
     const otherIdx = byEvent ? keys.length : -1
-    const sums = Array.from({ length: keys.length + (byEvent ? 1 : 0) }, () => new Array<number>(bars).fill(0))
+    const sums = Array.from({ length: keys.length + (byEvent ? 1 : 0) }, () =>
+      new Array<number>(bars).fill(0),
+    )
 
     for (const s of samples) {
       const b = Math.floor((s.at - first) / stepMs)
@@ -471,14 +493,17 @@ export class ActivityBuffer {
       if (!byEvent && !active) {
         CLASSES.forEach((cls, c) => {
           const k = index.get(cls)
-          if (k !== undefined) sums[k][b] += s.classCounts[c] + (this.includeBackground ? s.bgClassCounts[c] : 0)
+          if (k !== undefined)
+            sums[k][b] += s.classCounts[c] + (this.includeBackground ? s.bgClassCounts[c] : 0)
         })
         continue
       }
 
       for (let i = 0; i < s.n; i++) {
         if (!match(s, i)) continue
-        const v = byEvent ? eventValue(CLASSES[s.cls[i]], this.events.get(s.event[i])) : CLASSES[s.cls[i]]
+        const v = byEvent
+          ? eventValue(CLASSES[s.cls[i]], this.events.get(s.event[i]))
+          : CLASSES[s.cls[i]]
         const k = index.get(v) ?? otherIdx
         if (k >= 0) sums[k][b]++
       }
@@ -490,7 +515,8 @@ export class ActivityBuffer {
     })
 
     const series = keys.map((k, i) => toSeries(k, sums[i]))
-    if (byEvent && sums[otherIdx].some((v) => v > 0)) series.push(toSeries(OTHER_EVENTS, sums[otherIdx]))
+    if (byEvent && sums[otherIdx].some((v) => v > 0))
+      series.push(toSeries(OTHER_EVENTS, sums[otherIdx]))
 
     return { stepMs, starts, series }
   }

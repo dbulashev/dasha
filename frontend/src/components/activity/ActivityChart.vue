@@ -26,7 +26,7 @@ const isDark = computed(() => themeStore.currentTheme() === 'dark')
 
 const patterns = new Map<string, CanvasPattern | string>()
 
-// 45° stripes of `line` over `base`, tiled; falls back to the plain color without a 2D canvas.
+// Falls back to the plain color without a 2D canvas.
 function hatchPattern(base: string, line: string): CanvasPattern | string {
   const key = `${base}|${line}`
   const cached = patterns.get(key)
@@ -43,7 +43,12 @@ function hatchPattern(base: string, line: string): CanvasPattern | string {
   return result
 }
 
-function fillTile(ctx: CanvasRenderingContext2D, size: number, base: string, line: string): CanvasPattern | null {
+function fillTile(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  base: string,
+  line: string,
+): CanvasPattern | null {
   ctx.fillStyle = base
   ctx.fillRect(0, 0, size, size)
   ctx.strokeStyle = line
@@ -113,7 +118,11 @@ function onDragZoom(ctx: {
 
 const ink = computed(() =>
   isDark.value
-    ? { text: 'rgba(255, 255, 255, 0.87)', muted: 'rgba(255, 255, 255, 0.6)', grid: 'rgba(255, 255, 255, 0.08)' }
+    ? {
+        text: 'rgba(255, 255, 255, 0.87)',
+        muted: 'rgba(255, 255, 255, 0.6)',
+        grid: 'rgba(255, 255, 255, 0.08)',
+      }
     : { text: 'rgba(0, 0, 0, 0.87)', muted: 'rgba(0, 0, 0, 0.6)', grid: 'rgba(0, 0, 0, 0.08)' },
 )
 

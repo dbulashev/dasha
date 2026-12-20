@@ -193,7 +193,7 @@ type Repository interface {
 
 const defaultPgStatsView = "pg_catalog.pg_stats"
 
-// validPgIdentifier matches schema-qualified or plain SQL identifiers (no injection risk).
+// Safe to interpolate into SQL.
 var validPgIdentifier = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)?$`)
 
 type pgxPoolItem struct {
@@ -212,12 +212,12 @@ type PgxPool struct {
 	planEvidence          func() PlanEvidenceSource
 	pools                 PgxPools
 	logger                *zap.Logger
-	pgStatsViewConfig     string   // configured pg_stats_view from global config
+	pgStatsViewConfig     string
 	resolvedPgStatsView   sync.Map // *pgxpool.Pool → string (resolved view name)
 	resolvedExtSchemas    sync.Map // extSchemaKey → string (quoted extension schema)
 	resolvedStatsSources  sync.Map // *pgxpool.Pool → statsSourceEntry
 	statsReadable         sync.Map // statsReadableKey → statsReadableEntry
-	pgssResetFuncConfig   string   // configured pgss_reset_function from global config
+	pgssResetFuncConfig   string
 	poolConfig            config.PoolConfig
 	schemaLintConfig      schemalint.Config
 	sequenceHeadroomCache sync.Map // cluster/instance/database → sequenceHeadroomEntry
@@ -229,7 +229,6 @@ type PgxPool struct {
 	retired               poolCounters    // guarded by mu, see retire
 }
 
-// LogCapability answers what the log source bound to a cluster offers.
 type LogCapability interface {
 	Supports(cluster config.Cluster) bool
 	Streams(cluster config.Cluster) []string
@@ -237,13 +236,10 @@ type LogCapability interface {
 	WordSearch(cluster config.Cluster) bool
 }
 
-// PlanEvidenceSource reads the plans a log window holds for the given
-// statements. Declared here and implemented by the log service, which needs the
-// repository itself — hence a resolver rather than the value: the two are wired
-// in one direction and resolved in the other, at the first request instead of at
-// startup. A nil resolver, a nil source or an error from it all mean the same
-// thing to the report, and it says so rather than claiming the plans back
-// nothing.
+// Implemented by the log service, which needs the repository itself, hence a
+// resolver evaluated at the first request instead of the value. A nil resolver,
+// a nil source or an error all mean the same to the report: it says the plans
+// are unavailable rather than claiming they back nothing.
 type PlanEvidenceSource interface {
 	PlansForQueryIDs(
 		ctx context.Context, cluster, stream, database string, from, to time.Time, ids []int64,
@@ -281,10 +277,8 @@ func NewRepositoryPgxPool(
 	return p
 }
 
-// pgssResetFunction returns the configured reset function, or the one of the
-// extension this pool is read through, qualified with its schema — which need
-// not be on the search_path. A configured name is validated against
-// validPgIdentifier and used as written: it may carry a schema of its own.
+// A configured name is used as written (it may carry its own schema); otherwise
+// the extension's function, qualified with a schema that need not be on search_path.
 func (p *PgxPool) pgssResetFunction(ctx context.Context, pool *pgxpool.Pool) string {
 	return resetFunction(p.pgssResetFuncConfig, func() string {
 		return p.statsSource(ctx, pool).ResetFunc()
@@ -315,9 +309,6 @@ func (p *PgxPool) Clusters(ctx context.Context) ([]dto.ClusterInfo, error) {
 		return nil, fmt.Errorf("ensure pool: %w", err)
 	}
 
-	// Build cluster name -> source/capability lookups from the live cluster
-	// provider so the API can expose where each cluster came from and whether
-	// its logs are searchable.
 	sources := make(map[config.ClusterName]string)
 	supportsLogs := make(map[config.ClusterName]bool)
 	wordSearch := make(map[config.ClusterName]bool)
@@ -385,7 +376,6 @@ type poolResult struct {
 	item        pgxPoolItem
 }
 
-// hostDbKey uniquely identifies a pool within a cluster.
 type hostDbKey struct {
 	Host config.Host
 	Db   config.Database
@@ -412,13 +402,11 @@ func (p *PgxPool) ensurePool(ctx context.Context) error {
 
 	desired := desiredConns(cls)
 
-	// Find pools to remove (exist in p.pools but not in desired).
 	var toClose []*pgxpool.Pool
 
 	for clName, items := range p.pools {
 		want, ok := desired[clName]
 		if !ok {
-			// Entire cluster removed.
 			for _, item := range items {
 				toClose = append(toClose, item.pool)
 			}
@@ -428,7 +416,6 @@ func (p *PgxPool) ensurePool(ctx context.Context) error {
 
 			continue
 		}
-		// Check individual host+db pairs.
 		var kept []pgxPoolItem
 
 		seen := make(map[hostDbKey]bool, len(items))
@@ -447,9 +434,8 @@ func (p *PgxPool) ensurePool(ctx context.Context) error {
 					zap.String("database", string(item.Database)),
 				)
 			case seen[key]:
-				// Left over from two ensurePool calls that planned the same
-				// connection before either had registered it. Nothing looks a
-				// second pool up, so it would idle here forever.
+				// Two ensurePool calls planned the same connection before either
+				// registered it; nothing looks a second pool up, so it would idle forever.
 				toClose = append(toClose, item.pool)
 				p.logger.Debug("duplicate pool dropped",
 					zap.String("cluster", string(clName)),
@@ -466,7 +452,6 @@ func (p *PgxPool) ensurePool(ctx context.Context) error {
 		p.pools[clName] = kept
 	}
 
-	// Find missing pools to add.
 	var tasks []connTask
 
 	for _, cl := range cls {
@@ -515,7 +500,6 @@ func (p *PgxPool) ensurePool(ctx context.Context) error {
 		return nil
 	}
 
-	// Connect to all missing pools in parallel.
 	resultsCh := make(chan poolResult, len(tasks))
 
 	var wg sync.WaitGroup
@@ -605,12 +589,11 @@ func (p *PgxPool) ensurePool(ctx context.Context) error {
 	return nil
 }
 
-// connParams is everything a pool's DSN depends on besides the database.
 type connParams struct {
 	User, Password, Address, Port string
 }
 
-// dsn builds the connection string; url.URL escapes credentials containing @ : / or ?.
+// url.URL escapes credentials containing @ : / or ?.
 func (c connParams) dsn(db config.Database) string {
 	u := url.URL{ //nolint:exhaustruct
 		Scheme: "postgres",
@@ -631,7 +614,6 @@ func hostConn(cl config.Cluster, host config.Host) connParams {
 	}
 }
 
-// clusterConns is the desired pool set of one cluster: every host × every database.
 type clusterConns struct {
 	hosts map[config.Host]connParams
 	dbs   map[config.Database]bool
@@ -679,12 +661,10 @@ func hostPort(cl config.Cluster, host config.Host) string {
 	return cmp.Or(cl.HostMeta[host].Port, cl.Port, "5432")
 }
 
-// Dasha opens one pool per (host, database) and connects as a single monitoring
-// role, so pgx's default of MaxConns = max(4, NumCPU) multiplies badly behind a
-// per-user connection pooler (e.g. Odyssey/PgBouncer pool_size). Default to a
-// small pool with a short idle time so the footprint stays low and idle
-// connections are returned to the pooler between dashboard refreshes;
-// db_pool / autosnapshot_db_pool override per field.
+// One pool per (host, database) under a single monitoring role: pgx's default
+// MaxConns = max(4, NumCPU) multiplies badly behind a per-user pooler (Odyssey/
+// PgBouncer pool_size). Small pool, short idle time; db_pool /
+// autosnapshot_db_pool override per field.
 const (
 	defaultPoolMaxConns        = 4
 	defaultPoolMaxConnIdleTime = 2 * time.Minute
@@ -700,8 +680,6 @@ func (p *PgxPool) getPool(ctx context.Context, cluster config.ClusterName, dsn s
 	databaseConfig.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	databaseConfig.ConnConfig.Tracer = newClusterTracer(cluster)
 
-	// Conservative defaults (above), overridden per field by db_pool /
-	// autosnapshot_db_pool when set (> 0).
 	databaseConfig.MaxConns = defaultPoolMaxConns
 	if p.poolConfig.MaxConns > 0 {
 		databaseConfig.MaxConns = p.poolConfig.MaxConns
@@ -733,33 +711,29 @@ func (p *PgxPool) getPool(ctx context.Context, cluster config.ClusterName, dsn s
 	return ret, nil
 }
 
-// Extensions whose objects the SQL templates address by name. Each is commonly
-// installed into a dedicated schema (CREATE EXTENSION … SCHEMA ext), which is
-// not on the default search_path. Query statistics have their own resolver —
-// see statsSourceDefs.
+// Extensions the SQL templates address by name; commonly installed into a
+// dedicated schema outside search_path. Query statistics are resolved
+// separately, see statsSourceDefs.
 const (
 	extPgss        = "pg_stat_statements"
 	extPgstattuple = "pgstattuple"
 )
 
-// extensionSchemaQuery returns the schema an extension is installed into.
 const extensionSchemaQuery = `
 SELECT n.nspname
 FROM pg_catalog.pg_extension e
 JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
 WHERE e.extname::text = $1`
 
-// extSchemaKey caches a resolved schema per pool, not per host: pg_extension is
-// a per-database catalog, so the same instance can hold the extension in a
-// different schema in every database.
+// Per pool, not per host: pg_extension is per-database, so each database of one
+// instance may hold the extension in a different schema.
 type extSchemaKey struct {
 	pool *pgxpool.Pool
 	ext  string
 }
 
-// extSchemaEntry caches one lookup. A miss is held briefly, so CREATE EXTENSION
-// does not need a Dasha restart to take effect; a hit is held long, since
-// ALTER EXTENSION … SET SCHEMA is rare but must not require one either.
+// A miss is held briefly so CREATE EXTENSION needs no restart; a hit is held
+// long, but ALTER EXTENSION … SET SCHEMA must not need one either.
 type extSchemaEntry struct {
 	schema  string
 	expires time.Time
@@ -770,9 +744,8 @@ const (
 	extSchemaHitTTL  = time.Hour
 )
 
-// extensionSchema returns the quoted schema of an installed extension, or "" when
-// it is absent (or the catalog is unreadable — the caller's query then fails on
-// its own terms rather than here).
+// "" when the extension is absent or the catalog is unreadable: the caller's
+// query then fails on its own terms.
 func (p *PgxPool) extensionSchema(ctx context.Context, pool *pgxpool.Pool, ext string) string {
 	key := extSchemaKey{pool: pool, ext: ext}
 	if v, ok := p.resolvedExtSchemas.Load(key); ok {
@@ -808,7 +781,6 @@ func (p *PgxPool) extensionSchema(ctx context.Context, pool *pgxpool.Pool, ext s
 	return quoted
 }
 
-// forgetPool drops the caches keyed by the pointer of a pool that is being closed.
 func (p *PgxPool) forgetPool(pool *pgxpool.Pool) {
 	p.resolvedPgStatsView.Delete(pool)
 	p.resolvedStatsSources.Delete(pool)
@@ -831,38 +803,28 @@ func (p *PgxPool) forgetPool(pool *pgxpool.Pool) {
 	})
 }
 
-// lockTimeout bounds how long a query may wait for a lock on a user object.
 const lockTimeout = "1s"
 
-// rollbackTimeout bounds the deferred rollback that runs after the request
-// context is gone.
 const rollbackTimeout = 5 * time.Second
 
-// querier is the part of pgx.Tx that the lock-timeout callers use, so the same
-// callback works when the query has to run outside a transaction.
+// Lets the same callback run outside a transaction.
 type querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// withLockTimeout runs fn inside a read-only transaction that gives up on locks
-// quickly, so a table held by DDL (ALTER TABLE, VACUUM FULL, REINDEX) fails with
-// SQLSTATE 55P03 — reported as 423 with the reason — instead of stalling until
-// the query deadline and surfacing as an opaque timeout.
+// A table held by DDL (ALTER TABLE, VACUUM FULL, REINDEX) fails with SQLSTATE
+// 55P03, reported as 423, instead of stalling until the query deadline.
 func (p *PgxPool) withLockTimeout(ctx context.Context, pool *pgxpool.Pool, fn func(querier) error) error {
 	return p.withTxSettings(ctx, pool, []string{"SET LOCAL lock_timeout = '" + lockTimeout + "'"}, fn)
 }
 
-// withTxSettings runs fn inside a read-only transaction after the given
-// SET LOCAL statements.
+// SET LOCAL, not a session SET or startup parameter: PgBouncer refuses untracked
+// startup parameters and transaction pooling discards session state, while a
+// transaction stays on one backend.
 //
-// SET LOCAL, not a session SET, and not a startup parameter: PgBouncer refuses a
-// connection carrying an untracked startup parameter, and a transaction-pooling
-// pooler discards session state between transactions. A transaction, though,
-// always stays on one backend.
-//
-// A pooler in statement mode rejects BEGIN outright; there the query still runs,
-// just without the settings — bounded only by the context deadline.
+// A statement-mode pooler rejects BEGIN; the query then runs without the
+// settings, bounded only by the context deadline.
 func (p *PgxPool) withTxSettings(ctx context.Context, pool *pgxpool.Pool, settings []string, fn func(querier) error) error {
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly}) //nolint:exhaustruct
 	if err != nil {
@@ -871,11 +833,10 @@ func (p *PgxPool) withTxSettings(ctx context.Context, pool *pgxpool.Pool, settin
 		return fn(pool)
 	}
 
-	// Read-only work, so always roll back: the transaction must not outlive the
-	// request as an idle-in-transaction session holding locks of its own. The
-	// rollback outlives a cancelled request context on purpose — otherwise pgx
-	// destroys the connection instead of returning it to the pool — but on a
-	// deadline of its own, so an unresponsive backend cannot hold the caller here.
+	// Always roll back so the transaction does not outlive the request as an
+	// idle-in-transaction session. It survives a cancelled ctx (else pgx destroys
+	// the connection) but has its own deadline so an unresponsive backend cannot
+	// hold the caller.
 	defer func() {
 		rbCtx, rbCancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
 		defer rbCancel()
@@ -892,8 +853,7 @@ func (p *PgxPool) withTxSettings(ctx context.Context, pool *pgxpool.Pool, settin
 	return fn(tx)
 }
 
-// qualify prefixes an object with its schema, leaving it bare when the schema is
-// unknown — then the query behaves exactly as before schema resolution existed.
+// Bare object when the schema is unknown.
 func qualify(schema, object string) string {
 	if schema == "" {
 		return object
@@ -902,11 +862,9 @@ func qualify(schema, object string) string {
 	return schema + "." + object
 }
 
-// pgssTemplateData carries the schema-qualified pg_stat_statements relations into
-// the SQL templates. Qualifying in the SQL — rather than extending search_path on
-// the connection — is what keeps this working behind a transaction-pooling pooler,
-// which discards session state between transactions (Odyssey's pool_discard
-// issues RESET ALL; PgBouncer hands the next query to another backend).
+// Qualified in the SQL instead of extending search_path: transaction-pooling
+// poolers discard session state (Odyssey's pool_discard issues RESET ALL;
+// PgBouncer hands the next query to another backend).
 type pgssTemplateData struct {
 	Pgss     string
 	PgssInfo string
@@ -925,7 +883,6 @@ type statsPreloadedTemplateData struct {
 	StatsPreloaded string
 }
 
-// pgstattupleTemplateData carries the schema-qualified pgstattuple functions.
 type pgstattupleTemplateData struct {
 	PgstattupleApprox string
 }
@@ -936,10 +893,8 @@ func (p *PgxPool) pgstattupleTemplateData(ctx context.Context, pool *pgxpool.Poo
 	}
 }
 
-// pgStatsViewInfo is the resolved pg_stats view: the name the templates read from,
-// and whether it exposes `inherited`. A custom view need not carry that column —
-// only the index advisor reads it — so its absence degrades one query instead of
-// costing the whole view.
+// A custom view need not carry `inherited` (only the index advisor reads it), so
+// its absence degrades one query instead of costing the whole view.
 type pgStatsViewInfo struct {
 	Name         string
 	HasInherited bool
@@ -947,9 +902,6 @@ type pgStatsViewInfo struct {
 
 var defaultPgStatsViewInfo = pgStatsViewInfo{Name: defaultPgStatsView, HasInherited: true}
 
-// resolvePgStatsView checks whether the globally configured pg_stats view is accessible
-// on the given pool and returns the view to use in SQL templates.
-// Results are cached per pool.
 func (p *PgxPool) resolvePgStatsView(ctx context.Context, pool *pgxpool.Pool) pgStatsViewInfo {
 	if v, ok := p.resolvedPgStatsView.Load(pool); ok {
 		return v.(pgStatsViewInfo)
@@ -967,9 +919,8 @@ func (p *PgxPool) resolvePgStatsView(ctx context.Context, pool *pgxpool.Pool) pg
 		return defaultPgStatsViewInfo
 	}
 
-	// Check if the view is accessible, and that it carries the columns every
-	// template reads from it — a view short of one would not fail here but in the
-	// middle of a page, where the fallback is no longer available.
+	// A view short of a column the templates read would fail mid-page, where the
+	// fallback is no longer available.
 	checkCtx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
 
@@ -983,8 +934,8 @@ func (p *PgxPool) resolvePgStatsView(ctx context.Context, pool *pgxpool.Pool) pg
 			zap.String("pg_stats_view", configured),
 			zap.Error(err))
 	} else {
-		// `inherited` is probed apart from the required set: the index advisor uses
-		// it to prefer the inherited row of a partitioned table, and does without it.
+		// Probed apart from the required set: the index advisor prefers the
+		// inherited row of a partitioned table but does without it.
 		_, errInherited := pool.Exec(checkCtx, "SELECT inherited FROM "+configured+" LIMIT 0")
 		result = pgStatsViewInfo{Name: configured, HasInherited: errInherited == nil}
 

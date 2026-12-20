@@ -12,11 +12,10 @@ import (
 	"github.com/dbulashev/dasha/internal/pkg/shortcut"
 )
 
-// upstreamMessage stands in for the log store's own error text, which names
-// internal hosts and indices; the detail is logged instead.
+// Hides the log store's error text, which names internal hosts and indices;
+// the detail is logged instead.
 const upstreamMessage = "log source error"
 
-// GetLogs searches cluster logs through the log source bound to the cluster.
 func (s *Handlers) GetLogs(
 	ctx context.Context,
 	req serverhttp.GetLogsRequestObject,
@@ -137,8 +136,6 @@ func deref[T any](p *T) T {
 	return *p
 }
 
-// GetLogsCheck probes the log source bound to a cluster so a misconfigured
-// field map or an unreachable index is visible before anyone searches.
 func (s *Handlers) GetLogsCheck(
 	ctx context.Context,
 	req serverhttp.GetLogsCheckRequestObject,

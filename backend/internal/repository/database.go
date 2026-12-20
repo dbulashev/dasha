@@ -133,8 +133,7 @@ func (p *PgxPool) getStatsResetTime(ctx context.Context, serverVersion int, pool
 }
 
 func (p *PgxPool) GetPgssStatsResetTime(ctx context.Context, clusterName, instanceName, databaseName string) (*dto.StatsResetTime, error) {
-	// pg_stat_statements_info belongs to the extension, so it has to be read
-	// through the database that holds it — see pgssPool.
+	// pg_stat_statements_info is read through the database that holds the extension — see pgssPool.
 	pool, err := p.pgssPool(ctx, clusterName, instanceName, databaseName)
 	if err != nil {
 		return nil, fmt.Errorf("GetPgssStatsResetTime | %w", err)

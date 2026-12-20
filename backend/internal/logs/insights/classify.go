@@ -7,8 +7,7 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/stream"
 )
 
-// Category codes. They are stable strings: the locale files, MCP and the API
-// key on them.
+// Stable strings: the locale files, MCP and the API key on them.
 const (
 	CategoryDeadlock        = "deadlock"
 	CategoryLockWait        = "lock_wait"
@@ -25,8 +24,7 @@ const (
 	CategoryOther           = "other"
 )
 
-// Record is what classification reads from a log record. SQLState is empty
-// when the stream does not carry the field.
+// SQLState is empty when the stream does not carry the field.
 type Record struct {
 	Stream   string
 	Severity string
@@ -34,17 +32,15 @@ type Record struct {
 	Text     string
 }
 
-// Category is one entry of the registry. Stream restricts it to one stream;
-// empty matches every stream.
+// Empty Stream matches every stream.
 type Category struct {
 	Code   string
 	Stream string
 	Match  func(Record) bool
 }
 
-// registry is matched in order and the first match wins: the SQLSTATE first,
-// then what the record says about itself, then the message text. Message texts
-// are the English ones; a server with localized lc_messages lands in other.
+// First match wins: SQLSTATE first, then what the record says about itself, then
+// the message text. Texts are English; localized lc_messages land in other.
 var registry = []Category{
 	{Code: CategoryDeadlock, Stream: stream.PostgreSQL, Match: func(r Record) bool {
 		return stateOr(r, "40P01", "deadlock detected")
@@ -98,8 +94,6 @@ var registry = []Category{
 	}},
 }
 
-// Classify returns the code of the first category the record matches, or
-// CategoryOther.
 func Classify(r Record) string {
 	for _, c := range registry {
 		if c.Stream != "" && c.Stream != r.Stream {
@@ -114,7 +108,6 @@ func Classify(r Record) string {
 	return CategoryOther
 }
 
-// Categories returns the registry in matching order, CategoryOther last.
 func Categories() []Category {
 	return append(slices.Clone(registry), Category{
 		Code:  CategoryOther,
@@ -122,8 +115,6 @@ func Categories() []Category {
 	})
 }
 
-// stateOr trusts the SQLSTATE when the stream carries one, and falls back to
-// the message only when it does not.
 func stateOr(r Record, state, prefix string) bool {
 	if r.SQLState != "" {
 		return r.SQLState == state
@@ -132,7 +123,7 @@ func stateOr(r Record, state, prefix string) bool {
 	return strings.HasPrefix(r.Text, prefix)
 }
 
-// isErrorState: classes 00, 01 and 02 are success, warning and no data.
+// Classes 00, 01 and 02 are success, warning and no data.
 func isErrorState(state string) bool {
 	if len(state) != 5 {
 		return false

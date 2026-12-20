@@ -110,8 +110,8 @@ func TestMapDatabaseError(t *testing.T) {
 	}
 }
 
-// clusterConnectErr connects the way a cluster pool does: getPool stamps this
-// application_name, and InstanceUnavailable tells cluster connects by it.
+// getPool stamps this application_name, and InstanceUnavailable tells cluster
+// connects by it.
 func clusterConnectErr(t *testing.T, dsn string) error {
 	t.Helper()
 

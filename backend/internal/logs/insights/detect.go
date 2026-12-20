@@ -1,7 +1,5 @@
-// Package insights reads meaning out of log records: which of them carry an
-// auto_explain plan, which event category every record belongs to, and what
-// the plans and categories of one window add up to. It holds pure functions
-// over records and reaches no log source.
+// Package insights finds auto_explain plans and event categories in log records
+// and sums them per window. Pure functions; it reaches no log source.
 package insights
 
 import (
@@ -11,7 +9,6 @@ import (
 	"time"
 )
 
-// PlanRecord is the part of an auto_explain record the plan parser needs.
 type PlanRecord struct {
 	DurationMs float64
 	Body       string
@@ -24,9 +21,8 @@ const (
 	maxDurationMs  = float64(100 * 365 * 24 * time.Hour / time.Millisecond)
 )
 
-// Detect recognizes an auto_explain record: "duration: <ms> ms  plan:" and the
-// plan body after it. queryID is the log field: the body carries none before
-// PostgreSQL 16 or without log_verbose.
+// queryID is the log field: the body carries none before PostgreSQL 16 or
+// without log_verbose.
 func Detect(text, queryID string) (PlanRecord, bool) {
 	ms, rest, ok := splitDuration(text)
 	if !ok {
@@ -44,8 +40,7 @@ func Detect(text, queryID string) (PlanRecord, bool) {
 	return rec, true
 }
 
-// ParseQueryID reads a query id field. Zero is what PostgreSQL writes when
-// compute_query_id is off, so it counts as no id; negative ids are ordinary.
+// PostgreSQL writes zero when compute_query_id is off; negative ids are ordinary.
 func ParseQueryID(raw string) (int64, bool) {
 	id, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
 	if err != nil || id == 0 {
@@ -55,9 +50,7 @@ func ParseQueryID(raw string) (int64, bool) {
 	return id, true
 }
 
-// isStatementDuration recognizes the records of log_min_duration_statement and
-// log_duration: a bare duration, or one followed by the statement, execute,
-// parse or bind step.
+// Records of log_min_duration_statement and log_duration.
 func isStatementDuration(text string) bool {
 	_, rest, ok := splitDuration(text)
 	if !ok {

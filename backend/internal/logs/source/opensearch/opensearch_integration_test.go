@@ -26,10 +26,8 @@ import (
 const (
 	testIndex   = "pg-logs-prod-000001"
 	testCluster = "prod"
-	// testService is stored in a field the index analyzes, the way a default
-	// dynamic mapping treats every string.
-	testService = "PostgreSQL Server"
-	// malformedIndex sits behind the same pattern as testIndex.
+	// Stored in an analyzed field, as a default dynamic mapping treats every string.
+	testService    = "PostgreSQL Server"
 	malformedIndex = "pg-logs-prod-000002"
 )
 
@@ -89,8 +87,6 @@ func image() string {
 	return "opensearchproject/opensearch:2"
 }
 
-// seedRecord is one jsonlog document as PostgreSQL writes it, plus the fields
-// the delivery agent adds.
 type seedRecord struct {
 	Timestamp     string `json:"@timestamp"`
 	ErrorSeverity string `json:"error_severity"`
@@ -109,8 +105,6 @@ type seedRecord struct {
 
 var seedStart = time.Date(2026, 9, 5, 10, 0, 0, 0, time.UTC)
 
-// seedRecords builds a set covering every filter dimension, including records
-// that share a timestamp so the cursor's boundary handling is exercised.
 func seedRecords() []seedRecord {
 	severities := []string{"LOG", "ERROR", "FATAL", "WARNING"}
 	hosts := []string{"db-1.example.net", "db-2.example.net"}
@@ -120,8 +114,7 @@ func seedRecords() []seedRecord {
 	var out []seedRecord
 
 	for i := range 40 {
-		// Records come in pairs sharing a timestamp, so a cursor always has to
-		// carry boundary ids.
+		// Pairs share a timestamp, so a cursor always carries boundary ids.
 		ts := seedStart.Add(time.Duration(i/2) * time.Second)
 
 		r := seedRecord{
@@ -144,8 +137,7 @@ func seedRecords() []seedRecord {
 	return out
 }
 
-// queryID mimics the statement identifier PostgreSQL writes: a signed 64-bit
-// value past the float64 range of exact integers, negative as often as positive.
+// Past the float64 range of exact integers, negative as often as positive.
 func queryID(i int) int64 {
 	id := int64(4452854032459450605) + int64(i)*1000003
 	if i%2 == 1 {
@@ -223,8 +215,6 @@ func seed(ctx context.Context) error {
 	return seedMalformed(ctx)
 }
 
-// seedMalformed adds a second index behind the same pattern holding a record
-// whose delivery agent named the timestamp field something else.
 func seedMalformed(ctx context.Context) error {
 	return request(ctx, http.MethodPut,
 		"/"+malformedIndex+"/_doc/no-timestamp?refresh=true",
@@ -299,9 +289,6 @@ func testProviderWith(t *testing.T, batchSize int, mutate func(*config.LogStream
 	return p
 }
 
-// TestSelectorOnAnAnalyzedFieldNeedsItsKeywordField: an exact-match filter on a
-// field the store analyzed matches nothing until keyword_fields names the
-// field to filter on instead.
 func TestSelectorOnAnAnalyzedFieldNeedsItsKeywordField(t *testing.T) {
 	analyzed := testProviderWith(t, 10, func(sc *config.LogStreamConfig) {
 		sc.Selector = map[string]string{"service": testService}
@@ -385,9 +372,6 @@ func TestStreamKeepsInt64FieldsExact(t *testing.T) {
 	}
 }
 
-// TestStreamSkipsRecordsWithoutAUsableTimestamp: one document the pipeline
-// wrote without the mapped timestamp must not end the read of the whole
-// pattern.
 func TestStreamSkipsRecordsWithoutAUsableTimestamp(t *testing.T) {
 	p := testProvider(t, 7)
 
@@ -404,9 +388,6 @@ func TestStreamSkipsRecordsWithoutAUsableTimestamp(t *testing.T) {
 	}
 }
 
-// TestStreamPagesPastATimestampWiderThanTheBatch: records sharing a timestamp
-// are read past the skip list, so batch_size does not cap how many of them a
-// search can reach.
 func TestStreamPagesPastATimestampWiderThanTheBatch(t *testing.T) {
 	p := testProvider(t, 1)
 
@@ -417,8 +398,6 @@ func TestStreamPagesPastATimestampWiderThanTheBatch(t *testing.T) {
 	}
 }
 
-// TestStreamStopsAtMaxBoundaryIDs: the cap on the ids one cursor carries is
-// what ends a read of a timestamp too wide to page through.
 func TestStreamStopsAtMaxBoundaryIDs(t *testing.T) {
 	p := testProviderWith(t, 1, nil)
 	p.maxBoundaryIDs = 1
@@ -455,8 +434,7 @@ func TestStreamResumesFromCursorWithoutGapOrRepeat(t *testing.T) {
 	}
 }
 
-// TestPushdownOnlyNarrows is the guarantee the design rests on: what the store
-// filters out is exactly what a full scan would have dropped anyway.
+// The store must filter out only what a full scan would drop.
 func TestPushdownOnlyNarrows(t *testing.T) {
 	p := testProvider(t, 9)
 	fm := p.Fields(source.StreamPostgreSQL)
@@ -542,16 +520,12 @@ func TestCheckReportsMappingAndSample(t *testing.T) {
 		}
 	}
 
-	// malformedIndex sits behind the same pattern without the timestamp field,
-	// and the check reports that alongside the mapping of the other index.
+	// malformedIndex, behind the same pattern, has no timestamp field.
 	if res.Types["@timestamp"] != "date,unmapped" {
 		t.Errorf("timestamp indexed as %q, want date,unmapped", res.Types["@timestamp"])
 	}
 }
 
-// TestCheckOnEmptyIndexPatternReportsMissingFields: nothing matches the
-// pattern, and the check says so instead of leaving a silently empty search
-// behind.
 func TestCheckOnEmptyIndexPatternReportsMissingFields(t *testing.T) {
 	p := testProvider(t, 10)
 
@@ -581,8 +555,7 @@ func TestUnknownStream(t *testing.T) {
 	}
 }
 
-// TestTermsRunInTheStore: words-mode terms match whole words through the
-// analyzer of the message field.
+// Terms match whole words through the analyzer of the message field.
 func TestTermsRunInTheStore(t *testing.T) {
 	p := testProvider(t, 9)
 

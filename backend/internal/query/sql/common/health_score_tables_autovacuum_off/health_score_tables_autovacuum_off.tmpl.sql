@@ -1,19 +1,15 @@
--- Tables with autovacuum_enabled=false in reloptions. Inline detail for the
--- tables_with_autovacuum_off recommendation.
 SELECT
     n.nspname AS schema_name,
     c.relname AS table_name,
     array_to_string(c.reloptions, ', ') AS reloptions
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
--- Include TOAST tables ('t') so the list matches the per_table_metrics
--- counter in health_score.tmpl.sql, which scans relkind ('r','m','t').
+-- TOAST ('t') included to match per_table_metrics in health_score.tmpl.sql.
 WHERE c.relkind IN ('r', 'm', 't')
   AND c.reloptions IS NOT NULL
-  -- reloptions keeps the spelling the user typed (off/0/f/no), so the option
-  -- has to be parsed, not string-matched. CASE rather than a bare AND: the cast
-  -- must not reach other options (fillfactor=70 would fail), and AND does not
-  -- guarantee evaluation order.
+  -- reloptions keeps the user's spelling (off/0/f/no), so parse it. CASE, not a
+  -- bare AND: the cast must not reach other options (fillfactor=70 would fail)
+  -- and AND does not guarantee evaluation order.
   AND EXISTS (
       SELECT 1
       FROM pg_options_to_table(c.reloptions) o

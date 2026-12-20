@@ -20,7 +20,6 @@ type LeaderStorage interface {
 	UpdateLeaderHeartbeat(ctx context.Context, instanceID string) error
 }
 
-// Leader holds an advisory lock and emits heartbeats until the context is cancelled.
 type Leader struct {
 	storage    LeaderStorage
 	logger     *zap.Logger
@@ -38,7 +37,6 @@ func NewLeader(storage LeaderStorage, logger *zap.Logger) *Leader {
 	}
 }
 
-// Acquire blocks until the advisory lock is held or ctx is cancelled.
 func (l *Leader) Acquire(ctx context.Context) error {
 	leaderGauge.Set(0)
 
@@ -63,14 +61,12 @@ func (l *Leader) Acquire(ctx context.Context) error {
 	}
 }
 
-// Standalone marks the process as the leader without taking the lock, for
-// deployments with leader election off.
 func (l *Leader) Standalone() {
 	leaderGauge.Set(1)
 	l.logger.Info("autosnapshot: leader election disabled, running as single instance")
 }
 
-// RunHeartbeat writes heartbeat until ctx is done. Call after Acquire.
+// Call after Acquire.
 func (l *Leader) RunHeartbeat(ctx context.Context) {
 	ticker := time.NewTicker(heartbeatInterval)
 	defer ticker.Stop()
@@ -101,8 +97,7 @@ func (l *Leader) heartbeat(ctx context.Context) error {
 	return nil
 }
 
-// Release releases the advisory lock connection back to the pool; PostgreSQL
-// drops the session-level lock automatically when the connection closes.
+// PostgreSQL drops the session-level lock when the connection closes.
 func (l *Leader) Release() {
 	leaderGauge.Set(0)
 
@@ -120,7 +115,6 @@ func (l *Leader) Release() {
 	l.conn = nil
 }
 
-// InstanceID returns the leader instance identifier.
 func (l *Leader) InstanceID() string {
 	return l.instanceID
 }

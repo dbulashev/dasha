@@ -21,9 +21,8 @@ func TestCatalogByNameTracksRelations(t *testing.T) {
 	}
 }
 
-// A relation read twice — the same row seen again, or a re-read of the catalog —
-// must not make an unambiguous name look ambiguous, which would silently drop
-// every candidate on that table.
+// A relation read twice must not make an unambiguous name look ambiguous, which
+// would silently drop every candidate on that table.
 func TestCatalogByNameIgnoresRepeatedRelations(t *testing.T) {
 	cat := NewCatalog()
 	key := RelKey{Schema: "public", Name: "orders"}
@@ -40,9 +39,8 @@ func TestCatalogByNameIgnoresRepeatedRelations(t *testing.T) {
 	}
 }
 
-// A row cap can stop inside a relation, and what is left of it is not a smaller
-// truth but a wrong one: half an index list is what makes a candidate that
-// duplicates an existing index look new.
+// A row cap can stop inside a relation; half an index list makes a duplicate
+// candidate look new.
 func TestCatalogForgetDropsEveryTraceOfARelation(t *testing.T) {
 	cat := NewCatalog()
 	cut := RelKey{Schema: "public", Name: "orders"}
@@ -69,8 +67,7 @@ func TestCatalogForgetDropsEveryTraceOfARelation(t *testing.T) {
 		t.Error("the write counters of a forgotten relation must go with it")
 	}
 
-	// The name is shared, so forgetting one schema's table must leave the other
-	// resolvable rather than take the name down with it.
+	// The name is shared: the other schema's table must stay resolvable.
 	if got := cat.ByName["orders"]; !slices.Equal(got, []RelKey{kept}) {
 		t.Errorf("ByName[orders] = %v, want only %v", got, kept)
 	}
@@ -80,8 +77,7 @@ func TestCatalogForgetDropsEveryTraceOfARelation(t *testing.T) {
 	}
 }
 
-// The last relation of a name goes with it: a name mapping to nothing would make
-// every lookup answer "known, but empty".
+// A name mapping to nothing would make every lookup answer "known, but empty".
 func TestCatalogForgetDropsTheNameWithItsLastRelation(t *testing.T) {
 	cat := NewCatalog()
 	key := RelKey{Schema: "public", Name: "orders"}
@@ -127,9 +123,8 @@ func TestWorkloadCountsNotParsedByReason(t *testing.T) {
 	}
 }
 
-// pg_stat_user_tables is per-instance and is not replicated, so the read side of a
-// table only adds up once every host has been counted. A table read entirely on a
-// replica shows no index scans at all on the primary.
+// pg_stat_user_tables is per-instance: a table read entirely on a replica shows
+// no index scans on the primary.
 func TestCatalogAddWritesSumsEveryHost(t *testing.T) {
 	cat := NewCatalog()
 	orders := RelKey{Schema: "public", Name: "orders"}
@@ -169,7 +164,7 @@ func TestWorkloadMergeCombinesHosts(t *testing.T) {
 		Available: true,
 		Hosts:     []string{"replica-1"},
 	})
-	// A host without the extension is up and simply invisible here.
+	// A host without the extension is up but invisible.
 	w.Merge(Workload{NoStats: []string{"replica-2"}})
 
 	if len(w.Entries) != 2 {

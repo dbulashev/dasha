@@ -1,6 +1,5 @@
 import type { RouteLocationRaw } from 'vue-router'
 
-// Query report of one statement on one host.
 export function queryReportLink(
   cluster: string,
   host: string | null,

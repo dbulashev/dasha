@@ -29,8 +29,6 @@ func TestUsers_RecordLoginUpsertsAndStampsLastLogin(t *testing.T) {
 	first := *users[0].LastLoginAt
 	created := users[0].CreatedAt
 
-	// A second login updates the identity from the IdP and re-stamps last_login_at,
-	// without creating a second row or moving created_at.
 	require.NoError(t, s.RecordLogin(ctx, "alice@corp", "Alice Smith", "admin"))
 
 	users, err = s.ListUsers(ctx)
@@ -61,7 +59,6 @@ func TestUsers_TokenCountCountsOnlyNonRevoked(t *testing.T) {
 	require.Len(t, users, 1)
 	assert.Equal(t, 2, users[0].Tokens)
 
-	// The count tracks the same set the token lists return, so a revoked token drops out.
 	ok, err := s.RevokeAPIToken(ctx, "bob@corp", id)
 	require.NoError(t, err)
 	require.True(t, ok)
@@ -90,7 +87,6 @@ func TestAdminTokens_ListAllAndRevokeAnyOwner(t *testing.T) {
 	owners := []string{all[0].Subject, all[1].Subject}
 	assert.ElementsMatch(t, []string{"alice@corp", "bob@corp"}, owners)
 
-	// An admin revokes another owner's token — no subject filter applies.
 	ok, err := s.RevokeAPITokenByID(ctx, aliceID)
 	require.NoError(t, err)
 	assert.True(t, ok)
@@ -104,7 +100,6 @@ func TestAdminTokens_ListAllAndRevokeAnyOwner(t *testing.T) {
 	require.Len(t, all, 1)
 	assert.Equal(t, "bob@corp", all[0].Subject)
 
-	// With include_revoked the audit row reappears, but it still cannot authenticate.
 	all, err = s.ListAllAPITokens(ctx, true)
 	require.NoError(t, err)
 	require.Len(t, all, 2)
@@ -117,7 +112,6 @@ func TestAdminTokens_ListAllAndRevokeAnyOwner(t *testing.T) {
 	}
 	assert.Equal(t, 1, revoked, "exactly the revoked token carries revoked_at")
 
-	// Revoking again is a no-op: the row is already revoked.
 	ok, err = s.RevokeAPITokenByID(ctx, aliceID)
 	require.NoError(t, err)
 	assert.False(t, ok)

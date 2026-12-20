@@ -28,7 +28,6 @@ const (
 	bloatError             = "error"
 )
 
-// bloatHeapTypes are the TableType values pgstattuple_approx can read.
 var bloatHeapTypes = map[string]bool{"table": true, "materialized_view": true, "toast_table": true}
 
 type bloatUnavailable struct {
@@ -37,8 +36,7 @@ type bloatUnavailable struct {
 	Detail      string `json:"detail,omitempty"`
 }
 
-// bloatSkipped answers for relations pgstattuple_approx cannot read, without
-// calling it; nil when the table is unknown or is a heap.
+// nil when the table is unknown or is a heap.
 func bloatSkipped(d *apiclient.TableDescribe) *bloatUnavailable {
 	switch {
 	case d == nil || bloatHeapTypes[d.TableType]:
@@ -56,8 +54,6 @@ func bloatSkipped(d *apiclient.TableDescribe) *bloatUnavailable {
 	}
 }
 
-// bloatFailure classifies a failed bloat scan; nil for errors that belong in
-// bloat_error (auth, rate limit, transport).
 func describeTable(ctx context.Context, c *DashaClient, a describeTableArgs) tableSections {
 	schema := a.Schema
 	if schema == "" {
@@ -115,6 +111,7 @@ func describeTable(ctx context.Context, c *DashaClient, a describeTableArgs) tab
 	return out
 }
 
+// nil for errors that belong in bloat_error (auth, rate limit, transport).
 func bloatFailure(err error) *bloatUnavailable {
 	u := &bloatUnavailable{Unavailable: bloatError} //nolint:exhaustruct
 

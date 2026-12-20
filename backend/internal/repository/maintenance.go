@@ -235,7 +235,7 @@ func (p *PgxPool) getMaintenanceTransactionIdDanger(
 		freezeMaxAge = maxAgeRows[0].AutovacuumFreezeMaxAge
 	}
 
-	// Danger threshold: tables with less than 5% of max age remaining
+	// Danger: less than 5% of max age remaining.
 	dangerThreshold := freezeMaxAge / 20 //nolint:mnd
 
 	qStr, err := query.Get(serverVersion, enums.QueryMaintenanceTransactionIdDanger, nil)
@@ -319,8 +319,7 @@ const autovacuumScoresMinVersionNum = 190000
 
 var ErrAutovacuumScoresUnsupported = errors.New("pg_stat_autovacuum_scores requires PostgreSQL 19 or newer")
 
-// GetMaintenanceAutovacuumQueue reads pg_stat_autovacuum_scores of one
-// database, highest score first.
+// Highest score first.
 func (p *PgxPool) GetMaintenanceAutovacuumQueue(
 	ctx context.Context,
 	clusterName, instanceName, databaseName string,

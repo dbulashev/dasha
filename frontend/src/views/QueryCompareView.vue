@@ -8,11 +8,7 @@ import {
   getSnapshotsStatus,
   getPgssStatsResetTime,
 } from '@/api/gen/default/default'
-import type {
-  QueryCompareItem,
-  SnapshotListItem,
-  StatsResetTime,
-} from '@/api/models/index'
+import type { QueryCompareItem, SnapshotListItem, StatsResetTime } from '@/api/models/index'
 import { useClusterInfo } from '@/composables/useClusterInfo'
 import { DEFAULT_STATS_SOURCE, useStatsSource } from '@/composables/useStatsSource'
 import { useApiLoader } from '@/composables/useApiLoader'
@@ -54,10 +50,11 @@ watch(excludeUsers, (val) => {
 })
 
 const { items: availableUsers } = useApiLoader<string[]>(
-  () => getDatabaseUsers({
-    cluster_name: clusterName.value!,
-    instance: hostName.value!,
-  }),
+  () =>
+    getDatabaseUsers({
+      cluster_name: clusterName.value!,
+      instance: hostName.value!,
+    }),
   {
     deps: [clusterName, hostName],
     guard: () => !!clusterName.value && !!hostName.value,
@@ -92,32 +89,29 @@ const sortOptions = computed(() => [
 const snapshotTitle = (s: SnapshotListItem) =>
   `${fmtDateTime(s.CreatedAt)} · ${t(snapshotReasonI18nKey(s.Reason), s.Reason ?? 'manual')}`
 
-// A snapshot stored before per-database attribution names no database, so it
-// identifies a statement by queryid alone. Pairing it with a side that does
-// would match nothing; live statistics always count as the newer generation.
+// A snapshot from before per-database attribution identifies a statement by queryid
+// alone, so pairing it with an attributed side would match nothing. Live is always attributed.
 const isAttributed = (id: string | null) =>
-  id === null || (snapshotsList.value.find(s => s.Id === id)?.JsonVersion ?? 2) >= 2
+  id === null || (snapshotsList.value.find((s) => s.Id === id)?.JsonVersion ?? 2) >= 2
 
 const attributedA = computed(() => isAttributed(selectedA.value))
 const attributedB = computed(() => isAttributed(selectedB.value))
 
-// Refused by the API, and told here before the request goes out.
-const mixedGenerations = computed(() =>
-  selectedA.value !== null && attributedA.value !== attributedB.value,
+// Refused by the API; flagged before the request goes out.
+const mixedGenerations = computed(
+  () => selectedA.value !== null && attributedA.value !== attributedB.value,
 )
 
-// Two legacy sides still compare — instance-wide, the only reading they support.
+// Two legacy sides still compare, instance-wide only.
 const legacyCompare = computed(() => !attributedA.value && !attributedB.value)
 
 const statsSourceName = computed(() => statsSource.value || DEFAULT_STATS_SOURCE)
 
-// The extension a side was read through; live data uses the current one, an
-// unrecorded source is left blank.
+// Live uses the current extension; an unrecorded source is blank.
 const sideSource = (id: string | null) =>
-  id === null ? statsSource.value : snapshotsList.value.find(s => s.Id === id)?.StatsSource || ''
+  id === null ? statsSource.value : snapshotsList.value.find((s) => s.Id === id)?.StatsSource || ''
 
-// The two extensions number queryid differently: warned about, not refused —
-// each side's totals are still valid.
+// The extensions number queryid differently: warned about, not refused; totals stay valid.
 const mixedSources = computed(() => {
   const a = sideSource(selectedA.value)
   const b = sideSource(selectedB.value)
@@ -127,8 +121,7 @@ const mixedSources = computed(() => {
 
 const effectiveScope = computed(() => (legacyCompare.value ? 'instance' : scope.value))
 
-// Snapshots are host-wide, so each line says which databases it holds — and
-// which ones hold none, the sides that cannot be paired with the rest.
+// Snapshots are host-wide, so each line says which databases it holds and which hold none.
 const snapshotSubtitle = (s: SnapshotListItem) =>
   [
     snapshotCoverage(s.Databases) || t('snapshotNoAttribution'),
@@ -138,7 +131,7 @@ const snapshotSubtitle = (s: SnapshotListItem) =>
     .join(' · ')
 
 const selectorAItems = computed(() =>
-  snapshotsList.value.map(s => ({
+  snapshotsList.value.map((s) => ({
     value: s.Id,
     title: snapshotTitle(s),
     subtitle: snapshotSubtitle(s),
@@ -147,7 +140,7 @@ const selectorAItems = computed(() =>
 
 const selectorBItems = computed(() => {
   const live = { value: null as string | null, title: t('compare.liveData'), subtitle: '' }
-  const items = snapshotsList.value.map(s => ({
+  const items = snapshotsList.value.map((s) => ({
     value: s.Id as string | null,
     title: snapshotTitle(s),
     subtitle: snapshotSubtitle(s),
@@ -180,18 +173,17 @@ async function loadLivePgssReset() {
 
 const statsWindowUnknown = computed(() => t('compare.statsWindowUnknown'))
 
-// Span from the last pg_stat_statements reset to the moment the numbers were
-// taken — how much history each side covers, not how old the snapshot is.
+// Last pg_stat_statements reset to capture time: the history covered, not the snapshot's age.
 const statsWindowA = computed(() => {
   if (!selectedA.value) return ''
-  const snap = snapshotsList.value.find(s => s.Id === selectedA.value)
+  const snap = snapshotsList.value.find((s) => s.Id === selectedA.value)
   if (!snap) return ''
   return fmtWindow(snap.PgssStatsReset ?? undefined, snap.CreatedAt, t, statsWindowUnknown.value)
 })
 
 const statsWindowB = computed(() => {
   if (selectedB.value) {
-    const snap = snapshotsList.value.find(s => s.Id === selectedB.value)
+    const snap = snapshotsList.value.find((s) => s.Id === selectedB.value)
     if (!snap) return ''
     return fmtWindow(snap.PgssStatsReset ?? undefined, snap.CreatedAt, t, statsWindowUnknown.value)
   }
@@ -203,10 +195,10 @@ const filteredItems = computed(() => {
   if (!compareData.value) return []
   let items = compareData.value
   if (hideAbsentInA.value) {
-    items = items.filter(i => i.Left != null)
+    items = items.filter((i) => i.Left != null)
   }
   if (hideAbsentInB.value) {
-    items = items.filter(i => i.Right != null)
+    items = items.filter((i) => i.Right != null)
   }
   return items
 })
@@ -214,14 +206,19 @@ const filteredItems = computed(() => {
 const sortedItems = computed(() => {
   const field = compareSortFieldMap[sortBy.value].value
   return [...filteredItems.value].sort((a, b) => {
-    const va = (a.Left?.[field] as number | null | undefined) ?? (a.Right?.[field] as number | null | undefined) ?? 0
-    const vb = (b.Left?.[field] as number | null | undefined) ?? (b.Right?.[field] as number | null | undefined) ?? 0
+    const va =
+      (a.Left?.[field] as number | null | undefined) ??
+      (a.Right?.[field] as number | null | undefined) ??
+      0
+    const vb =
+      (b.Left?.[field] as number | null | undefined) ??
+      (b.Right?.[field] as number | null | undefined) ??
+      0
     return (vb as number) - (va as number)
   })
 })
 
-// A comparison covering a busy instance is well over a thousand cards; render
-// them in pages, the way the query report does.
+// A busy instance gives over a thousand cards, so render them in pages.
 const visibleCount = ref(prefs.pageSize)
 
 const visibleItems = computed(() => sortedItems.value.slice(0, visibleCount.value))
@@ -231,8 +228,8 @@ watch([sortBy, hideAbsentInA, hideAbsentInB, compareData, () => prefs.pageSize],
 })
 
 const totalCount = computed(() => compareData.value?.length ?? 0)
-const onlyInA = computed(() => compareData.value?.filter(i => i.Right == null).length ?? 0)
-const onlyInB = computed(() => compareData.value?.filter(i => i.Left == null).length ?? 0)
+const onlyInA = computed(() => compareData.value?.filter((i) => i.Right == null).length ?? 0)
+const onlyInB = computed(() => compareData.value?.filter((i) => i.Left == null).length ?? 0)
 const inBoth = computed(() => totalCount.value - onlyInA.value - onlyInB.value)
 
 const sqlDialogVisible = ref(false)
@@ -261,7 +258,6 @@ async function loadSnapshotsList() {
     return
   }
   try {
-    // Snapshots are host-wide: one holds every database of the instance.
     const res = await getSnapshots({
       cluster_name: clusterName.value,
       instance: hostName.value,
@@ -277,7 +273,6 @@ async function loadCompare() {
     compareData.value = null
     return
   }
-  // The API refuses this pair; saying so here spares the round trip.
   if (mixedGenerations.value) {
     compareData.value = null
     return
@@ -308,15 +303,19 @@ async function loadCompare() {
   }
 }
 
-watch([clusterName, hostName, databaseName], async () => {
-  clearError()
-  compareData.value = null
-  selectedA.value = null
-  selectedB.value = null
-  loadLivePgssReset()
-  await loadSnapshotsStatus()
-  await loadSnapshotsList()
-}, { immediate: true })
+watch(
+  [clusterName, hostName, databaseName],
+  async () => {
+    clearError()
+    compareData.value = null
+    selectedA.value = null
+    selectedB.value = null
+    loadLivePgssReset()
+    await loadSnapshotsStatus()
+    await loadSnapshotsList()
+  },
+  { immediate: true },
+)
 
 watch([selectedA, selectedB, excludeUsers, scope], () => {
   loadCompare()
@@ -345,11 +344,18 @@ watch([selectedA, selectedB, excludeUsers, scope], () => {
               density="compact"
               variant="outlined"
               hide-details
-              style="max-width: 260px;"
+              style="max-width: 260px"
             />
-            <v-tooltip v-if="statsWindowA && compareData" :text="t('compare.statsWindowHint', { ext: statsSourceName })" location="bottom" max-width="420">
+            <v-tooltip
+              v-if="statsWindowA && compareData"
+              :text="t('compare.statsWindowHint', { ext: statsSourceName })"
+              location="bottom"
+              max-width="420"
+            >
               <template #activator="{ props: tp }">
-                <span v-bind="tp" class="text-caption text-medium-emphasis">{{ t('compare.statsWindow') }}: {{ statsWindowA }}</span>
+                <span v-bind="tp" class="text-caption text-medium-emphasis"
+                  >{{ t('compare.statsWindow') }}: {{ statsWindowA }}</span
+                >
               </template>
             </v-tooltip>
           </v-col>
@@ -363,21 +369,38 @@ watch([selectedA, selectedB, excludeUsers, scope], () => {
               density="compact"
               variant="outlined"
               hide-details
-              style="max-width: 260px;"
+              style="max-width: 260px"
             />
-            <v-tooltip v-if="statsWindowB && compareData" :text="t('compare.statsWindowHint', { ext: statsSourceName })" location="bottom" max-width="420">
+            <v-tooltip
+              v-if="statsWindowB && compareData"
+              :text="t('compare.statsWindowHint', { ext: statsSourceName })"
+              location="bottom"
+              max-width="420"
+            >
               <template #activator="{ props: tp }">
-                <span v-bind="tp" class="text-caption text-medium-emphasis">{{ t('compare.statsWindow') }}: {{ statsWindowB }}</span>
+                <span v-bind="tp" class="text-caption text-medium-emphasis"
+                  >{{ t('compare.statsWindow') }}: {{ statsWindowB }}</span
+                >
               </template>
             </v-tooltip>
           </v-col>
         </v-row>
         <v-row dense align="center" class="mt-1">
           <v-col cols="auto">
-            <v-checkbox v-model="hideAbsentInA" :label="t('compare.hideAbsentA')" density="compact" hide-details />
+            <v-checkbox
+              v-model="hideAbsentInA"
+              :label="t('compare.hideAbsentA')"
+              density="compact"
+              hide-details
+            />
           </v-col>
           <v-col cols="auto">
-            <v-checkbox v-model="hideAbsentInB" :label="t('compare.hideAbsentB')" density="compact" hide-details />
+            <v-checkbox
+              v-model="hideAbsentInB"
+              :label="t('compare.hideAbsentB')"
+              density="compact"
+              hide-details
+            />
           </v-col>
           <v-col cols="auto">
             <v-select
@@ -387,7 +410,7 @@ watch([selectedA, selectedB, excludeUsers, scope], () => {
               density="compact"
               variant="outlined"
               hide-details
-              style="max-width: 200px;"
+              style="max-width: 200px"
             />
           </v-col>
           <v-col v-if="isLiveB" cols="auto">
@@ -401,12 +424,19 @@ watch([selectedA, selectedB, excludeUsers, scope], () => {
               multiple
               chips
               closable-chips
-              style="width: 350px;"
+              style="width: 350px"
             />
           </v-col>
           <v-spacer />
           <v-col v-if="compareData" cols="auto" class="text-caption text-medium-emphasis">
-            {{ t('compare.stats', { total: totalCount, both: inBoth, onlyA: onlyInA, onlyB: onlyInB }) }}
+            {{
+              t('compare.stats', {
+                total: totalCount,
+                both: inBoth,
+                onlyA: onlyInA,
+                onlyB: onlyInB,
+              })
+            }}
           </v-col>
         </v-row>
       </v-card-text>

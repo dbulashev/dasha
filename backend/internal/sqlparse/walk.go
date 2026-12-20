@@ -8,9 +8,6 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-// describe reduces a parse tree to the facts an index advisor uses. Everything
-// here is structural: no catalog is consulted, so an unqualified name stays
-// unqualified and an unattributable column stays unattributed.
 func describe(tree *pgast.ParseResult) Statement {
 	b := newBuilder()
 
@@ -71,8 +68,7 @@ func newBuilder() *builder {
 	}
 }
 
-// addTable keys on schema and name, not on the alias: a self-join names the same
-// relation twice, and a caller resolving names against the catalog wants it once.
+// Not keyed on the alias: a self-join names the same relation twice.
 func (b *builder) addTable(r Ref) {
 	k := refKey{r.Schema, r.Name}
 	if _, ok := b.seenTable[k]; ok {
@@ -109,15 +105,13 @@ func (b *builder) note(code string) {
 	b.stmt.Unsupported = append(b.stmt.Unsupported, code)
 }
 
-// scope is what a column name can refer to at one nesting level. Subqueries and
-// CTE bodies get their own; lookups walk outwards, which is how a correlated
-// subquery reaches the outer table.
+// Lookups walk outwards, which is how a correlated subquery reaches the outer table.
 type scope struct {
 	parent *scope
 	tables map[string]Ref
 	ctes   map[string]struct{}
 	items  int
-	only   *Ref // the single FROM item, when it is exactly one and it is a table
+	only   *Ref // set only when the sole FROM item is a table
 }
 
 func newScope(parent *scope) *scope {
@@ -150,9 +144,8 @@ func (s *scope) addTable(r Ref) {
 	s.only = nil
 }
 
-// addOpaque records a FROM item that resolves to nothing indexable — a CTE
-// reference, a subquery, a function scan. It still occupies a slot, so bare
-// columns in this scope can no longer be attributed to a single table.
+// A CTE, subquery or function scan still takes a slot, so bare columns no
+// longer have a single owner.
 func (s *scope) addOpaque() {
 	s.items++
 	s.only = nil
@@ -180,7 +173,6 @@ func (s *scope) resolve(qualifier string) (Ref, bool) {
 	return Ref{}, false
 }
 
-// sole returns the table a bare column must belong to, if there is only one.
 func (s *scope) sole() (Ref, bool) {
 	for cur := s; cur != nil; cur = cur.parent {
 		if cur.items == 0 {
@@ -220,8 +212,7 @@ func (b *builder) walkSelect(s *pgast.SelectStmt, parent *scope) {
 	sc := newScope(parent)
 	b.walkWith(s.GetWithClause(), sc)
 
-	// A set operation has no FROM of its own, and its ORDER BY addresses output
-	// columns rather than table columns — each arm is analyzed on its own.
+	// A set operation's ORDER BY addresses output columns, so only the arms are analyzed.
 	if s.GetLarg() != nil || s.GetRarg() != nil {
 		b.walkSelect(s.GetLarg(), sc)
 		b.walkSelect(s.GetRarg(), sc)
@@ -317,8 +308,7 @@ func (b *builder) walkMerge(s *pgast.MergeStmt, parent *scope) {
 	}
 }
 
-// walkWith registers every CTE name before walking any body, so that a recursive
-// CTE referring to itself is not mistaken for a table.
+// All names first, so a recursive CTE referring to itself is not taken for a table.
 func (b *builder) walkWith(w *pgast.WithClause, sc *scope) {
 	if w == nil {
 		return
@@ -351,8 +341,7 @@ func (b *builder) walkFrom(n *pgast.Node, sc *scope) {
 		sc.addOpaque()
 		b.walkStmt(f.RangeSubselect.GetSubquery(), sc)
 	default:
-		// Function scans, VALUES, TABLESAMPLE — nothing to index, but the slot is
-		// taken and bare columns are no longer unambiguous.
+		// Function scans, VALUES, TABLESAMPLE: nothing to index, but the slot is taken.
 		sc.addOpaque()
 		b.walkSubLinks(n, sc)
 	}
@@ -363,7 +352,7 @@ func (b *builder) addFromTable(rv *pgast.RangeVar, sc *scope) {
 		return
 	}
 
-	// A WITH name is written exactly like a table in FROM and is not one.
+	// A CTE name looks like a table in FROM.
 	if rv.GetSchemaname() == "" && sc.isCTE(rv.GetRelname()) {
 		sc.addOpaque()
 
@@ -388,8 +377,7 @@ func (b *builder) walkJoin(j *pgast.JoinExpr, sc *scope) {
 		return
 	}
 
-	// USING (a) names the column on both sides at once and writes no qualifier,
-	// so each side is attributed from its own FROM item.
+	// USING has no qualifier, so each side is attributed from its own FROM item.
 	left, lok := tableOfItem(j.GetLarg(), sc)
 	right, rok := tableOfItem(j.GetRarg(), sc)
 
@@ -424,8 +412,7 @@ func (b *builder) walkQual(n *pgast.Node, sc *scope) {
 	case *pgast.Node_SubLink:
 		b.walkSubLink(q.SubLink, sc, true)
 	default:
-		// CASE, a boolean function call, a row comparison: mentions a column, but
-		// no plain btree index on that column can serve it.
+		// CASE, a boolean function, a row comparison: no plain btree index serves it.
 		if hasColumnRef(n) {
 			b.note(ReasonExpressionPredicate)
 		}
@@ -447,9 +434,8 @@ func (b *builder) walkBool(e *pgast.BoolExpr, sc *scope) {
 		return
 	}
 
-	// OR and NOT: a column from one branch only helps when every branch is
-	// indexed, which step 1 does not evaluate. Subqueries inside the branches are
-	// still analyzed — their predicates are independent of the branching.
+	// Branch columns of OR/NOT are not evaluated; subqueries in the branches are,
+	// since their predicates do not depend on the branching.
 	if e.GetBoolop() == pgast.BoolExprType_OR_EXPR {
 		b.note(ReasonOrPredicate)
 	}
@@ -499,15 +485,13 @@ func (b *builder) walkAExpr(e *pgast.A_Expr, sc *scope) {
 		}
 	}
 
-	// Both sides: a subquery reads its own tables whichever operand it is, and
-	// walking only the right one would make (SELECT ...) < x contribute nothing.
+	// Both sides, or (SELECT ...) < x would contribute nothing.
 	b.walkSubLinks(e.GetLexpr(), sc)
 	b.walkSubLinks(e.GetRexpr(), sc)
 }
 
 func (b *builder) walkNullTest(t *pgast.NullTest, sc *scope) {
-	// IS NOT NULL is left out on purpose: it matches nearly the whole table on the
-	// columns people write it against, so it is not an equality in any useful sense.
+	// IS NOT NULL usually matches nearly the whole table, so it is not a filter.
 	if t == nil || t.GetNulltesttype() != pgast.NullTestType_IS_NULL {
 		return
 	}
@@ -517,17 +501,14 @@ func (b *builder) walkNullTest(t *pgast.NullTest, sc *scope) {
 	}
 }
 
-// walkSubLink analyzes a subquery. predicate says whether the subquery itself
-// stands in an AND-connected position: only then does its outer column count as
-// a filter. Reached from under an OR or a NOT, the subquery's own WHERE is still
-// worth reading, but the outer column is not.
+// Only with predicate (an AND-connected position) does the outer column count as
+// a filter; the subquery's own WHERE is read either way.
 func (b *builder) walkSubLink(sl *pgast.SubLink, sc *scope, predicate bool) {
 	if sl == nil {
 		return
 	}
 
-	// x IN (SELECT ...) probes the outer column by equality. The grammar leaves
-	// operName empty for IN and fills it for an explicit = ANY.
+	// The grammar leaves operName empty for IN and fills it for an explicit = ANY.
 	if predicate && sl.GetSubLinkType() == pgast.SubLinkType_ANY_SUBLINK {
 		op := lastName(sl.GetOperName())
 		if op == "" || isEqualOp(op) {
@@ -547,9 +528,7 @@ func (b *builder) walkSort(items []*pgast.Node, sc *scope) {
 			continue
 		}
 
-		// USING names an operator, and which direction it sorts in is a property of
-		// that operator, not of the grammar. Reading it as ascending would put a
-		// column into the key on a claim about ordering nothing here checked.
+		// The direction of USING belongs to the operator, which nothing here checks.
 		if sb.GetSortbyDir() == pgast.SortByDir_SORTBY_USING {
 			continue
 		}
@@ -587,8 +566,7 @@ func (b *builder) addUsage(sc *scope, c colRef, role Role, desc bool, seq int) {
 	} else if r, ok := sc.sole(); ok {
 		ref = r
 	}
-	// Otherwise Ref stays empty: with several tables in scope the owner of a bare
-	// column is a catalog question, and guessing it would invent an index.
+	// Otherwise Ref stays empty: guessing a bare column's owner would invent an index.
 
 	b.addUsageRef(ref, c.name, role, desc, seq)
 }
@@ -619,8 +597,6 @@ func refOf(rv *pgast.RangeVar) Ref {
 	}
 }
 
-// tableOfItem reports the table a JOIN side is, when that side is a plain table
-// rather than a nested join or a subquery.
 func tableOfItem(n *pgast.Node, sc *scope) (Ref, bool) {
 	rv := n.GetRangeVar()
 	if rv == nil {
@@ -704,10 +680,7 @@ func hasColumnRef(n *pgast.Node) bool {
 	return found
 }
 
-// visit walks a message tree generically, calling fn on each message; fn returns
-// false to stop the descent below it. Protobuf reflection is what makes it
-// possible to find one node type inside an expression without spelling out the
-// two hundred node types libpg_query can nest it under.
+// fn returns false to stop the descent below it.
 func visit(msg proto.Message, fn func(proto.Message) bool) {
 	if msg == nil {
 		return

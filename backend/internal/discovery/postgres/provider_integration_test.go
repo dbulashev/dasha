@@ -29,9 +29,8 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// newIntegrationProvider builds a provider pointed at the test container.
-// Every test filters on its own database prefix, so tests stay independent of
-// the databases other tests leave behind while they run.
+// Every test filters on its own database prefix, so tests do not see
+// databases other tests leave behind.
 func newIntegrationProvider(t *testing.T, extra map[string]any) *Provider {
 	t.Helper()
 
@@ -136,8 +135,7 @@ func TestDiscoverRespectsConnectPrivilege(t *testing.T) {
 		"REVOKE CONNECT ON DATABASE "+pgx.Identifier{"disco_priv_closed"}.Sanitize()+" FROM PUBLIC")
 	require.NoError(t, err)
 
-	// The probe role is not a superuser, so has_database_privilege() actually
-	// filters here — as the monitoring role would in a real cluster.
+	// The probe role is not a superuser, so has_database_privilege() actually filters.
 	p := newIntegrationProvider(t, map[string]any{
 		"db":   "^disco_priv_",
 		"user": "disco_probe",

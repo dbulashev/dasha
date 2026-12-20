@@ -7,10 +7,7 @@ import (
 	"github.com/dbulashev/dasha/internal/pat"
 )
 
-// RecordLogin upserts the principal and stamps last_login_at. Name and role are
-// refreshed from the identity provider on every login, so the row tracks the IdP
-// instead of drifting from it — the stored role is an audit trail, never the
-// source of truth for authorization.
+// The stored role is an audit trail, never the source of truth for authorization.
 func (s *Storage) RecordLogin(ctx context.Context, subject, name, role string) error {
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO users (subject, name, role, last_login_at)
@@ -28,9 +25,7 @@ func (s *Storage) RecordLogin(ctx context.Context, subject, name, role string) e
 	return nil
 }
 
-// ListUsers returns every principal that has signed in, most recent login first.
-// Tokens counts non-revoked tokens — the same set the token lists return — so the
-// number always matches the rows an administrator sees for that owner.
+// Tokens counts non-revoked tokens, matching the token lists.
 func (s *Storage) ListUsers(ctx context.Context) ([]pat.User, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.subject, u.name, u.role, u.created_at, u.last_login_at,

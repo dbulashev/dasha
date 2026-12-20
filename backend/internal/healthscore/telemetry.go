@@ -19,16 +19,14 @@ var (
 	fleetLast = registerFleetLastCollector(telemetry.Registry)
 )
 
-// fleetLastRun is what the last pass published.
 type fleetLastRun struct {
 	set                                         bool
 	duration, timestamp                         float64
 	total, withMetrics, sqlFallback, uncomputed int
 }
 
-// fleetLastCollector serves the last pass as one snapshot: passes run
-// concurrently, and separate gauges could reach a scrape half-updated, breaking
-// metrics + sql_fallback = total.
+// One snapshot, not separate gauges: passes run concurrently, and a half-updated
+// scrape would break metrics + sql_fallback = total.
 type fleetLastCollector struct {
 	mu   sync.Mutex
 	last fleetLastRun
@@ -94,8 +92,7 @@ func (c *fleetLastCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
-// recordFleetRun writes the outcome of a pass; the detailed breakdown stays in
-// the "fleet health: done" log line.
+// The detailed breakdown stays in the "fleet health: done" log line.
 func recordFleetRun(res FleetResult, plan fleetPlan) {
 	result := "complete"
 	if res.Incomplete {
@@ -116,10 +113,8 @@ func recordFleetRun(res FleetResult, plan fleetPlan) {
 	})
 }
 
-// fleetSplit divides the pass into instances prefiltered by metrics and those
-// that went without. A target whose prefilter request failed counts once: with
-// the datasource unavailable prefilter has already moved it to sqlOnly, otherwise
-// it sits in withMetrics.
+// A target whose prefilter request failed counts once: with the datasource
+// unavailable prefilter has already moved it to sqlOnly, otherwise it is in withMetrics.
 func fleetSplit(plan fleetPlan) (withMetrics, sqlFallback int) {
 	if plan.unavailable {
 		return plan.withMetrics, len(plan.sqlOnly)

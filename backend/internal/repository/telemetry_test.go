@@ -182,7 +182,6 @@ func TestPoolCollector(t *testing.T) {
 	}
 }
 
-// gather sums every metric family of reg over its label values.
 func gather(t *testing.T, reg *prometheus.Registry) map[string]float64 {
 	t.Helper()
 

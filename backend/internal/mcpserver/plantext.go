@@ -10,8 +10,6 @@ import (
 	"github.com/dbulashev/dasha/gen/apiclient"
 )
 
-// planTextOpts bounds one rendered tree: the length of a condition and the
-// children shown under one node.
 type planTextOpts struct {
 	condBytes int
 	childCap  int
@@ -19,8 +17,6 @@ type planTextOpts struct {
 
 var impliedModifiers = map[string]bool{"Inner": true, "Forward": true, "Plain": true, "Simple": true}
 
-// renderPlan prints a tree one node per line, EXPLAIN-like, with the node's
-// conditions and counters on the lines below it and its findings marked on it.
 func renderPlan(root apiclient.PlanNode, findings []apiclient.PlanFinding, o planTextOpts) string {
 	marks := map[string][]string{}
 	onPath := map[string]bool{}

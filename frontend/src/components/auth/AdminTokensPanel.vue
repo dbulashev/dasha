@@ -15,8 +15,7 @@ const error = ref<string | null>(null)
 const search = ref('')
 const showRevoked = ref(false)
 
-// Revoking someone else's token is irreversible and cannot be undone from the UI,
-// so it goes through an explicit confirmation naming the token and its owner.
+// Revoking is irreversible, so it asks for confirmation naming the token and its owner.
 const pending = ref<AdminPersonalAccessToken | null>(null)
 const revoking = ref(false)
 
@@ -29,8 +28,7 @@ const filtered = computed(() => {
 })
 
 // The global VDataTable default is itemsPerPage: -1 with the footer hidden; this
-// list spans every owner and grows unbounded, so it opts back into paging. The
-// revoked column only earns its width when revoked tokens are actually shown.
+// list is unbounded, so it pages. The revoked column shows only with revoked tokens.
 const headers = computed(() => [
   { title: t('admin.tokens.owner'), key: 'owner' },
   { title: t('pat.name'), key: 'name' },
@@ -157,7 +155,9 @@ onMounted(load)
     <v-card>
       <v-card-text>
         {{
-          pending ? t('admin.tokens.revokeConfirm', { name: pending.name, owner: pending.owner }) : ''
+          pending
+            ? t('admin.tokens.revokeConfirm', { name: pending.name, owner: pending.owner })
+            : ''
         }}
       </v-card-text>
       <v-card-actions>

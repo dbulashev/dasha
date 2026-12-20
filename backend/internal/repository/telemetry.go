@@ -29,8 +29,7 @@ const (
 	kindOther            = "other"
 )
 
-// SQLSTATEs of a server that turns the connection away: starting up or
-// shutting down, out of slots, or rejecting the credentials.
+// SQLSTATEs of a server that turns the connection away.
 const (
 	cannotConnectNowCode         = "57P03"
 	tooManyConnectionsCode       = "53300"
@@ -59,8 +58,7 @@ var (
 	clusterPools = registerPoolCollector(telemetry.Registry)
 )
 
-// ErrorKind reduces a query or connection error to a metric label. Neither the
-// SQL nor the message reaches it.
+// Neither the SQL nor the message reaches the label.
 //
 // A cancelled request is "canceled" even when it was cut off while connecting:
 // only a failed connection says the cluster is unreachable.
@@ -100,15 +98,12 @@ func ErrorKind(err error) string {
 	}
 }
 
-// PoolTracer is a pgx tracer that counts failed queries and connections by
-// ErrorKind and, optionally, times queries. It never reads the SQL or its
-// arguments.
+// Never reads the SQL or its arguments.
 type PoolTracer struct {
 	errors   *prometheus.CounterVec // labelled by kind only
 	duration prometheus.Observer    // nil: queries are not timed
 }
 
-// NewErrorTracer counts errors into errs, a vector labelled by kind only.
 func NewErrorTracer(errs *prometheus.CounterVec) *PoolTracer {
 	return &PoolTracer{errors: errs, duration: nil}
 }
@@ -156,9 +151,8 @@ func (t *PoolTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.Tr
 
 type batchEndKey struct{}
 
-// TraceBatchStart marks the batch so that it is counted once: when the batch
-// fails while being sent, pgx calls TraceBatchEnd from SendBatch and again from
-// Close of its results.
+// Marks the batch to count it once: when it fails while being sent, pgx calls
+// TraceBatchEnd from SendBatch and again from Close of its results.
 func (t *PoolTracer) TraceBatchStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceBatchStartData) context.Context {
 	return context.WithValue(t.start(ctx), batchEndKey{}, new(atomic.Bool))
 }
@@ -199,8 +193,7 @@ func countPoolBusy(pool *pgxpool.Pool) {
 	}
 }
 
-// poolCounters are the cumulative pgxpool statistics. A closed pool's go to
-// PgxPool.retired, so the process-wide sums never go back.
+// A closed pool's counters go to PgxPool.retired, so the process-wide sums never go back.
 type poolCounters struct {
 	emptyAcquires    int64
 	emptyAcquireWait time.Duration
@@ -217,9 +210,9 @@ type poolTotals struct {
 	pools, acquired, idle, constructing, maxConns int64
 }
 
-// retire keeps the counters of a pool about to be closed. Called under p.mu,
-// in the same critical section that drops the pool from p.pools: a scrape in
-// between would see the sums go back, which Prometheus takes for a reset.
+// Called under p.mu, in the same critical section that drops the pool from
+// p.pools: a scrape in between would see the sums go back, which Prometheus
+// takes for a reset.
 func (p *PgxPool) retire(pool *pgxpool.Pool) {
 	p.retired.add(pool.Stat())
 }
@@ -245,13 +238,12 @@ func (p *PgxPool) addPoolStats(t *poolTotals) {
 	}
 }
 
-// poolCollector sums the cluster pools of every PgxPool in the process. It
-// reports nothing until a PgxPool is created, so binaries that only link the
-// package do not expose empty pool metrics.
+// Reports nothing until a PgxPool is created, so binaries that only link the
+// package expose no empty pool metrics.
 //
-// The descriptors are fields, not package variables: the collector is
-// registered during package initialization, and Describe, called through an
-// interface, is invisible to Go's initialization order.
+// Descriptors are fields, not package variables: the collector is registered
+// during package initialization, and Describe, called through an interface, is
+// invisible to Go's initialization order.
 type poolCollector struct {
 	mu    sync.Mutex
 	repos []*PgxPool

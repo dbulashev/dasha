@@ -46,8 +46,6 @@ func mapQueryReport(t dto.QueryReport) serverhttp.QueryReport {
 	}
 }
 
-// usernamesPtr returns nil for an empty slice so the JSON field is rendered as null
-// (consistent with other nullable arrays in the API).
 func usernamesPtr(u []string) *[]string {
 	if len(u) == 0 {
 		return nil

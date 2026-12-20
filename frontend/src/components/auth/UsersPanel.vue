@@ -22,8 +22,8 @@ const filtered = computed(() => {
   )
 })
 
-// The global VDataTable default is itemsPerPage: -1 with the footer hidden; the
-// user list grows with every person who signs in, so it opts back into paging.
+// The global VDataTable default is itemsPerPage: -1 with the footer hidden;
+// this list grows with every sign-in, so it pages.
 const headers = computed(() => [
   { title: t('admin.users.subject'), key: 'subject' },
   { title: t('admin.users.name'), key: 'name' },

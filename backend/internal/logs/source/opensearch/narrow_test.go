@@ -14,8 +14,6 @@ import (
 
 const narrowIndex = "pg-logs-prod"
 
-// narrowProvider serves one stream whose mapping is already known, so Narrow
-// decides without asking the store.
 func narrowProvider(t *testing.T, types map[string][]string) *Provider {
 	t.Helper()
 
@@ -59,8 +57,7 @@ func TestNarrowFollowsTheMapping(t *testing.T) {
 	}
 }
 
-// A phrase sent to a keyword field matches no record, and a term sent to an
-// analyzed one loses the sign of a negative id: neither may be pushed down.
+// A term sent to an analyzed field loses the sign of a negative id.
 func TestNarrowDropsWhatTheMappingWouldSilentlyEmpty(t *testing.T) {
 	t.Parallel()
 
@@ -80,8 +77,6 @@ func TestNarrowDropsWhatTheMappingWouldSilentlyEmpty(t *testing.T) {
 	}
 }
 
-// One index of the pattern mapping the field as a keyword is enough: the phrase
-// matches nothing there, and the records it holds go missing.
 func TestNarrowDropsAPhraseOnAMixedMapping(t *testing.T) {
 	t.Parallel()
 
@@ -101,8 +96,6 @@ func TestNarrowDropsAPhraseOnAMixedMapping(t *testing.T) {
 	}
 }
 
-// A field mapped with index: false fails the whole search when queried, so
-// neither a phrase nor a term may go to it.
 func TestNarrowDropsWhatTheIndexCannotSearch(t *testing.T) {
 	t.Parallel()
 
@@ -162,7 +155,6 @@ func TestNarrowUsesTheKeywordOverrideOfTheQueryIDField(t *testing.T) {
 	}
 }
 
-// A term on a field the index does not hold matches nothing at all.
 func TestNarrowDropsAnUnmappedQueryIDField(t *testing.T) {
 	t.Parallel()
 
@@ -179,8 +171,6 @@ func TestNarrowDropsAnUnmappedQueryIDField(t *testing.T) {
 	}
 }
 
-// One index of the pattern not holding query_id is enough: a term sent there
-// matches nothing, and every record it holds goes missing.
 func TestNarrowDropsTheIDOnAPartlyUnmappedField(t *testing.T) {
 	t.Parallel()
 
@@ -230,8 +220,7 @@ func TestNarrowSendsTermsToAnAnalyzedField(t *testing.T) {
 	}
 }
 
-// Terms are the message filter itself: dropping some would widen the answer
-// past what the user asked for, so they go all together or not at all.
+// Dropping some terms would widen the answer past what the user asked for.
 func TestNarrowDropsEveryTermOnAMixedMapping(t *testing.T) {
 	t.Parallel()
 

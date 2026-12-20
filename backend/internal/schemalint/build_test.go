@@ -5,10 +5,8 @@ import (
 	"testing"
 )
 
-// seqRow builds a sequence whose raw values agree with the headroom it claims.
-// They must not disagree: an int4 owner makes 2147483647 the ceiling and the
-// headroom is recomputed from last_value against it (see effectiveHeadroom),
-// so a bigint maxvalue there would silently discard freePct.
+// Raw values must agree with freePct: for an int4 owner effectiveHeadroom
+// recomputes headroom from last_value, so a bigint maxvalue would discard freePct.
 func seqRow(schema, name string, freePct float64, ownedType string) SequenceRow {
 	const minValue = 1
 
@@ -58,7 +56,6 @@ func TestSequenceLevels_Thresholds(t *testing.T) {
 		{freePct: 100, found: false},
 	}
 
-	// A subtest per threshold: one broken boundary must not hide the others.
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("%.1f%% free", tt.freePct), func(t *testing.T) {
 			in := Inputs{Sequences: []SequenceRow{seqRow("public", "s", tt.freePct, "bigint")}}
@@ -98,7 +95,6 @@ func TestSequenceLevels_ConfiguredThresholdsOverrideDefaults(t *testing.T) {
 }
 
 func TestSequenceLevels_Int4OwnerRaisesOneStep(t *testing.T) {
-	// Same headroom, different owner column type.
 	bigint := findingsByCode(BuildReport(
 		Inputs{Sequences: []SequenceRow{seqRow("public", "s", 15, "bigint")}}, Config{}), CodeSequenceExhaustion)
 	int4 := findingsByCode(BuildReport(
@@ -114,8 +110,6 @@ func TestSequenceLevels_Int4OwnerRaisesOneStep(t *testing.T) {
 }
 
 func TestSequenceLevels_Int4OwnerCapsAtInt4Max(t *testing.T) {
-	// A bigint sequence owned by an int4 column: its own maxvalue leaves it
-	// looking untouched, but the column breaks at 2147483647.
 	row := SequenceRow{
 		Schema:          "public",
 		Object:          "s",
@@ -158,8 +152,6 @@ func TestSequences_UnreadableLastValueBecomesSkipNotFinding(t *testing.T) {
 		t.Fatalf("want one insufficient_privileges skip, got %+v", rep.Skipped)
 	}
 
-	// The count travels as a number: the sentence is built in the UI, in the
-	// user's language.
 	if rep.Skipped[0].Count != 1 {
 		t.Errorf("skip must carry how many objects were unreadable, got %d", rep.Skipped[0].Count)
 	}
@@ -168,8 +160,7 @@ func TestSequences_UnreadableLastValueBecomesSkipNotFinding(t *testing.T) {
 func TestRelationKeys_SplitsCodesAndKeepsNullableFlag(t *testing.T) {
 	in := Inputs{RelationKeys: []RelationKeyRow{
 		{Schema: "public", Object: "with_unique", HasUnique: true, UniqueNullable: true},
-		// No unique index at all: the query reports unique_nullable = true here
-		// too, since none of them is usable — there are none.
+		// The query reports unique_nullable = true even without any unique index.
 		{Schema: "public", Object: "no_key", UniqueNullable: true},
 	}}
 
@@ -189,8 +180,6 @@ func TestRelationKeys_SplitsCodesAndKeepsNullableFlag(t *testing.T) {
 		t.Fatalf("a table without any unique key → no_unique_key, got %+v", uk)
 	}
 
-	// The query reports "no usable unique index" as unique_nullable for such a
-	// table too; the flag only means something when one exists.
 	if uk[0].Params.UniqueNullable {
 		t.Error("a table with no unique index at all must not carry the nullable-index caveat")
 	}
@@ -274,8 +263,7 @@ func TestCollapsePartitions_MultiLevelFoldsToRootNotParent(t *testing.T) {
 			{Schema: "public", Object: "events_2026_01_a", RelKind: "r"},
 			{Schema: "public", Object: "events_2026_01_b", RelKind: "r"},
 		},
-		// Both are sub-partitions of an intermediate level; the map already
-		// resolves them to the root of the tree.
+		// Sub-partitions of events_2026_01; the map already resolves them to the root.
 		PartitionRoots: map[ObjectRef]ObjectRef{
 			{Schema: "public", Object: "events_2026_01"}:   root,
 			{Schema: "public", Object: "events_2026_01_a"}: root,
@@ -290,8 +278,6 @@ func TestCollapsePartitions_MultiLevelFoldsToRootNotParent(t *testing.T) {
 }
 
 func TestCollapsePartitions_WorstChildWins(t *testing.T) {
-	// Sequences do not collapse, so use a check that does: two partitions of the
-	// same table, one with a nullable unique index and one without.
 	root := ObjectRef{Schema: "public", Object: "events"}
 	in := Inputs{
 		RelationKeys: []RelationKeyRow{
@@ -376,7 +362,6 @@ func TestUUIDLikeColumns_AddressesTheColumn(t *testing.T) {
 }
 
 func TestUUIDLikeColumns_TwoColumnsOfOneTableStayApart(t *testing.T) {
-	// Collapsing by (code, table) alone would report one column and hide the other.
 	root := ObjectRef{Schema: "public", Object: "events"}
 	in := Inputs{
 		UUIDLikeColumns: []ColumnRow{
@@ -483,8 +468,6 @@ func TestInvalidConstraints_AddressTheConstraint(t *testing.T) {
 }
 
 func TestCollapsePartitions_KeepsConstraintsApart(t *testing.T) {
-	// Same defect on two constraints of two partitions: two findings on the
-	// root, not one.
 	root := ObjectRef{Schema: "public", Object: "events"}
 	in := Inputs{
 		InvalidConstrs: []ConstraintRow{
@@ -569,8 +552,6 @@ func TestCollapsePartitions_KeepsIndexPairsApart(t *testing.T) {
 		},
 	}
 
-	// Per-partition indexes carry distinct names, so they stay distinct rows on
-	// the root rather than collapsing into one and hiding a partition.
 	got := findingsByCode(BuildReport(in, Config{}), CodeBtreeOnArray)
 	if len(got) != 2 {
 		t.Fatalf("two differently named indexes → two findings, got %d: %+v", len(got), got)
@@ -681,7 +662,6 @@ func TestNotRun_CountsOnlyChecksThatShouldHaveRun(t *testing.T) {
 		{Code: CodeNoPrimaryKey, Reason: SkipError},
 		{Code: CodeSequenceExhaustion, Reason: SkipInsufficientPrivileges},
 		{Code: CodeUUIDInNonUUIDType, Reason: SkipUnsupportedVersion},
-		// Switched off on purpose — a decision, not a gap in coverage.
 		{Code: CodeRelationWithoutFk, Reason: SkipDisabled},
 	}}, Config{})
 

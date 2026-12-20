@@ -65,8 +65,8 @@ func (r *callRecord) lastStep() string {
 	return r.steps[len(r.steps)-1]
 }
 
-// budgetMiddleware sets the per-tool result budget for jsonResult and records
-// the outcome of every tools/call in stats and in the process metrics.
+// Sets the per-tool result budget for jsonResult and records every call in stats
+// and the process metrics.
 func budgetMiddleware(client *DashaClient, stats *toolStats) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -113,8 +113,7 @@ func contentBytes(r *mcp.CallToolResult) int {
 	return n
 }
 
-// sizeBuckets are the upper bounds of the result-size histogram; the last
-// bucket counts everything above the largest bound.
+// The last bucket counts everything above the largest bound.
 var sizeBuckets = [...]int{4 << 10, 16 << 10, 64 << 10, 256 << 10}
 
 var sizeBucketNames = [...]string{"le_4k", "le_16k", "le_64k", "le_256k", "over_256k"}

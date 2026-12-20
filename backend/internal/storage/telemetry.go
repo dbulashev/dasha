@@ -23,7 +23,6 @@ var (
 	storagePool = registerPoolCollector(telemetry.Registry)
 )
 
-// connect opens a pool whose failed queries are counted in dasha_storage_errors_total.
 func connect(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
@@ -41,11 +40,10 @@ func connect(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// poolCollector reports the service pool of the open Storage, nothing before
-// New. The DDL pool is left out: it only creates partitions and migrates.
+// Reports nothing before New; the DDL pool is left out.
 //
-// The descriptors are fields for the reason given on repository's collector:
-// package variables would still be nil when it is registered.
+// Descriptors are fields for the reason given on repository's collector:
+// package variables would still be nil at registration.
 type poolCollector struct {
 	pool atomic.Pointer[pgxpool.Pool]
 

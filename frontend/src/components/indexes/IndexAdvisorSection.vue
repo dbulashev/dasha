@@ -45,8 +45,7 @@ const unavailable = ref(false)
 // The report is slow, so switching database leaves an older request in flight.
 let reqId = 0
 
-// Same exclusion list the query report uses — same pg_stat_statements. It lives
-// in a store the two pages share, so it can change while this section is mounted.
+// Same exclusion list as the query report (same pg_stat_statements); the shared store can change while mounted.
 const excludedUsers = computed(() =>
   clusterName.value ? excludeUsersStore.getExcludeUsers(clusterName.value) : [],
 )
@@ -58,8 +57,7 @@ async function load(p = 1) {
   try {
     const pageSize = prefs.pageSize
     const excluded = excludedUsers.value
-    // No instance: pg_stat_statements is per-host and not replicated, so the
-    // endpoint reads every host of the cluster and ranks over their combined load.
+    // No instance: pg_stat_statements is per-host and not replicated, so the endpoint reads every host and ranks over their combined load.
     const res = await getIndexesAdvisor({
       cluster_name: clusterName.value,
       database: databaseName.value,
@@ -68,7 +66,7 @@ async function load(p = 1) {
       offset: (p - 1) * pageSize,
     })
     const body = assertOk<IndexAdvisorReport>(res)
-    if (myId !== reqId) return // superseded — leave state to the newer load
+    if (myId !== reqId) return
     unavailable.value = false
     candidates.value = body?.candidates ?? []
     notParsed.value = body?.not_parsed ?? []
@@ -94,19 +92,15 @@ async function load(p = 1) {
   }
 }
 
-// hostName is deliberately absent: the report covers the whole cluster, and
-// reloading it when the user switches host would refetch the same answer. The
-// exclusion list is watched by value: excluding a user changes which statements
-// the ranking sees, so keeping the old answer on screen would misattribute it.
+// hostName is absent on purpose: the report is cluster-wide. Exclusions are watched by value since they
+// change which statements the ranking sees.
 watch(
   [clusterName, databaseName, () => prefs.pageSize, () => excludedUsers.value.join('\n')],
   () => load(),
   { immediate: true },
 )
 
-// One table can carry several candidates, so the columns belong in the key.
-// JSON.stringify rather than join: an identifier may itself hold a comma, and two
-// rows sharing a key would share expansion state.
+// Columns belong in the key: one table can carry several candidates. JSON.stringify, not join: an identifier may hold a comma.
 function rowKey(item: IndexAdvisorCandidate) {
   return JSON.stringify([item.schema, item.table, item.columns, item.predicate])
 }
@@ -120,14 +114,13 @@ const headers = computed(() => [
   { title: t('indexes.advisor.evidence.header'), key: 'evidence', sortable: false },
 ])
 
-// Nothing looked at the plans on any candidate: the column would be a row of
-// dashes, and the reader would have to hover one to learn the feature is off.
+// Hidden when no candidate had its plans checked: the column would be all dashes.
 const showEvidence = computed(() =>
-  candidates.value.some(c => c.evidence?.state && c.evidence.state !== 'not_searched'),
+  candidates.value.some((c) => c.evidence?.state && c.evidence.state !== 'not_searched'),
 )
 
 const shownHeaders = computed(() =>
-  showEvidence.value ? headers.value : headers.value.filter(h => h.key !== 'evidence'),
+  showEvidence.value ? headers.value : headers.value.filter((h) => h.key !== 'evidence'),
 )
 
 const EVIDENCE_COLOR: Record<string, string> = {
@@ -143,8 +136,7 @@ function evidenceLabel(e?: IndexAdvisorEvidence): string {
   return t(`indexes.advisor.evidence.${e?.state === 'not_found' ? 'notFound' : 'notSearched'}`)
 }
 
-// "Looked and found nothing" and "never looked" are different answers, so each
-// state carries its own reading rather than a count the user has to interpret.
+// "Looked and found nothing" differs from "never looked"; each state gets its own reading, not a count.
 function evidenceHint(e?: IndexAdvisorEvidence): string {
   if (!e || e.state === 'not_searched') return t('indexes.advisor.evidence.notSearchedHint')
 
@@ -211,16 +203,11 @@ const pgssReadable = computed(() => summary.value == null || summary.value.pgss_
 // How much of the workload was read keeps an empty list from reading as "all fine".
 const showCoverage = computed(() => summary.value != null && summary.value.pgss_available)
 
-// Monitoring queries and statements an index already serves are outcomes, not
-// gaps: on a polled database they are most of the tally.
+// Monitoring queries and already-served statements are outcomes, not gaps; on a polled database they are most of the tally.
 const BENIGN_REASONS = new Set(['system_relation', 'already_indexed'])
-const hasRealGaps = computed(() =>
-  notParsed.value.some(n => !BENIGN_REASONS.has(n.reason_code)),
-)
+const hasRealGaps = computed(() => notParsed.value.some((n) => !BENIGN_REASONS.has(n.reason_code)))
 
-// Which hosts the answer rests on. A cluster-wide report that quietly read one
-// host of three is a different answer from one that read all of them, and the
-// candidate list alone cannot show the difference.
+// Which hosts the answer rests on: a cluster-wide report that read one host of three is a different answer.
 const analyzedHosts = computed(() => summary.value?.hosts ?? [])
 const hostsWithoutStats = computed(() => summary.value?.hosts_without_stats ?? [])
 
@@ -230,10 +217,8 @@ const hostsText = computed(() => {
   return t('indexes.advisor.hostsAnalyzed', { n: hosts.length, hosts: hosts.join(', ') })
 })
 
-// The headline: how much of the load the candidates touch, and how much of it
-// produced nothing. Everything else is evidence for these two numbers and lives
-// behind the toggle — an unfolded breakdown where eleven of fourteen entries are
-// Dasha's own monitoring queries buries the one line that is a real gap.
+// Headline: the share of load the candidates touch and the share that produced nothing. The rest is evidence
+// behind the toggle, so benign entries do not bury the real gap.
 const coverageText = computed(() => {
   const s = summary.value
   if (!s) return ''
@@ -255,21 +240,18 @@ const analyzedText = computed(() => {
 
 const detailsOpen = ref(false)
 
-// The report is cluster-wide, so a covered statement need not run on the host the
-// user has selected. Opening the query report there would ask an instance whose
-// pg_stat_statements has never seen this queryid, and the page would come back
-// empty for a statement the section just showed. Prefer the selected host when the
-// statement does run on it — least surprise — and otherwise take one it runs on.
+// The report is cluster-wide, so a covered statement may not run on the selected host, and the query report
+// there would come back empty (its pg_stat_statements never saw this queryid). Prefer the selected host if
+// the statement runs on it, otherwise one it runs on.
 function queryHost(q: IndexAdvisorCoveredQuery): string | undefined {
   const hosts = q.hosts ?? []
   if (hostName.value && hosts.includes(hostName.value)) return hostName.value
   return hosts[0] ?? hostName.value ?? undefined
 }
 
-// queryid, not search: the report is the top of each metric, and a covered
-// statement usually leads none of them. Host and queryid have to come from the
-// same observation — the two lists are folded independently, so the first of one
-// and the first of the other can name a pair no instance ever reported.
+// queryid, not search: a covered statement usually leads none of the top-of-metric lists. Host and queryid must
+// come from the same observation: the two lists are folded independently, so first-of-each can name a pair
+// no instance reported.
 function queryLink(q: IndexAdvisorCoveredQuery) {
   const host = queryHost(q)
   const byHost = q.query_id_by_host ?? {}
@@ -302,7 +284,9 @@ function showSql(q: IndexAdvisorCoveredQuery) {
       <v-icon start icon="mdi-lightbulb-on-outline" /><span>{{ t('indexes.advisor.title') }}</span>
       <v-tooltip :text="t('indexes.advisor.hint')" location="bottom" max-width="480">
         <template #activator="{ props }">
-          <v-icon v-bind="props" size="small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
+          <v-icon v-bind="props" size="small" color="medium-emphasis"
+            >mdi-help-circle-outline</v-icon
+          >
         </template>
       </v-tooltip>
       <v-spacer />
@@ -311,7 +295,13 @@ function showSql(q: IndexAdvisorCoveredQuery) {
       </span>
     </v-card-title>
     <v-card-text>
-      <v-alert type="info" variant="tonal" density="compact" class="mb-3" icon="mdi-information-outline">
+      <v-alert
+        type="info"
+        variant="tonal"
+        density="compact"
+        class="mb-3"
+        icon="mdi-information-outline"
+      >
         {{ t('indexes.advisor.disclaimer') }}
       </v-alert>
 
@@ -335,18 +325,28 @@ function showSql(q: IndexAdvisorCoveredQuery) {
         {{ t('indexes.advisor.catalogTruncated') }}
       </v-alert>
 
-      <v-alert v-if="unreachableHosts.length" type="warning" variant="tonal" density="compact" class="mb-3">
+      <v-alert
+        v-if="unreachableHosts.length"
+        type="warning"
+        variant="tonal"
+        density="compact"
+        class="mb-3"
+      >
         {{ t('indexes.advisor.unreachable', { hosts: unreachableHosts.join(', ') }) }}
       </v-alert>
 
-      <v-alert v-if="hostsWithoutStats.length" type="warning" variant="tonal" density="compact" class="mb-3">
+      <v-alert
+        v-if="hostsWithoutStats.length"
+        type="warning"
+        variant="tonal"
+        density="compact"
+        class="mb-3"
+      >
         {{ t('indexes.advisor.hostsWithoutStats', { hosts: hostsWithoutStats.join(', ') }) }}
       </v-alert>
 
       <template v-if="showCoverage">
-        <!-- Two numbers stay visible whatever else is folded: how much of the load
-             the candidates touch, and how much of it yielded nothing. Hiding the
-             second one is what would let an empty list read as "all is well". -->
+        <!-- Two numbers stay visible whatever else is folded; hiding the second would let an empty list read as "all is well". -->
         <v-alert
           :type="hasRealGaps ? 'warning' : undefined"
           :variant="hasRealGaps ? 'tonal' : 'text'"
@@ -365,7 +365,9 @@ function showSql(q: IndexAdvisorCoveredQuery) {
 
           <div v-if="detailsOpen" class="mt-1">
             <div v-if="hostsText">{{ hostsText }}</div>
-            <div>{{ analyzedText }}<template v-if="collapsedText">; {{ collapsedText }}</template></div>
+            <div>
+              {{ analyzedText }}<template v-if="collapsedText">; {{ collapsedText }}</template>
+            </div>
             <div v-for="n in notParsed" :key="n.reason_code" class="ml-2">
               {{ fmtInt(n.count) }} — {{ reasonText(n) }}
             </div>
@@ -383,11 +385,15 @@ function showSql(q: IndexAdvisorCoveredQuery) {
         show-expand
       >
         <template #item.table="{ item }">
-          <router-link :to="describeLink(item.schema, item.table)" class="text-decoration-none">{{ item.table }}</router-link>
+          <router-link :to="describeLink(item.schema, item.table)" class="text-decoration-none">{{
+            item.table
+          }}</router-link>
         </template>
         <template #item.columns="{ item }">
           <span class="text-mono">({{ item.columns.join(', ') }})</span>
-          <span v-if="item.predicate" class="text-mono text-medium-emphasis"> WHERE {{ item.predicate }}</span>
+          <span v-if="item.predicate" class="text-mono text-medium-emphasis">
+            WHERE {{ item.predicate }}</span
+          >
         </template>
         <template #item.weight_pct="{ item }">
           <div class="d-flex align-center ga-2">
@@ -430,26 +436,37 @@ function showSql(q: IndexAdvisorCoveredQuery) {
                   @click="copyToClipboard(item.ddl)"
                 />
               </div>
-              <pre class="sql-highlight sql-code text-mono text-body-2 mb-3" v-html="highlightSql(item.ddl)"></pre>
+              <pre
+                class="sql-highlight sql-code text-mono text-body-2 mb-3"
+                v-html="highlightSql(item.ddl)"
+              ></pre>
 
               <div v-if="item.warnings.length" class="mb-3">
-                <div v-for="w in item.warnings" :key="w.code" class="text-caption text-medium-emphasis d-flex ga-1">
+                <div
+                  v-for="w in item.warnings"
+                  :key="w.code"
+                  class="text-caption text-medium-emphasis d-flex ga-1"
+                >
                   <v-icon size="x-small" :color="WARNING_COLOR[w.code]">mdi-alert-outline</v-icon>
                   <span>{{ warningText(w) }}</span>
                 </div>
               </div>
 
               <div class="text-caption text-medium-emphasis mb-3">
-                {{ t('indexes.advisor.writeCost', {
-                  inserted: fmtCompact(item.writes.inserted),
-                  updated: fmtCompact(item.writes.updated),
-                  deleted: fmtCompact(item.writes.deleted),
-                  seq: fmtCompact(item.writes.seq_scans),
-                  idx: fmtCompact(item.writes.idx_scans),
-                }) }}
+                {{
+                  t('indexes.advisor.writeCost', {
+                    inserted: fmtCompact(item.writes.inserted),
+                    updated: fmtCompact(item.writes.updated),
+                    deleted: fmtCompact(item.writes.deleted),
+                    seq: fmtCompact(item.writes.seq_scans),
+                    idx: fmtCompact(item.writes.idx_scans),
+                  })
+                }}
               </div>
 
-              <div class="text-caption font-weight-medium mb-1">{{ t('indexes.advisor.coveredQueries') }}</div>
+              <div class="text-caption font-weight-medium mb-1">
+                {{ t('indexes.advisor.coveredQueries') }}
+              </div>
               <v-table density="compact">
                 <thead>
                   <tr>
@@ -463,7 +480,11 @@ function showSql(q: IndexAdvisorCoveredQuery) {
                 <tbody>
                   <tr v-for="q in item.covered_queries" :key="q.fingerprint">
                     <td>
-                      <router-link v-if="q.query_ids.length" :to="queryLink(q)" class="text-decoration-none text-mono">
+                      <router-link
+                        v-if="q.query_ids.length"
+                        :to="queryLink(q)"
+                        class="text-decoration-none text-mono"
+                      >
                         {{ q.query_ids.join(', ') }}
                       </router-link>
                       <span v-else class="text-mono">—</span>
@@ -484,8 +505,16 @@ function showSql(q: IndexAdvisorCoveredQuery) {
                     </td>
                     <td>
                       <div class="d-flex align-center">
-                        <code class="sql-highlight text-mono text-body-2 text-medium-emphasis" v-html="highlightSql(truncateSql(q.query))"></code>
-                        <v-btn size="small" variant="text" class="ml-1 flex-shrink-0" @click="showSql(q)">
+                        <code
+                          class="sql-highlight text-mono text-body-2 text-medium-emphasis"
+                          v-html="highlightSql(truncateSql(q.query))"
+                        ></code>
+                        <v-btn
+                          size="small"
+                          variant="text"
+                          class="ml-1 flex-shrink-0"
+                          @click="showSql(q)"
+                        >
                           {{ t('report.showSql') }}
                         </v-btn>
                       </div>
@@ -497,7 +526,12 @@ function showSql(q: IndexAdvisorCoveredQuery) {
           </tr>
         </template>
       </v-data-table>
-      <PaginationControls v-if="pgssReadable" :page="page" :has-more="hasMore" @update:page="load" />
+      <PaginationControls
+        v-if="pgssReadable"
+        :page="page"
+        :has-more="hasMore"
+        @update:page="load"
+      />
     </v-card-text>
 
     <SqlDialog v-model="sqlDialogVisible" :query-id="sqlDialogQueryId" :sql="sqlDialogText" />

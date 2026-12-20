@@ -7,11 +7,9 @@ import (
 	"strings"
 )
 
-// int4Max is the ceiling an int4 owner column imposes regardless of the
-// sequence's own maxvalue.
+// Ceiling an int4 owner column imposes regardless of the sequence's maxvalue.
 const int4Max = math.MaxInt32
 
-// SequenceRow is one row of the sequences_usage query.
 type SequenceRow struct {
 	Schema          string
 	Object          string
@@ -24,8 +22,7 @@ type SequenceRow struct {
 	OwnedColumnType string
 }
 
-// RelationKeyRow is one row of relations_without_key. Every row is a table
-// without a primary key — the query filters the rest out.
+// Every row is a table without a primary key; the query filters the rest out.
 type RelationKeyRow struct {
 	Schema         string
 	Object         string
@@ -33,20 +30,17 @@ type RelationKeyRow struct {
 	UniqueNullable bool
 }
 
-// SchemaPrivilegeRow is one row of public_create_privileges.
 type SchemaPrivilegeRow struct {
 	Schema string
 	Owner  string
 }
 
-// UnloggedRow is one row of unlogged_objects.
 type UnloggedRow struct {
 	Schema  string
 	Object  string
 	RelKind string
 }
 
-// ColumnRow is one row of uuid_like_columns.
 type ColumnRow struct {
 	Schema     string
 	Object     string
@@ -54,15 +48,12 @@ type ColumnRow struct {
 	ColumnType string
 }
 
-// RelationRow is a bare relation address — what the checks that only answer
-// "this table is in the list" return (relations_without_fk, _without_columns).
 type RelationRow struct {
 	Schema string
 	Object string
 }
 
-// NameRow is one row of unsafe_names: an object whose name needs quoting, or
-// collides with a reserved keyword, or both.
+// A name that needs quoting, is a reserved keyword, or both.
 type NameRow struct {
 	Schema   string
 	Object   string
@@ -70,8 +61,6 @@ type NameRow struct {
 	Reserved bool
 }
 
-// ConstraintRow is one row of the invalid-constraints query the FK Analysis page
-// already uses.
 type ConstraintRow struct {
 	Schema           string
 	Object           string
@@ -80,8 +69,7 @@ type ConstraintRow struct {
 	ReferencedTable  string
 }
 
-// PairRow is a defect stated as two objects of one relation: a foreign key whose
-// types disagree, two keys covering the same columns, two similar indexes.
+// A defect stated as two objects of one relation, e.g. two similar indexes.
 type PairRow struct {
 	Schema string
 	Object string
@@ -89,13 +77,11 @@ type PairRow struct {
 	Second string
 }
 
-// ObjectRef addresses a relation.
 type ObjectRef struct {
 	Schema string
 	Object string
 }
 
-// Inputs is everything the repository read for one database.
 type Inputs struct {
 	ServerVersionNum int
 	Sequences        []SequenceRow
@@ -112,15 +98,11 @@ type Inputs struct {
 	FkSimilar        []PairRow
 	IndexSimilar     []PairRow
 	BtreeOnArray     []PairRow
-	// PartitionRoots maps a partition to the root of its partition tree.
-	PartitionRoots map[ObjectRef]ObjectRef
-	// Skipped carries checks the repository could not run.
-	Skipped   []Skip
-	Truncated bool
+	PartitionRoots   map[ObjectRef]ObjectRef
+	Skipped          []Skip
+	Truncated        bool
 }
 
-// BuildReport turns raw rows into the finished report: findings with levels,
-// partitions rolled up, suppressed schemas dropped, deterministic order.
 func BuildReport(in Inputs, cfg Config) Report {
 	findings := make([]Finding, 0, len(in.Sequences)+len(in.RelationKeys)+len(in.Unlogged))
 
@@ -155,7 +137,6 @@ func BuildReport(in Inputs, cfg Config) Report {
 	}
 }
 
-// enabledCheck resolves a code to its registry entry, honouring the config.
 func enabledCheck(code string, cfg Config) (Check, bool) {
 	chk, ok := lookup(code)
 	if !ok || !cfg.enabled(chk) {
@@ -174,8 +155,7 @@ func fromSequences(rows []SequenceRow, cfg Config) []Finding {
 	var out []Finding
 
 	for _, r := range rows {
-		// A sequence whose last_value is hidden is reported as a skip, not as a
-		// healthy sequence — see sequencePrivilegeSkip.
+		// Reported as a skip by sequencePrivilegeSkip, not as healthy.
 		if !r.LastValueKnown {
 			continue
 		}
@@ -187,8 +167,7 @@ func fromSequences(rows []SequenceRow, cfg Config) []Finding {
 			continue
 		}
 
-		// An int4 owner column cannot be widened without a maintenance window,
-		// so the same headroom is worth more attention there.
+		// An int4 owner column cannot be widened without a maintenance window.
 		if isInt4(r.OwnedColumnType) {
 			level = raise(level)
 		}
@@ -215,11 +194,8 @@ func fromSequences(rows []SequenceRow, cfg Config) []Finding {
 	return out
 }
 
-// WorstSequenceUsage returns the largest consumed share (0..1) among the
-// sequences the role can actually read, and false when there is nothing to go
-// on. Feeds the health score, which needs one number rather than a report.
-// Sequences whose last_value is hidden are excluded: counting them as empty
-// would turn a missing privilege into a permanently healthy metric.
+// Largest consumed share, 0..1. Sequences with hidden last_value are excluded:
+// counting them as empty would turn a missing privilege into a healthy metric.
 func WorstSequenceUsage(rows []SequenceRow, cfg Config) (float64, bool) {
 	var (
 		worst float64
@@ -242,10 +218,8 @@ func WorstSequenceUsage(rows []SequenceRow, cfg Config) (float64, bool) {
 	return worst, known
 }
 
-// effectiveHeadroom recomputes the headroom against the ceiling that actually
-// applies. A bigint sequence owned by an int4 column overflows the column at
-// 2147483647 while its own maxvalue still looks nearly untouched, which would
-// otherwise report a sequence about to break the table as healthy.
+// A bigint sequence owned by an int4 column overflows the column at 2147483647
+// while its own maxvalue still looks nearly untouched.
 func effectiveHeadroom(r SequenceRow) (freePct float64, maxValue int64) {
 	if !isInt4(r.OwnedColumnType) || r.MaxValue <= int4Max {
 		return r.FreePct, r.MaxValue
@@ -270,9 +244,7 @@ func isInt4(columnType string) bool {
 	}
 }
 
-// sequencePrivilegeSkip reports sequences whose last_value the role cannot read.
-// Without it they would silently look 100% free — "not checked" must not read as
-// "clean".
+// Without it, sequences with unreadable last_value would look 100% free.
 func sequencePrivilegeSkip(rows []SequenceRow, cfg Config) []Skip {
 	if _, ok := enabledCheck(CodeSequenceExhaustion, cfg); !ok {
 		return nil
@@ -319,9 +291,7 @@ func fromRelationKeys(rows []RelationKeyRow, cfg Config) []Finding {
 			ObjectType: chk.ObjectType,
 			Schema:     r.Schema,
 			Object:     r.Object,
-			// Only meaningful when a unique index exists at all: it says none of
-			// them can serve as a REPLICA IDENTITY, so the advice must not point
-			// at "you already have one".
+			// Only with a unique index present: none of them can serve as REPLICA IDENTITY.
 			Params:       Params{UniqueNullable: r.HasUnique && r.UniqueNullable},
 			RelatedRoute: chk.RelatedRoute,
 		})
@@ -336,8 +306,7 @@ func fromSchemaPrivileges(rows []SchemaPrivilegeRow, serverVersionNum int, cfg C
 		return nil
 	}
 
-	// PG 15 revoked the open public schema. Before that it is the factory
-	// default — same exposure, but not something the owner chose.
+	// Before PG 15 the open public schema is the factory default, not the owner's choice.
 	level := LevelError
 	if serverVersionNum > 0 && serverVersionNum < 150000 {
 		level = LevelWarning
@@ -415,8 +384,6 @@ func fromUUIDLikeColumns(rows []ColumnRow, cfg Config) []Finding {
 	return out
 }
 
-// fromRelations covers the checks whose whole answer is "this relation is in the
-// list": there is nothing to measure, only the address.
 func fromRelations(rows []RelationRow, code string, cfg Config) []Finding {
 	chk, ok := enabledCheck(code, cfg)
 	if !ok {
@@ -439,9 +406,8 @@ func fromRelations(rows []RelationRow, code string, cfg Config) []Finding {
 	return out
 }
 
-// fromUnsafeNames splits one query into two codes. A name can be both a keyword
-// and unquotable; the keyword is the harder failure (statements that parse as
-// something else), so it wins and the object is reported once.
+// A name that is both a keyword and unquotable is reported once, as the keyword:
+// statements then parse as something else.
 func fromUnsafeNames(rows []NameRow, cfg Config) []Finding {
 	reserved, reservedEnabled := enabledCheck(CodeReservedWordInName, cfg)
 	unsafe, unsafeEnabled := enabledCheck(CodeUnsafeCharsInName, cfg)
@@ -458,11 +424,8 @@ func fromUnsafeNames(rows []NameRow, cfg Config) []Finding {
 			continue
 		}
 
-		// Unlike every other check this one spans relkinds: an index or a sequence
-		// with a keyword for a name is the same defect. Reporting it as a relation
-		// would point the client at a table page that has nothing to show for it,
-		// and the check's route — the tables page — is wrong there for the same
-		// reason, so the finding goes without one.
+		// This check spans relkinds; the tables route is wrong for an index or a
+		// sequence, so such findings go without a route.
 		objectType := objectTypeForRelKind(r.RelKind, chk.ObjectType)
 
 		route := chk.RelatedRoute
@@ -483,9 +446,7 @@ func fromUnsafeNames(rows []NameRow, cfg Config) []Finding {
 	return out
 }
 
-// objectTypeForRelKind names what a pg_class row actually is. Views and
-// materialized views stay relations — they are addressed like tables — so only
-// indexes and sequences, which are not, are separated out.
+// Views and materialized views stay relations: they are addressed like tables.
 func objectTypeForRelKind(relKind, fallback string) string {
 	switch relKind {
 	case "i", "I":
@@ -528,9 +489,8 @@ func fromInvalidConstraints(rows []ConstraintRow, cfg Config) []Finding {
 	return out
 }
 
-// fromPairs converts the checks whose finding is "these two things on this
-// relation disagree". The first name is what the finding is addressed by, so two
-// pairs on one table stay two rows through the partition rollup.
+// The first name addresses the finding, so two pairs on one table stay two rows
+// through the partition rollup.
 func fromPairs(rows []PairRow, code string, level Level, cfg Config) []Finding {
 	chk, ok := enabledCheck(code, cfg)
 	if !ok {
@@ -561,17 +521,12 @@ func fromPairs(rows []PairRow, code string, level Level, cfg Config) []Finding {
 	return out
 }
 
-// collapsePartitions folds findings on partitions into one finding on the root
-// table. One defect on a table partitioned by day would otherwise produce
-// hundreds of rows and drown the rest of the report.
 func collapsePartitions(findings []Finding, roots map[ObjectRef]ObjectRef) []Finding {
 	if len(findings) == 0 {
 		return findings
 	}
 
-	// What the finding is about within the relation is part of the key: two
-	// columns (or two constraints) of one table are two defects, and folding
-	// them together would report one and hide the other.
+	// Two columns or constraints of one table are two defects, not one.
 	type groupKey struct {
 		code   string
 		root   ObjectRef
@@ -622,16 +577,14 @@ func collapsePartitions(findings []Finding, roots map[ObjectRef]ObjectRef) []Fin
 	return out
 }
 
-// mergePartitionFinding keeps the worst child's numbers on the rolled-up row, so
-// collapsing never hides the partition closest to breaking.
+// Keeps the worst child's numbers, so the partition closest to breaking is not hidden.
 func mergePartitionFinding(base, child Finding, childIsPartition bool) Finding {
 	partitions := base.Params.Partitions
 	if childIsPartition {
 		partitions++
 	}
 
-	// Any nullable unique index in the tree makes the "you already have a unique
-	// index" advice unsafe for the whole table.
+	// One nullable unique index in the tree is enough for the whole table.
 	uniqueNullable := base.Params.UniqueNullable || child.Params.UniqueNullable
 
 	out := base
@@ -646,8 +599,6 @@ func mergePartitionFinding(base, child Finding, childIsPartition bool) Finding {
 	return out
 }
 
-// worseThan compares two findings of the same check: higher level first, then
-// the larger share of the resource consumed.
 func worseThan(a, b Finding) bool {
 	if levelRank(a.Level) != levelRank(b.Level) {
 		return levelRank(a.Level) < levelRank(b.Level)
@@ -664,8 +615,6 @@ func deref(v *float64) float64 {
 	return *v
 }
 
-// applySuppression drops findings in schemas the operator masked out. System
-// schemas are already excluded in SQL; this covers extension and tenant schemas.
 func applySuppression(findings []Finding, cfg Config) []Finding {
 	if len(cfg.IgnoreSchemas) == 0 {
 		return findings
@@ -684,8 +633,7 @@ func applySuppression(findings []Finding, cfg Config) []Finding {
 	return out
 }
 
-// sortFindings gives a stable order: errors first, then by check, then by
-// object. Pagination over an unstable order would repeat and drop rows.
+// Pagination over an unstable order would repeat and drop rows.
 func sortFindings(findings []Finding) {
 	slices.SortFunc(findings, func(a, b Finding) int {
 		if c := cmp.Compare(levelRank(a.Level), levelRank(b.Level)); c != 0 {
@@ -704,10 +652,8 @@ func sortFindings(findings []Finding) {
 			return c
 		}
 
-		// Several findings of one check can share an object — one per column,
-		// constraint or index. Without these the order between them would rest
-		// on the order the rows arrived in, and pagination would repeat or drop
-		// rows between requests.
+		// Several findings of one check can share an object: one per column,
+		// constraint or index.
 		if c := cmp.Compare(a.Params.Column, b.Params.Column); c != 0 {
 			return c
 		}
@@ -720,8 +666,7 @@ func sortFindings(findings []Finding) {
 			return c
 		}
 
-		// One index can be similar to two others: same object, same first index,
-		// different second. Without this the pair order is the row order.
+		// One index can be similar to two others.
 		return cmp.Compare(a.Params.OtherObject, b.Params.OtherObject)
 	})
 }

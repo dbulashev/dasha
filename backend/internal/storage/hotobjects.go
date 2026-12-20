@@ -13,9 +13,7 @@ import (
 	"github.com/dbulashev/dasha/internal/hotobjects"
 )
 
-// UpsertHotAnchors replaces the anchor slice of one cluster×host×database in a
-// single transaction. See upsertHotAnchorsTx for the mechanics; only non-indexed
-// columns are updated, so the writes stay HOT-eligible (see the DDL comment).
+// Only non-indexed columns are updated, so the writes stay HOT-eligible.
 func (s *Storage) UpsertHotAnchors(
 	ctx context.Context,
 	clusterName, instance, database string,
@@ -40,10 +38,6 @@ func (s *Storage) UpsertHotAnchors(
 	return nil
 }
 
-// upsertHotAnchorsTx replaces one host's anchor slice inside an existing
-// transaction: every current object is upserted with the same captured_at, then
-// rows that kept an older captured_at (objects that disappeared from the target
-// DB) are deleted.
 func upsertHotAnchorsTx(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -80,8 +74,7 @@ func upsertHotAnchorsTx(
 		return fmt.Errorf("storage: upsert hot anchors: %w", err)
 	}
 
-	// Anything not touched by this batch kept its old captured_at: the object
-	// is gone from the target database, so its anchor goes too.
+// Untouched rows kept their old captured_at: the object is gone from the target DB.
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM hot_anchor
 		WHERE cluster_name = $1 AND instance = $2 AND database = $3 AND captured_at < $4`,
@@ -92,8 +85,6 @@ func upsertHotAnchorsTx(
 	return nil
 }
 
-// GetHotAnchors returns the anchor slice of one cluster×host×database as a map
-// keyed by kind+schema+object for delta computation.
 func (s *Storage) GetHotAnchors(
 	ctx context.Context,
 	clusterName, instance, database string,
@@ -183,8 +174,7 @@ func (s *Storage) GetLatestHotWindows(
 	return ret, rows.Err()
 }
 
-// GetColdTables returns the cold tables of every database of one instance
-// whose latest snapshot is not older than since, and the configured window.
+// Cold tables of every database whose latest snapshot is not older than since.
 func (s *Storage) GetColdTables(ctx context.Context, clusterName, instance string, since time.Time) (hotobjects.ColdSets, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH cfg AS (
@@ -293,8 +283,6 @@ func unmarshalColdTables(raw []byte) ([]hotobjects.ColdTable, error) {
 	return out, nil
 }
 
-// GetHotAnchorsForObject returns one object's anchors across all hosts — the
-// working set of the live-percentile computation.
 func (s *Storage) GetHotAnchorsForObject(
 	ctx context.Context,
 	clusterName, database string,
@@ -331,7 +319,6 @@ func (s *Storage) GetHotAnchorsForObject(
 	return ret, rows.Err()
 }
 
-// InsertHotSnapshot stores one capture (meta row + top rows) atomically.
 func (s *Storage) InsertHotSnapshot(ctx context.Context, snap hotobjects.Snapshot) (uuid.UUID, error) {
 	if err := s.ensureHotPartitions(ctx, snap.CapturedAt); err != nil {
 		return uuid.Nil, err
@@ -356,13 +343,8 @@ func (s *Storage) InsertHotSnapshot(ctx context.Context, snap hotobjects.Snapsho
 	return id, nil
 }
 
-// InsertHotSnapshotWithAnchors stores one capture and advances every host's
-// anchor slice in the SAME transaction. Doing the two as separate transactions
-// (snapshot first, anchors after) would let a crash in between leave a stored
-// snapshot whose anchors never moved: the next run would then re-measure the
-// interval this snapshot already covers and double-count it. The anchors are
-// keyed by host instance → fresh cumulative rows and carry the snapshot's own
-// captured_at.
+// One transaction: with separate ones a crash in between would leave a snapshot whose
+// anchors never moved, and the next run would double-count its interval.
 func (s *Storage) InsertHotSnapshotWithAnchors(
 	ctx context.Context,
 	snap hotobjects.Snapshot,
@@ -397,8 +379,6 @@ func (s *Storage) InsertHotSnapshotWithAnchors(
 	return id, nil
 }
 
-// insertHotSnapshotTx writes the meta row and the top rows inside an existing
-// transaction.
 func insertHotSnapshotTx(ctx context.Context, tx pgx.Tx, snap hotobjects.Snapshot) (uuid.UUID, error) {
 	windows, err := json.Marshal(snap.Windows)
 	if err != nil {
@@ -462,9 +442,7 @@ func insertHotSnapshotTx(ctx context.Context, tx pgx.Tx, snap hotobjects.Snapsho
 	return id, nil
 }
 
-// GetHotSnapshot returns snapshot metadata for a cluster×database: the latest
-// one, or the exact capture when at is set (values come from
-// ListHotSnapshotDates). Returns nil when none.
+// at picks the exact capture (a value from ListHotSnapshotDates); nil when none.
 func (s *Storage) GetHotSnapshot(
 	ctx context.Context,
 	clusterName, database string,
@@ -516,8 +494,7 @@ func (s *Storage) GetHotSnapshot(
 	return &snap, nil
 }
 
-// GetHotSnapshotBefore returns the newest snapshot captured strictly before
-// the given time; nil when none. Feeds the previous-rank (trend) lookup.
+// Strictly before the given time; nil when none.
 func (s *Storage) GetHotSnapshotBefore(
 	ctx context.Context,
 	clusterName, database string,
@@ -549,8 +526,6 @@ func (s *Storage) GetHotSnapshotBefore(
 	return &snap, nil
 }
 
-// ListHotSnapshotDates returns capture timestamps available for the selector,
-// newest first.
 func (s *Storage) ListHotSnapshotDates(
 	ctx context.Context,
 	clusterName, database string,
@@ -581,8 +556,6 @@ func (s *Storage) ListHotSnapshotDates(
 	return ret, rows.Err()
 }
 
-// GetHotTop returns the stored top of one snapshot for a kind+class,
-// rank-ordered with limit/offset.
 func (s *Storage) GetHotTop(
 	ctx context.Context,
 	snapshotID uuid.UUID,
@@ -627,9 +600,6 @@ func (s *Storage) GetHotTop(
 	return ret, rows.Err()
 }
 
-// GetHotRanks returns rank by object for one snapshot+kind+class — a
-// single lookup that lets the API attach PrevRank without loading a second
-// full snapshot.
 func (s *Storage) GetHotRanks(
 	ctx context.Context,
 	snapshotID uuid.UUID,
@@ -665,7 +635,6 @@ func (s *Storage) GetHotRanks(
 	return ret, rows.Err()
 }
 
-// GetHotObjectHistory returns the days an object appeared in a stored top.
 func (s *Storage) GetHotObjectHistory(
 	ctx context.Context,
 	clusterName, database string,
@@ -711,9 +680,6 @@ func (s *Storage) GetHotObjectHistory(
 	return ret, rows.Err()
 }
 
-// LastHotSnapshotAt returns the newest capture time per cluster×database —
-// the daemon's debounce input (one query for all clusters, like
-// LastAutoSnapshotAt).
 func (s *Storage) LastHotSnapshotAt(ctx context.Context) (map[string]time.Time, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT cluster_name, database, MAX(captured_at)
@@ -742,16 +708,12 @@ func (s *Storage) LastHotSnapshotAt(ctx context.Context) (map[string]time.Time, 
 	return ret, rows.Err()
 }
 
-// DropHotPartitionsBefore removes hot-objects day partitions older than the
-// cutoff. The hot group has its own age-based retention, independent from the
-// size-based pgss retention.
+// Age-based retention, independent from the size-based pgss one.
 func (s *Storage) DropHotPartitionsBefore(ctx context.Context, cutoff time.Time) (int, error) {
 	return s.dropPartitionsBefore(ctx, hotPartitionedTables, cutoff)
 }
 
-// dropPartitionsBefore drops every day partition of the named parent tables
-// whose day is older than the cutoff and returns how many it dropped, also when
-// it stops on an error.
+// The count includes partitions dropped before an error.
 func (s *Storage) dropPartitionsBefore(ctx context.Context, parents []string, cutoff time.Time) (int, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.relname

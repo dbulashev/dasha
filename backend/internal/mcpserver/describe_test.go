@@ -118,8 +118,6 @@ func TestTableSections_BudgetShrinksThroughSectionsResult(t *testing.T) {
 	}
 }
 
-// describeBackend serves describe_table's five endpoints for a table of typ,
-// answering the bloat endpoint with bloatStatus.
 func describeBackend(t *testing.T, typ string, bloatStatus int, bloatCalls *atomic.Int32) string {
 	t.Helper()
 

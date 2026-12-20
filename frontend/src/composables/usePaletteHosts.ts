@@ -20,9 +20,8 @@ export type DigitNotice =
 type RoundResult = 'primary' | 'replica' | 'failed'
 
 /**
- * Roles of the current cluster's hosts for one opening of the palette, and the
- * digits they get. Only answers of this opening or ones still fresh by the
- * store's TTL count: a role remembered from before a failover gives no digit (D6).
+ * Only answers of this opening or ones still fresh by the store's TTL count: a
+ * role remembered from before a failover gives no digit.
  */
 export function usePaletteHosts(options: {
   cluster: Ref<string | null>
@@ -54,7 +53,9 @@ export function usePaletteHosts(options: {
     return loading.value && !expired.value ? 'loading' : 'failed'
   }
 
-  const roles = computed(() => options.hosts.value.map(h => ({ host: h.value, state: stateOf(h.value) })))
+  const roles = computed(() =>
+    options.hosts.value.map((h) => ({ host: h.value, state: stateOf(h.value) })),
+  )
   const assignment = computed<DigitAssignment>(() => assignDigits(roles.value))
 
   const digitOf = computed(() => {
@@ -88,7 +89,7 @@ export function usePaletteHosts(options: {
     }
     loading.value = true
     void Promise.allSettled(
-      hosts.map(async h => {
+      hosts.map(async (h) => {
         const info = await instanceInfoStore.ensure(cluster, h.value)
         if (id !== round) return
         results.set(h.value, info ? (info.InRecovery ? 'replica' : 'primary') : 'failed')
@@ -116,7 +117,10 @@ export function usePaletteHosts(options: {
   }
 
   const hostsComing = () =>
-    !!options.listLoading?.value && !!options.cluster.value && !options.hosts.value.length && !expired.value
+    !!options.listLoading?.value &&
+    !!options.cluster.value &&
+    !options.hosts.value.length &&
+    !expired.value
 
   function resolve(digit: number): boolean {
     if (hostsComing()) return false
@@ -127,7 +131,9 @@ export function usePaletteHosts(options: {
       notice.value = null
       options.onDigit(r.host)
     } else {
-      notice.value = r.problem ? { kind: 'problem', digit, problem: r.problem } : { kind: 'no-host', digit }
+      notice.value = r.problem
+        ? { kind: 'problem', digit, problem: r.problem }
+        : { kind: 'no-host', digit }
     }
     return true
   }
@@ -146,7 +152,7 @@ export function usePaletteHosts(options: {
   // The list may arrive or change while the palette is open (a stale cache is
   // refreshed on opening); sync so that new hosts never read as failed meanwhile.
   watch(
-    () => [options.cluster.value, ...options.hosts.value.map(h => h.value)].join('\n'),
+    () => [options.cluster.value, ...options.hosts.value.map((h) => h.value)].join('\n'),
     () => {
       if (active) poll()
     },
@@ -162,5 +168,17 @@ export function usePaletteHosts(options: {
 
   onScopeDispose(stop)
 
-  return { stateOf, assignment, digitOf, problem, loading, pendingDigit, notice, start, stop, press, cancelPending }
+  return {
+    stateOf,
+    assignment,
+    digitOf,
+    problem,
+    loading,
+    pendingDigit,
+    notice,
+    start,
+    stop,
+    press,
+    cancelPending,
+  }
 }

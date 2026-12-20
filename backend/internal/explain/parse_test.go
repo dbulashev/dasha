@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// TestParse_TextMatchesJSON is the acceptance test for the parsers: the same
-// statement logged in both formats has to yield the same tree, on every
-// supported version. A difference here is a parser bug, not a server one.
+// The same statement logged in both formats must yield the same tree; a
+// difference is a parser bug, not a server one.
 func TestParse_TextMatchesJSON(t *testing.T) {
 	for _, version := range versions {
 		for _, verbose := range []string{"verbose_off", "verbose_on"} {
@@ -40,8 +39,6 @@ func TestParse_TextMatchesJSON(t *testing.T) {
 	}
 }
 
-// TestParse_ShapeCorpusMatches holds every case the probe logged in both
-// formats to the same rule. The pair is named <case>.txt / <case>.json.
 func TestParse_ShapeCorpusMatches(t *testing.T) {
 	pairs := 0
 
@@ -93,8 +90,7 @@ func TestParse_ShapeCorpusMatches(t *testing.T) {
 	}
 }
 
-// compareNodes checks everything both formats state about a node. The measured
-// numbers are left out: the two fixtures are two runs of the same statement.
+// Measured numbers are left out: the two fixtures are two runs of the same statement.
 func compareNodes(t *testing.T, path string, text, js *Node) {
 	t.Helper()
 

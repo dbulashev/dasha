@@ -10,10 +10,8 @@ import (
 	"github.com/dbulashev/dasha/internal/sqlparse"
 )
 
-// The fixtures run real SQL through the real parser rather than hand-built
-// Statements. It costs a WASM module per test binary and buys the thing that
-// matters: the two packages are checked against each other, not against what
-// this file assumes the parser emits.
+// Real SQL through the real parser, so the two packages are checked against each
+// other and not against what this file assumes the parser emits.
 var testParser = sqlparse.New(sqlparse.Config{}) //nolint:gochecknoglobals // one WASM module per test binary
 
 const (
@@ -46,9 +44,7 @@ func entryCalls(t *testing.T, id int64, sql string, timeMs float64, calls int64)
 	}
 }
 
-// entryOn is the same statement as it arrives from one host of the cluster: the
-// text and the queryid are identical everywhere, only the counters and the host
-// differ.
+// The same statement from one host: text and queryid are identical everywhere.
 func entryOn(t *testing.T, host string, id int64, sql string, timeMs float64) WorkloadEntry {
 	t.Helper()
 
@@ -94,9 +90,8 @@ func nullableOrders() (Catalog, RelKey) {
 	return cat, orders
 }
 
-// ordersCatalog is one busy table with a primary key and nothing else indexed.
-// n_distinct is set so the columns rank unambiguously: created_at (90 000
-// distinct) > customer_id (5 000) > tenant_id (50) > status (4).
+// n_distinct ranks the columns unambiguously: created_at (90 000) > customer_id
+// (5 000) > tenant_id (50) > status (4).
 func ordersCatalog() Catalog {
 	cat := NewCatalog()
 	orders := RelKey{Schema: testSchema, Name: "orders"}
@@ -188,8 +183,6 @@ func TestBuildOrdersEqualityColumnsBySelectivity(t *testing.T) {
 	}
 }
 
-// Without statistics the order is the one the statement wrote, and the candidate
-// has to admit it rather than present a guess as a decision.
 func TestBuildKeepsStatementOrderWithoutStats(t *testing.T) {
 	cat := ordersCatalog()
 	orders := RelKey{Schema: testSchema, Name: "orders"}
@@ -349,7 +342,6 @@ func TestBuildStopsTheKeyAtAUniqueColumn(t *testing.T) {
 	}
 }
 
-// On a rare flag IS NULL belongs in the predicate of a partial index, not in the key.
 func TestBuildTurnsIsNullIntoAPartialPredicate(t *testing.T) {
 	cat, _ := nullableOrders()
 
@@ -390,7 +382,6 @@ func TestBuildKeepsASoftDeleteColumnOutOfTheIndex(t *testing.T) {
 	}
 }
 
-// Nothing to scan by leaves nothing to propose.
 func TestBuildDropsAStatementWithOnlyANullPredicate(t *testing.T) {
 	cat, _ := nullableOrders()
 
@@ -448,8 +439,6 @@ func TestBuildKeepsAnAntiJoinOutOfThePredicate(t *testing.T) {
 	}
 }
 
-// A predicate dropped for want of statistics leaves a wider index than asked for,
-// and the candidate has to admit it.
 func TestBuildWarnsWhenTheNullPredicateHasNoStats(t *testing.T) {
 	cat, orders := nullableOrders()
 
@@ -546,7 +535,6 @@ func TestBuildComparesPartialCandidatesAgainstExistingIndexes(t *testing.T) {
 	}
 }
 
-// Different predicates index different rows: the prefix merge must leave both.
 func TestBuildKeepsPartialAndPlainCandidatesApart(t *testing.T) {
 	cat, _ := nullableOrders()
 
@@ -577,8 +565,7 @@ func TestBuildKeepsPartialAndPlainCandidatesApart(t *testing.T) {
 	}
 }
 
-// The columns are there but behind another one, so the index serves nothing — worth
-// saying, since a rebuild may beat an addition.
+// The columns sit behind another one, so the index serves nothing; a rebuild may beat an addition.
 func TestBuildWarnsAboutIndexesHoldingTheSameColumns(t *testing.T) {
 	cat := ordersCatalog()
 
@@ -664,8 +651,7 @@ func TestBuildComparesTheEqualityPrefixAsASet(t *testing.T) {
 	})
 }
 
-// A partial index answers a narrower question, so it cannot stand in for a plain
-// one. Missing this is how an advisor goes quiet on a table that needs an index.
+// A partial index answers a narrower question, so it cannot stand in for a plain one.
 func TestBuildPartialAndInvalidIndexesDoNotCover(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -841,8 +827,7 @@ func TestBuildRollsPartitionUpToItsRoot(t *testing.T) {
 	}
 
 	// PostgreSQL rejects CREATE INDEX CONCURRENTLY on a partitioned table, so the
-	// root index is built invalid and the partitions are attached to it — the
-	// shape of the script is ddl_test's subject, here it only has to be that one.
+	// root index is built invalid and the partitions are attached to it.
 	if !strings.Contains(cand.DDL, `CREATE INDEX "events_tenant_id_idx" ON ONLY "public"."events"`) {
 		t.Errorf("DDL = %q, want an ON ONLY root index", cand.DDL)
 	}
@@ -856,8 +841,7 @@ func TestBuildRollsPartitionUpToItsRoot(t *testing.T) {
 	}
 }
 
-// pgpro_stats keys its view by planid as well, so one statement arrives as
-// several rows. They must weigh once.
+// pgpro_stats keys its view by planid as well, so one statement arrives as several rows.
 func TestBuildCollapsesRowsSharingAFingerprint(t *testing.T) {
 	first := entry(t, 1, `SELECT * FROM orders WHERE tenant_id = $1`, 600)
 	second := entry(t, 2, `SELECT * FROM orders WHERE tenant_id = $1`, 400)
@@ -902,8 +886,6 @@ func TestBuildRefusesAmbiguousNames(t *testing.T) {
 	}
 }
 
-// A bare column in a join is the parser's open question; the catalog answers it
-// when exactly one of the tables has that column.
 func TestBuildResolvesBareColumnsThroughTheCatalog(t *testing.T) {
 	cat := ordersCatalog()
 	customers := RelKey{Schema: testSchema, Name: "customers"}
@@ -943,9 +925,8 @@ func TestBuildRefusesColumnsTwoTablesShare(t *testing.T) {
 
 	rep := Build(w, cat, Config{}) //nolint:exhaustruct
 
-	// The statement still yields a candidate from its join columns, so it is not
-	// counted as unproductive — the invariant under test is only that the column
-	// nobody can attribute never reaches a key.
+	// The statement still yields a candidate from its join columns; the point is
+	// that the column nobody can attribute never reaches a key.
 	for _, cand := range rep.Candidates {
 		if slices.Contains(cand.Columns, "tenant_id") {
 			t.Errorf("both tables have tenant_id; attributing it is a guess: %+v", cand)
@@ -953,8 +934,6 @@ func TestBuildRefusesColumnsTwoTablesShare(t *testing.T) {
 	}
 }
 
-// When ambiguity is the only thing standing between a statement and a candidate,
-// it is what the report has to say about it.
 func TestBuildReportsAmbiguousColumnWhenNothingElseSurvives(t *testing.T) {
 	cat := ordersCatalog()
 	archive := RelKey{Schema: testSchema, Name: "orders_archive"}
@@ -1149,10 +1128,8 @@ func TestBuildRanksByWeightAndCaps(t *testing.T) {
 	}
 }
 
-// A statement running on three hosts is one statement with three sources, and the
-// candidate for it has to be weighed by what the cluster spends on it. Reading one
-// host would rank it a third as heavy, which is how the advisor comes to recommend
-// the wrong index first.
+// One statement on three hosts is weighed by what the cluster spends on it;
+// reading one host would rank it a third as heavy.
 func TestBuildSumsOneStatementAcrossHosts(t *testing.T) {
 	const sql = `SELECT id FROM orders WHERE tenant_id = $1 AND customer_id = $2`
 
@@ -1194,11 +1171,9 @@ func TestBuildSumsOneStatementAcrossHosts(t *testing.T) {
 	}
 }
 
-// Same statement, different identifiers: hosts that resolve the name to different
-// relations — or run different major versions — jumble it to different queryids.
-// The folded lists can no longer say which host answered with which, so the pairing
-// is carried separately; a client that guesses it links a host to an identifier
-// that instance has never heard of.
+// Hosts that resolve the name to different relations, or run different major
+// versions, get different queryids for one statement. The folded lists cannot say
+// which host answered with which, so the pairing is carried separately.
 func TestBuildKeepsEachQueryIDWithItsHost(t *testing.T) {
 	const sql = `SELECT id FROM orders WHERE tenant_id = $1 AND customer_id = $2`
 
@@ -1215,7 +1190,7 @@ func TestBuildKeepsEachQueryIDWithItsHost(t *testing.T) {
 		t.Errorf("QueryIDByHost = %v, want %v", covered.QueryIDByHost, want)
 	}
 
-	// The flat list stays what it was — both identifiers, for display.
+	// The flat list keeps both identifiers, for display.
 	if got := len(covered.QueryIDs); got != 2 {
 		t.Errorf("QueryIDs = %v, want both identifiers", covered.QueryIDs)
 	}
@@ -1237,8 +1212,7 @@ func TestBuildKeepsTheFullestStatementText(t *testing.T) {
 	}
 }
 
-// An unread host is workload the advisor never saw, and the report has to say so:
-// the candidate list is incomplete by exactly that much, not merely shorter.
+// An unread host is workload the advisor never saw; the report has to say so.
 func TestBuildReportsUnreachableHosts(t *testing.T) {
 	w := workloadOf(entryOn(t, "primary", 1,
 		`SELECT id FROM orders WHERE tenant_id = $1 AND customer_id = $2`, 1000))
@@ -1252,8 +1226,7 @@ func TestBuildReportsUnreachableHosts(t *testing.T) {
 		t.Errorf("UnreachableHosts = %v, want %v sorted", rep.UnreachableHosts, want)
 	}
 
-	// A host that answers but keeps no statistics is neither analyzed nor
-	// unreachable, and collapsing it into either would misstate what happened.
+	// A host that answers but keeps no statistics is neither analyzed nor unreachable.
 	if want := []string{"replica-3"}; !slices.Equal(rep.Summary.HostsWithoutStats, want) {
 		t.Errorf("HostsWithoutStats = %v, want %v", rep.Summary.HostsWithoutStats, want)
 	}

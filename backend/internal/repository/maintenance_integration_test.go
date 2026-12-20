@@ -66,7 +66,6 @@ func TestGetMaintenanceTransactionIdDanger(t *testing.T) {
 
 	result, err := p.getMaintenanceTransactionIdDanger(ctx, vNum, pool)
 	require.NoError(t, err)
-	// Fresh DB should have no tables in danger — just verify SQL executes
 	assert.NotNil(t, result)
 }
 
@@ -104,8 +103,7 @@ func TestGetMaintenanceAutovacuumSummary(t *testing.T) {
 	}
 }
 
-// The acceptance criterion of FR-3, word for word. Both counts are read in one
-// transaction with a stats snapshot, so autovacuum cannot move them apart.
+// Both counts are read in one transaction with a stats snapshot, so autovacuum cannot move them apart.
 func TestGetMaintenanceAutovacuumSummary_MatchesScores(t *testing.T) {
 	t.Parallel()
 	pool := testinfra.IsolatePool(t)

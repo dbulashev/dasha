@@ -16,7 +16,6 @@ import (
 
 const defaultSchemaLintLimit = 100
 
-// GetSchemaLint serves the structural-defect report for one database.
 func (s *Handlers) GetSchemaLint(
 	ctx context.Context,
 	req serverhttp.GetSchemaLintRequestObject,
@@ -31,9 +30,7 @@ func (s *Handlers) GetSchemaLint(
 		return nil, fmt.Errorf("GetSchemaLint | %w", err)
 	}
 
-	// Filters narrow what is returned, never what was counted: the summary is the
-	// answer to "what is the state of this schema", and a level filter is a way to
-	// read it, not a different question.
+	// Filters narrow what is returned, never the summary counts.
 	findings := filterSchemaLintFindings(report.Findings, req.Params)
 	total := len(findings)
 
@@ -54,7 +51,6 @@ func (s *Handlers) GetSchemaLint(
 	}, nil
 }
 
-// GetSchemaLintSummary serves the per-database counts for one instance.
 func (s *Handlers) GetSchemaLintSummary(
 	ctx context.Context,
 	req serverhttp.GetSchemaLintSummaryRequestObject,
@@ -148,8 +144,8 @@ func schemaLintFinding(f schemalint.Finding) serverhttp.SchemaLintFinding {
 	return out
 }
 
-// schemaLintParams leaves absent every field this finding's wording does not
-// quote, so a client never has to guess whether a zero is a value or a default.
+// Fields the finding's wording does not quote stay absent, so a zero is always
+// a real value.
 func schemaLintParams(p schemalint.Params) (serverhttp.SchemaLintFindingParams, bool) {
 	out := serverhttp.SchemaLintFindingParams{
 		UsedPct:   p.UsedPct,

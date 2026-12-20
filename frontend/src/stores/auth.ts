@@ -37,8 +37,11 @@ export function isSafeReturnUrl(url: string): boolean {
   if (!url.startsWith('/') || url.startsWith('//') || url.startsWith('/\\')) return false
   try {
     const parsed = new URL(url, window.location.origin)
-    return parsed.origin === window.location.origin &&
-      parsed.pathname.startsWith(appBasePath()) && !parsed.pathname.startsWith(appURL('/auth/'))
+    return (
+      parsed.origin === window.location.origin &&
+      parsed.pathname.startsWith(appBasePath()) &&
+      !parsed.pathname.startsWith(appURL('/auth/'))
+    )
   } catch {
     return false
   }
@@ -58,9 +61,8 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => mode.value === AuthInfoMode.none || user.value !== null)
   const requiresLogin = computed(() => mode.value !== AuthInfoMode.none && !user.value)
 
-  // Admin-equivalent access: the no-RBAC modes (none/token) grant the single
-  // operator full access; under OIDC only the mapped admin role does. Used to
-  // gate admin-only actions.
+  // The no-RBAC modes (none/token) grant the single operator full access; under
+  // OIDC only the admin role does.
   const isAdmin = computed(
     () =>
       mode.value === AuthInfoMode.none ||
@@ -68,19 +70,15 @@ export const useAuthStore = defineStore('auth', () => {
       user.value?.role === 'admin',
   )
 
-  // Whether the signed-in user may manage personal access tokens: the feature
-  // must be available (pat_enabled) and the user's role must clear
-  // auth.pat_min_role. Combined client-side because /api/auth/info answers
-  // before login and carries no caller identity; the server enforces the same
-  // rule on token creation.
+  // Combined client-side because /api/auth/info answers before login and carries
+  // no caller identity; the server enforces the same rule on token creation.
   const canManageTokens = computed(
     () => patEnabled.value && (patMinRole.value === 'viewer' || user.value?.role === 'admin'),
   )
 
-  // Whether the user may administer other people's tokens and see the user list.
   // Narrower than isAdmin: the server serves these endpoints only to an
   // interactive OIDC admin (a static/personal token is refused), and the user
-  // list is only populated by SSO sign-ins. patEnabled also tells us the
+  // list is only populated by SSO sign-ins. patEnabled also implies the
   // api_tokens table exists, so the endpoints will not 500.
   const canAdminTokens = computed(
     () => patEnabled.value && mode.value === AuthInfoMode.oidc && user.value?.role === 'admin',
@@ -173,5 +171,24 @@ export const useAuthStore = defineStore('auth', () => {
     window.location.href = appBasePath()
   }
 
-  return { mode, oidcLoginUrl, user, initialized, isAuthenticated, requiresLogin, isAdmin, enableQueryStatsReset, patEnabled, patMinRole, activityWindowMinutes, canManageTokens, canAdminTokens, init, doLoginRedirect, handleUnauthorized, consumeReturnUrl, logout }
+  return {
+    mode,
+    oidcLoginUrl,
+    user,
+    initialized,
+    isAuthenticated,
+    requiresLogin,
+    isAdmin,
+    enableQueryStatsReset,
+    patEnabled,
+    patMinRole,
+    activityWindowMinutes,
+    canManageTokens,
+    canAdminTokens,
+    init,
+    doLoginRedirect,
+    handleUnauthorized,
+    consumeReturnUrl,
+    logout,
+  }
 })

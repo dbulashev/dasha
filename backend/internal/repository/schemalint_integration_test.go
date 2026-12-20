@@ -17,8 +17,7 @@ import (
 	"github.com/dbulashev/dasha/internal/testinfra"
 )
 
-// seedSchemaLintDefects plants one instance of every defect the stage-1 checks
-// look for. Returns the server version so version-gated assertions can adapt.
+// Plants one defect for each of the stage-1 checks.
 func seedSchemaLintDefects(ctx context.Context, t *testing.T, pool *pgxpool.Pool, vNum int) {
 	t.Helper()
 
@@ -30,7 +29,6 @@ func seedSchemaLintDefects(ctx context.Context, t *testing.T, pool *pgxpool.Pool
 		// A unique index but no primary key, and the unique column is nullable —
 		// the case where "you already have a unique index" is wrong advice.
 		`CREATE TABLE lint_test.no_pk (id int UNIQUE, val text)`,
-		// Neither a primary key nor any unique index.
 		`CREATE TABLE lint_test.no_key (val text)`,
 		`CREATE UNLOGGED TABLE lint_test.scratch (id int PRIMARY KEY)`,
 		// A partitioned table without a key: one defect, three partitions.
@@ -44,10 +42,8 @@ func seedSchemaLintDefects(ctx context.Context, t *testing.T, pool *pgxpool.Pool
 		// Every column dropped — the relation stays in the catalog with none left.
 		`CREATE TABLE lint_test.hollow (gone int)`,
 		`ALTER TABLE lint_test.hollow DROP COLUMN gone`,
-		// A reserved keyword as a name, and a name that cannot be written unquoted.
 		`CREATE TABLE lint_test."order" (id int PRIMARY KEY)`,
 		`CREATE TABLE lint_test."my table" (id int PRIMARY KEY)`,
-		// A constraint nobody validated against the existing rows.
 		`CREATE TABLE lint_test.parents (id int PRIMARY KEY)`,
 		`CREATE TABLE lint_test.children (id int PRIMARY KEY, parent_id int)`,
 		`ALTER TABLE lint_test.children ADD CONSTRAINT fk_parent
@@ -239,9 +235,8 @@ func TestSchemaLint_SystemSchemasAreNeverReported(t *testing.T) {
 	}
 }
 
-// TestSchemaLint_UnreadableSequenceBecomesSkip is the privilege case that
-// matters most: a role that cannot read last_value would see every sequence as
-// untouched, i.e. healthy. The report must say the check did not run instead.
+// A role that cannot read last_value would see every sequence as untouched,
+// i.e. healthy; the report must say the check did not run.
 func TestSchemaLint_UnreadableSequenceBecomesSkip(t *testing.T) {
 	t.Parallel()
 	adminPool := testinfra.IsolatePool(t)
@@ -276,7 +271,6 @@ func TestSchemaLint_UnreadableSequenceBecomesSkip(t *testing.T) {
 	var dbName string
 	require.NoError(t, adminPool.QueryRow(ctx, `SELECT current_database()`).Scan(&dbName))
 
-	// Reuse the admin pool's endpoint; only the credentials differ.
 	conn := adminPool.Config().ConnConfig
 	dsn := fmt.Sprintf("postgres://%s:secret@%s:%d/%s?sslmode=disable", role, conn.Host, conn.Port, dbName)
 

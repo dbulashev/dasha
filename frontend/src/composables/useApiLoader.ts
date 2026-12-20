@@ -15,7 +15,6 @@ interface UseApiLoaderReturn<T> {
   load: () => Promise<void>
 }
 
- 
 export function useApiLoader<T = unknown[]>(
   fetcher: () => Promise<{ data: unknown; status: number }>,
   options: UseApiLoaderOptions<T>,
@@ -28,7 +27,7 @@ export function useApiLoader<T = unknown[]>(
     loading.value = true
     try {
       const response = await fetcher()
-      items.value = (assertOk(response) as T) ?? (options.defaultValue ?? ([] as unknown as T))
+      items.value = (assertOk(response) as T) ?? options.defaultValue ?? ([] as unknown as T)
     } catch (err) {
       options.onError(getErrorMessage(err), err)
       items.value = options.defaultValue ?? ([] as unknown as T)
@@ -43,8 +42,7 @@ export function useApiLoader<T = unknown[]>(
 }
 
 interface UsePaginatedApiLoaderOptions<T> {
-  // A getter/ref so the user-configured page size takes effect immediately: the
-  // size is part of the request (limit/offset), so a change has to refetch.
+  // Reactive: the size is part of the request (limit/offset), so a change refetches.
   pageSize: MaybeRefOrGetter<number>
   deps: WatchSource[]
   guard: () => boolean
@@ -60,7 +58,6 @@ interface UsePaginatedApiLoaderReturn<T> {
   load: (p?: number) => Promise<void>
 }
 
- 
 export function usePaginatedApiLoader<T>(
   fetcher: (limit: number, offset: number) => Promise<{ data: unknown; status: number }>,
   options: UsePaginatedApiLoaderOptions<T>,

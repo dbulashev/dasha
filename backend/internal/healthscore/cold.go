@@ -70,7 +70,6 @@ func (c *coldCache) get(ctx context.Context, t metrics.TargetRef) hotobjects.Col
 	return sets
 }
 
-// ColdArgs turns the available sets into per-database SQL arguments.
 func ColdArgs(sets hotobjects.ColdSets) map[string]dto.ColdArgs {
 	out := make(map[string]dto.ColdArgs, len(sets.ByDatabase))
 
@@ -85,7 +84,7 @@ func ColdArgs(sets hotobjects.ColdSets) map[string]dto.ColdArgs {
 	return out
 }
 
-// ColdArgsOf is the SQL argument set for one database; Idx in results points into set.Tables.
+// Idx in the results points into set.Tables.
 func ColdArgsOf(set hotobjects.ColdSet) dto.ColdArgs {
 	a := dto.ColdArgs{
 		Schemas: make([]string, len(set.Tables)),
@@ -100,8 +99,7 @@ func ColdArgsOf(set hotobjects.ColdSet) dto.ColdArgs {
 	return a
 }
 
-// coldFacts reads the database's cold tables that need a manual VACUUM; nil
-// when the marker is unavailable or the read fails.
+// Cold tables that need a manual VACUUM.
 func (s *Scorer) coldFacts(ctx context.Context, t metrics.TargetRef, database string, sets hotobjects.ColdSets) *health.ColdFacts {
 	if !hasColdTables(sets, database) {
 		return nil
@@ -142,15 +140,13 @@ func buildColdFacts(set hotobjects.ColdSet, windowDays int, rows []dto.HealthSco
 	return facts
 }
 
-// hasColdTables reports whether the scored database has cold tables excluded
-// from the snapshot's dead-tuple figures.
+// Cold tables are excluded from the snapshot's dead-tuple figures.
 func hasColdTables(sets hotobjects.ColdSets, database string) bool {
 	set := sets.For(database)
 
 	return set.Status == hotobjects.ColdAvailable && len(set.Tables) > 0
 }
 
-// ColdTables returns the instance's cold tables per database.
 func (s *Scorer) ColdTables(ctx context.Context, t metrics.TargetRef) hotobjects.ColdSets {
 	return s.cold.get(ctx, t)
 }

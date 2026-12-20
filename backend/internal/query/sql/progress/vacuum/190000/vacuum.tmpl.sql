@@ -1,6 +1,5 @@
--- PG 17+ replaced the dead-tuple row counters with TID-store memory counters
--- (dead_tuple_bytes / max_dead_tuple_bytes) and added num_dead_item_ids for
--- the collected count; a row-count limit no longer exists, hence NULL.
+-- PG 17+ counts dead tuples via TID-store memory (dead_tuple_bytes) and
+-- num_dead_item_ids; there is no row-count limit, hence NULL max_dead_tuples.
 SELECT
     pid,
     datname,

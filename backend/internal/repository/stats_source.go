@@ -10,7 +10,6 @@ import (
 	"go.uber.org/zap"
 )
 
-// statsSourceDef names the objects one query-statistics extension provides.
 type statsSourceDef struct {
 	Ext   string
 	View  string
@@ -43,7 +42,6 @@ var statsSourceDefs = []statsSourceDef{
 	},
 }
 
-// statsSettings lists one setting of every statistics library in priority order.
 func statsSettings(setting func(statsSourceDef) string) []string {
 	names := make([]string, len(statsSourceDefs))
 	for i, def := range statsSourceDefs {
@@ -57,8 +55,7 @@ func statsSettings(setting func(statsSourceDef) string) []string {
 // pgpro_stats in pg_available_extensions identifies Postgres Pro.
 var recommendedSourceOrder = []statsSourceDef{statsSourceDefs[1], statsSourceDefs[0]}
 
-// statsSource is the query-statistics extension one pool is read through. The
-// zero value answers with the bare pg_stat_statements names.
+// The zero value answers with the bare pg_stat_statements names.
 type statsSource struct {
 	def    statsSourceDef
 	schema string // quoted; "" when not installed
@@ -105,7 +102,6 @@ type statsSourceEntry struct {
 	expires time.Time
 }
 
-// statsSourceResolver is the resolution logic with its I/O pulled out.
 type statsSourceResolver struct {
 	catalog  func(ctx context.Context) (map[string]catalogExt, error)
 	readable func(ctx context.Context, src statsSource) (bool, error)

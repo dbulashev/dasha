@@ -17,9 +17,8 @@ const PIICatalogPathPrefix = "/api/pii-catalog/"
 // Query values are client-controlled; the log keeps a bounded prefix.
 const piiAuditMaxValue = 256
 
-// The operationIds of doc/swagger.yaml, which the audit log documents. The
-// embedded spec of gen/serverhttp is no source: oapi-codegen rewrites them
-// into Go names. TestPIIOperationsMatchSpec keeps this in sync.
+// operationIds of doc/swagger.yaml, not of gen/serverhttp: oapi-codegen renames
+// them there. TestPIIOperationsMatchSpec keeps this in sync.
 var piiOperations = map[string]string{
 	"/api/pii-catalog/status":  "getPiiCatalogStatus",
 	"/api/pii-catalog/columns": "getPiiCatalogColumns",
@@ -30,10 +29,8 @@ type piiGateError struct {
 	Message string `json:"message"`
 }
 
-// PIICatalogGate admits to /api/pii-catalog/* only static tokens
-// (auth.tokens) whose name is in the allowed list, and logs every access with
-// audit=true. Role is not consulted: PATs and sessions are refused even for
-// admin. With the feature disabled everyone is refused, whatever the list says.
+// Admits only listed static tokens; role is not consulted, so PATs and sessions
+// are refused even for admin. Disabled refuses everyone, whatever the list says.
 type PIICatalogGate struct {
 	enabled bool
 	allowed map[string]struct{}
@@ -52,8 +49,7 @@ func NewPIICatalogGate(cfg config.PIICatalogConfig, logger *zap.Logger) *PIICata
 	return &PIICatalogGate{enabled: cfg.Enabled, allowed: set, logger: logger}
 }
 
-// Middleware runs after authentication. In auth.mode none no user is ever set
-// and everything is refused.
+// Runs after authentication; in auth.mode none no user is set and everything is refused.
 func (g *PIICatalogGate) Middleware(next httpx.HandlerFunc) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		if !isPIICatalogRequest(r) {
@@ -90,9 +86,8 @@ func (g *PIICatalogGate) Middleware(next httpx.HandlerFunc) httpx.HandlerFunc {
 	}
 }
 
-// WrapAuth logs, as anonymous denials, the requests to the catalog that the
-// authentication middleware itself rejects (no key, unknown key): those never
-// reach Middleware.
+// Logs as anonymous denials the catalog requests that authMW rejects with 401:
+// those never reach Middleware.
 func (g *PIICatalogGate) WrapAuth(authMW httpx.Middleware) httpx.Middleware {
 	return g.auditRejections(authMW, func(err error) bool {
 		he, ok := errors.AsType[*httpx.Error](err)
@@ -101,8 +96,7 @@ func (g *PIICatalogGate) WrapAuth(authMW httpx.Middleware) httpx.Middleware {
 	})
 }
 
-// WrapCheck does the same for a check that runs before authentication
-// (cross-origin, content type): any error it returns is a denial.
+// Same for a check that runs before authentication; any error it returns is a denial.
 func (g *PIICatalogGate) WrapCheck(check httpx.Middleware) httpx.Middleware {
 	return g.auditRejections(check, func(err error) bool { return err != nil })
 }

@@ -195,8 +195,8 @@ func TestScanTimeoutKeepsTheCountAndSaysSo(t *testing.T) {
 	}
 }
 
-// TestScanDoesNotChargeARejectedRecord: the page lookahead rests on it — a
-// record the caller refuses must stay readable through the resume cursor.
+// The page lookahead rests on it: a refused record must stay readable through
+// the resume cursor.
 func TestScanDoesNotChargeARejectedRecord(t *testing.T) {
 	t.Parallel()
 

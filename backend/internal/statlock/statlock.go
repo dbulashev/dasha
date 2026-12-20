@@ -1,6 +1,5 @@
-// Package statlock is the domain model of the lock wait statistics: raw
-// cumulative pg_stat_lock slices captured per host and the deltas between them,
-// laid out into chart points by the statio bucket planner.
+// Package statlock holds cumulative pg_stat_lock captures per host and the
+// deltas between them, laid out into chart points by statio.
 package statlock
 
 import (
@@ -15,7 +14,7 @@ const MinVersionNum = 190000
 
 var ErrUnsupportedVersion = errors.New("pg_stat_lock requires PostgreSQL 19 or newer")
 
-// Row is one lock type. Only waits longer than deadlock_timeout are counted.
+// Only waits longer than deadlock_timeout are counted.
 type Row struct {
 	LockType         string
 	Waits            int64
@@ -56,7 +55,6 @@ func (m Meta) epoch() statio.Meta {
 	return statio.Meta{CapturedAt: m.CapturedAt, VersionNum: m.VersionNum, StatsReset: m.StatsReset}
 }
 
-// Interval is the delta between two adjacent snapshots of one host.
 type Interval struct {
 	From     time.Time
 	To       time.Time
@@ -65,8 +63,8 @@ type Interval struct {
 	Rows     []Row
 }
 
-// Bucket is one point of a series. Duration sums only the measured spans;
-// Partial means part of the bucket could not be measured — a gap, not a zero.
+// Duration sums only the measured spans; Partial means part of the bucket could
+// not be measured: a gap, not a zero.
 type Bucket struct {
 	From     time.Time
 	To       time.Time
@@ -75,8 +73,7 @@ type Bucket struct {
 	Rows     []Row
 }
 
-// Delta measures the interval between two adjacent snapshots of one host. An
-// incomplete interval keeps its bounds so the consumer can draw the gap.
+// An incomplete interval keeps its bounds so the consumer can draw the gap.
 func Delta(prev, cur Snapshot) (Interval, bool) {
 	iv := Interval{
 		From:     prev.CapturedAt,
@@ -120,7 +117,7 @@ func Delta(prev, cur Snapshot) (Interval, bool) {
 	return iv, true
 }
 
-// PlanBuckets lays the series out from capture headers alone.
+// From capture headers alone.
 func PlanBuckets(metas []Meta, points int) statio.Plan {
 	epochs := make([]statio.Meta, len(metas))
 	for i, m := range metas {
@@ -130,8 +127,8 @@ func PlanBuckets(metas []Meta, points int) statio.Plan {
 	return statio.PlanBuckets(epochs, points)
 }
 
-// Assemble fills a plan with the captures it asked for. A span whose ends turn
-// out not to be comparable is dropped from its bucket along with its duration.
+// A span whose ends turn out not to be comparable is dropped from its bucket
+// along with its duration.
 func Assemble(p statio.Plan, snaps []Snapshot) []Bucket {
 	byTime := make(map[int64]Snapshot, len(snaps))
 	for _, s := range snaps {

@@ -20,14 +20,11 @@ const themeStore = useThemeStore()
 const localeStore = useLocaleStore()
 const prefs = usePrefsStore()
 
-// Local first (the default), then UTC and the Russian zones by IANA id.
 const timezones = computed(() => [
   { value: 'local', title: t('prefs.timezoneLocal') },
   ...TIME_ZONES.map((tz) => ({ value: tz, title: tzTitle(tz) })),
 ])
 
-// 'system' follows the OS preference — the old toolbar toggle only flipped
-// light/dark, so it was a one-way door out of it.
 const themes = computed(() => [
   { value: 'system', title: t('prefs.themeSystem'), icon: 'mdi-monitor' },
   { value: 'light', title: t('prefs.themeLight'), icon: 'mdi-weather-sunny' },

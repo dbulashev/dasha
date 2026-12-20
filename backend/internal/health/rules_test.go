@@ -6,7 +6,6 @@ import (
 )
 
 func TestRegistry_AllRulesEvaluable(t *testing.T) {
-	// All rules must produce nil or a Hit; no panic / no missing severity.
 	m := RawMetrics{}
 
 	for _, r := range Registry {
@@ -37,19 +36,17 @@ func TestEvaluate_HealthyDatabaseTriggersNoRules(t *testing.T) {
 		MaxReplayLagSeconds:      0.1,
 		MaxXidAge:                50_000_000,
 		MaxOverdueVacuumAgeHours: 12,
-		// Healthy state for new P1 rules:
-		AutovacuumEnabled:    true,
-		TrackCountsEnabled:   true,
-		TrackIoTimingEnabled: true,
-		HorizonLagXids:       0,
-		MaxRelfrozenxidAge:   50_000_000,
+		AutovacuumEnabled:        true,
+		TrackCountsEnabled:       true,
+		TrackIoTimingEnabled:     true,
+		HorizonLagXids:           0,
+		MaxRelfrozenxidAge:       50_000_000,
 		// Below requested_checkpoint_ratio's sample threshold (< 10 total).
 		TimedCheckpoints:     5,
 		RequestedCheckpoints: 0,
-		// Healthy state for P3 rules:
-		HotUpdateRatio:     1.0,       // > 0.80 → low_hot_update_ratio silent
-		NewpageUpdateRatio: 0,         // < 0.05 → high_newpage_update_ratio silent
-		WalLevel:           "replica", // neither "minimal" nor "logical"
+		HotUpdateRatio:       1.0,       // > 0.80 → low_hot_update_ratio silent
+		NewpageUpdateRatio:   0,         // < 0.05 → high_newpage_update_ratio silent
+		WalLevel:             "replica", // neither "minimal" nor "logical"
 	}
 
 	got := Evaluate(m, false)
@@ -136,7 +133,6 @@ func TestRule_HighConnectionRatio_ZeroMaxConnections(t *testing.T) {
 }
 
 func TestRule_LowCacheHitRatio(t *testing.T) {
-	// Relaxed thresholds: 95/90/85 instead of 99/95/90.
 	tests := []struct {
 		ratio float64
 		want  Severity
@@ -202,8 +198,6 @@ func TestRule_DisconnectedReplicasSeverity(t *testing.T) {
 }
 
 func TestRule_XidWraparoundRisk(t *testing.T) {
-	// Recalibrated thresholds: 150M (vacuum_freeze_table_age),
-	// 200M (autovacuum_freeze_max_age), 1.6B (vacuum_failsafe_age).
 	r := findRule(t, "xid_wraparound_risk")
 	cases := []struct {
 		age  int64
@@ -269,7 +263,6 @@ func TestRule_TablesWithAutovacuumOff(t *testing.T) {
 }
 
 func TestRule_RelfrozenxidAgeOutlier(t *testing.T) {
-	// Shares thresholds with xid_wraparound_risk.
 	r := findRule(t, "relfrozenxid_age_outlier")
 
 	if hit := r.Evaluate(RawMetrics{MaxRelfrozenxidAge: 100_000_000}); hit != nil {
@@ -347,7 +340,6 @@ func TestRule_TrackIoTimingDisabled(t *testing.T) {
 }
 
 func TestEvaluate_DatabaseScopeFiltersNewInstanceCategories(t *testing.T) {
-	// Trigger rules across the three new instance-only categories.
 	m := RawMetrics{
 		HorizonLagXids:    50_000_000, // horizon
 		AutovacuumEnabled: true, TrackCountsEnabled: true,
@@ -364,7 +356,6 @@ func TestEvaluate_DatabaseScopeFiltersNewInstanceCategories(t *testing.T) {
 }
 
 func TestRule_ActiveLockWaiters(t *testing.T) {
-	// Tightened thresholds: LOW ≥1, MED ≥3, HIGH ≥10.
 	r := findRule(t, "active_lock_waiters")
 	cases := []struct {
 		n    int
@@ -424,7 +415,6 @@ func TestRule_LongestLockWaitSeconds(t *testing.T) {
 }
 
 func TestRule_UngrantedLocks(t *testing.T) {
-	// Tightened thresholds: LOW ≥2, MED ≥5, HIGH ≥15.
 	r := findRule(t, "ungranted_locks")
 
 	if hit := r.Evaluate(RawMetrics{UngrantedLocks: 1}); hit != nil {
@@ -445,8 +435,7 @@ func TestRule_UngrantedLocks(t *testing.T) {
 }
 
 func TestRule_DeadlocksRate(t *testing.T) {
-	// Counter without history → only LOW at ≥1 (no MED/HIGH gradation
-	// possible without per-day normalisation).
+	// Counter without history: LOW only.
 	r := findRule(t, "deadlocks_rate")
 
 	if hit := r.Evaluate(RawMetrics{DeadlocksTotal: 0}); hit != nil {
@@ -489,7 +478,6 @@ func TestRule_LockPoolSaturation(t *testing.T) {
 }
 
 func TestPenaltyLocks_Clean(t *testing.T) {
-	// Healthy snapshot: zero waiters, no deadlocks, fresh pool.
 	m := RawMetrics{
 		MaxConnections:         100,
 		MaxLocksPerTransaction: 64,
@@ -520,7 +508,6 @@ func TestPenaltyLocks_HeavyContention(t *testing.T) {
 }
 
 func TestRule_LowHotUpdateRatio(t *testing.T) {
-	// Relaxed thresholds: <0.80 LOW, <0.65 MED, <0.50 HIGH.
 	r := findRule(t, "low_hot_update_ratio")
 	cases := []struct {
 		ratio float64
@@ -668,8 +655,7 @@ func findRule(t *testing.T, id string) Rule {
 }
 
 func TestSequenceExhaustion_SeveritiesMatchSchemaLintLevels(t *testing.T) {
-	// The page and the recommendation must agree: a finding shown as an error
-	// there cannot come back as LOW here. Both read the same thresholds.
+	// The page and the recommendation read the same thresholds: an error there cannot be LOW here.
 	cases := []struct {
 		name    string
 		freePct float64
@@ -709,9 +695,7 @@ func TestSequenceExhaustion_SeveritiesMatchSchemaLintLevels(t *testing.T) {
 func TestSequenceExhaustion_FollowsConfiguredThresholds(t *testing.T) {
 	rule := findRule(t, "sequence_exhaustion")
 
-	// 30% free is healthy by default and a problem once the operator says so —
-	// the rule must read the same overrides the page does, or the two would
-	// disagree about the very same sequence.
+	// The rule reads the same operator overrides as the page, or the two would disagree about one sequence.
 	m := RawMetrics{SequenceExhaustionMax: 0.7} //nolint:exhaustruct
 
 	if hit := rule.Evaluate(m); hit != nil {
@@ -770,9 +754,8 @@ func TestRules_MetricsBackedConditionsFire(t *testing.T) {
 }
 
 func TestEvaluate_DatabaseAttribution(t *testing.T) {
-	// pg_stat_activity is instance-wide, so the session behind an activity rule
-	// usually lives in another database than the snapshot's. Each recommendation
-	// has to carry the database the UI should open, not the selected one.
+	// pg_stat_activity is instance-wide, so the session behind an activity rule often lives in another database
+	// than the snapshot's; the recommendation must carry the session's.
 	m := RawMetrics{
 		Database:                   "snapshot_db",
 		MaxConnections:             100,
@@ -816,8 +799,7 @@ func TestEvaluate_DatabaseAttribution(t *testing.T) {
 }
 
 func TestEvaluate_InstanceWideRuleHasNoDatabase(t *testing.T) {
-	// Nothing pins a saturated connection pool to one database — it must stay
-	// unattributed so the UI labels it cluster-wide.
+	// Nothing pins a saturated connection pool to one database: it stays unattributed (cluster-wide).
 	m := RawMetrics{
 		Database:         "snapshot_db",
 		MaxConnections:   100,
@@ -873,9 +855,8 @@ func metricsBackedRaw() RawMetrics {
 }
 
 func TestEvaluate_MetricsModeDropsDatabaseOnAggregateRules(t *testing.T) {
-	// In metrics mode the per-database-looking signals are instance-wide
-	// PromQL aggregates, so naming the catalog snapshot's database would point
-	// the UI at a database that has nothing to do with the finding.
+	// In metrics mode these signals are instance-wide PromQL aggregates, so naming the catalog snapshot's database
+	// would point the UI at an unrelated database.
 	got := make(map[string]string, len(Registry))
 	for _, r := range Evaluate(metricsBackedRaw(), false) {
 		got[r.RuleID] = r.Database
@@ -909,9 +890,7 @@ func TestEvaluate_MetricsModeDropsDatabaseOnAggregateRules(t *testing.T) {
 }
 
 func TestEvaluate_SnapshotModeKeepsDatabaseOnSameRules(t *testing.T) {
-	// The very same values read from a SQL snapshot ARE facts about that
-	// database, so the attribution must survive there — the drop is a property
-	// of the metrics path only.
+	// The same values from a SQL snapshot are facts about that database, so the attribution survives there.
 	m := metricsBackedRaw()
 	m.MetricsInstanceWide = false
 
@@ -934,17 +913,15 @@ func TestEvaluate_SnapshotModeKeepsDatabaseOnSameRules(t *testing.T) {
 		}
 	}
 
-	// Without this the test passes vacuously the day the fixture stops firing
-	// any of them — which is exactly when the assertion would matter.
+	// Guards against passing vacuously once the fixture stops firing any of them.
 	if checked == 0 {
 		t.Fatal("test sanity: the fixture fired none of the metrics-aggregate rules")
 	}
 }
 
 func TestEvaluate_SequenceExhaustionScope(t *testing.T) {
-	// At instance scope the worst sequence is picked across every database of
-	// the instance — by the datasource's max() and, just as much, by the SQL
-	// fallback sweeping all pools. Only the drill-down reads one database.
+	// At instance scope the worst sequence is picked across every database (datasource max() and the SQL
+	// fallback sweeping all pools); only the drill-down reads one database.
 	m := metricsBackedRaw()
 	m.MetricsInstanceWide = false // the SQL path is instance-wide here as well
 	m.SequenceExhaustionMax = 0.99
@@ -974,9 +951,8 @@ func TestEvaluate_SequenceExhaustionScope(t *testing.T) {
 }
 
 func TestUnattributedRuleSets_MatchRegistry(t *testing.T) {
-	// A typo or a renamed/removed rule would silently leave the entry dead, and
-	// an instance-only category is already unattributed — the entry would be
-	// redundant. Both mean a map has drifted from the registry.
+	// A typo or a removed rule would leave the entry dead, and an instance-only category is already
+	// unattributed, so the entry would be redundant: the map has drifted from the registry.
 	byID := make(map[string]Rule, len(Registry))
 	for _, r := range Registry {
 		byID[r.ID] = r
@@ -1002,9 +978,8 @@ func TestUnattributedRuleSets_MatchRegistry(t *testing.T) {
 		}
 	}
 
-	// instanceScopeAggregateRules already drops the attribution at instance
-	// scope, which is the only scope the metrics path runs in — listing a rule
-	// in both would make the metrics entry unreachable.
+	// instanceScopeAggregateRules already drops the attribution at instance scope, the only scope the metrics
+	// path runs in, so listing a rule in both would make the metrics entry unreachable.
 	for id := range instanceScopeAggregateRules {
 		if metricsInstanceWideRules[id] {
 			t.Errorf("rule %q is in both sets — the metricsInstanceWideRules entry is dead", id)
@@ -1013,11 +988,8 @@ func TestUnattributedRuleSets_MatchRegistry(t *testing.T) {
 }
 
 func TestEvaluate_MetricsModeKeepsDatabaseOnSnapshotBackedRules(t *testing.T) {
-	// Still metrics mode, but the datasource carried no series for these two
-	// signals, so the handler backfilled them from the SQL snapshot of
-	// Database. Those values are per-database facts after all — dropping the
-	// attribution would send the user looking for a cache-hit problem across
-	// the whole instance when it was read from one database.
+	// Still metrics mode, but the datasource had no series for these two signals, so the handler backfilled
+	// them from the SQL snapshot of Database: per-database facts, attribution is kept.
 	m := metricsBackedRaw()
 	m.MarkSnapshotBacked("low_cache_hit_ratio", "xid_wraparound_risk")
 

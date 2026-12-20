@@ -10,37 +10,23 @@ import (
 	"github.com/dbulashev/dasha/internal/sqlparse"
 )
 
-// Judgement calls that are not worth a configuration knob: they shape a warning,
-// never whether a candidate exists, so getting one slightly wrong costs a line of
-// caveat rather than a wrong recommendation.
+// Judgement calls that only shape a warning, never whether a candidate exists.
 const (
-	// lowWeightPct is where a candidate stops being worth acting on first.
-	lowWeightPct = 1.0
-	// writeHeavyRatio and writeHeavyMinCalls decide when maintenance is likely
-	// to outweigh the reads — see writeHeavy.
+	lowWeightPct       = 1.0
 	writeHeavyRatio    = 10.0
 	writeHeavyMinCalls = 1000
-	// btreeMethod is the only access method this step proposes or compares against.
+	// The only access method this step proposes or compares against.
 	btreeMethod = "btree"
-	// uniqueNDistinct: pg_stats writes -1 for a unique column (negative is a fraction).
-	uniqueNDistinct = -1.0
-	// nullPredicateMaxFrac is where IS NULL stops excluding anything worth an index.
+	// pg_stats writes -1 for a unique column (negative is a fraction).
+	uniqueNDistinct      = -1.0
 	nullPredicateMaxFrac = 0.5
-	// manyIndexesThreshold is when a table's index list is itself the finding.
 	manyIndexesThreshold = 10
-	// partitionedKind is the relkind of a partitioned table.
-	partitionedKind = "p"
-	// matviewKind is the relkind of a materialized view.
-	matviewKind = "m"
+	partitionedKind      = "p"
+	matviewKind          = "m"
 )
 
-// Build turns one database's workload and catalog into ranked index candidates.
-//
-// It performs no I/O and asks no planner: a candidate here means "these
-// statements filter on these columns and no existing index serves that", which
-// is a structural claim, not a promise of a speed-up. Everything that could make
-// the claim wrong — missing statistics, a write-heavy table, a partial catalog —
-// travels with the candidate as a warning rather than being silently averaged in.
+// Build performs no I/O and asks no planner: a candidate is a structural claim,
+// not a promise of a speed-up. What could make it wrong travels as a warning.
 func Build(w Workload, cat Catalog, cfg Config) Report {
 	started := time.Now()
 	cfg = cfg.WithDefaults()
@@ -61,8 +47,6 @@ func Build(w Workload, cat Catalog, cfg Config) Report {
 	b.totalTime = b.workloadTime(groups)
 	b.collectWrites(groups)
 
-	// The collector's own failures and the ones found here share a tally: from
-	// the user's side both answer the same question — why is this list short.
 	for code, n := range w.NotParsed {
 		b.skipped[code] += n
 	}
@@ -96,15 +80,9 @@ func Build(w Workload, cat Catalog, cfg Config) Report {
 	return rep
 }
 
-// collapse folds entries sharing a fingerprint into one unit of work. Three
-// things depend on it: a statement written twice with different constants must
-// weigh once, pgpro_stats keys its view by planid as well, so the same statement
-// arrives as several rows there, and the same statement runs on every host of the
-// cluster — its weight is the load it puts on the cluster, not on one instance.
-//
-// Sums are what makes the cluster-wide reading right: a query costing 40 % of the
-// time on each of three replicas is 40 % of the cluster's time, not 120 % of one
-// host's, because the denominator is summed over the same hosts.
+// collapse folds entries sharing a fingerprint. pgpro_stats keys its view by planid
+// too, and every host reports the same statement: sums give the cluster-wide weight,
+// since the denominator is summed over the same hosts.
 func collapse(entries []WorkloadEntry) []WorkloadEntry {
 	out := make([]WorkloadEntry, 0, len(entries))
 	index := make(map[string]int, len(entries))
@@ -124,9 +102,7 @@ func collapse(entries []WorkloadEntry) []WorkloadEntry {
 
 		g := &out[i]
 
-		// Identifiers repeat across hosts: queryid is derived from the parse tree,
-		// so the same statement carries the same one on every instance, and listing
-		// it three times would only make the covered statement look ambiguous.
+		// queryid is derived from the parse tree, so it repeats across hosts.
 		for _, id := range e.QueryIDs {
 			if !slices.Contains(g.QueryIDs, id) {
 				g.QueryIDs = append(g.QueryIDs, id)
@@ -137,11 +113,8 @@ func collapse(entries []WorkloadEntry) []WorkloadEntry {
 			g.Hosts = appendUnique(g.Hosts, h)
 		}
 
-		// The pairing survives the fold, which is the whole reason it is carried:
-		// after this the two lists above can no longer say which host answered
-		// with which identifier. The first row read on a host wins — a host can
-		// hold two statements of one fingerprint, and either identifier is a real
-		// answer for it.
+		// The two lists above lose which host answered with which identifier.
+		// The first row on a host wins: it can hold two statements of one fingerprint.
 		if len(e.QueryIDByHost) > 0 && g.QueryIDByHost == nil {
 			g.QueryIDByHost = make(map[string]int64, len(e.QueryIDByHost))
 		}
@@ -152,10 +125,8 @@ func collapse(entries []WorkloadEntry) []WorkloadEntry {
 			}
 		}
 
-		// Folded rows can carry different spellings of the same statement: pg_stat_statements
-		// normalizes, but not identically across server versions, and the hosts of a cluster
-		// need not run the same one. Keeping the longest makes the text shown deterministic
-		// rather than a function of which host answered first.
+		// pg_stat_statements normalizes differently across server versions; the longest
+		// text keeps the result independent of which host answered first.
 		if len(e.Query) > len(g.Query) {
 			g.Query = e.Query
 		}
@@ -168,8 +139,7 @@ func collapse(entries []WorkloadEntry) []WorkloadEntry {
 	return out
 }
 
-// workloadTime is the denominator of every weight. Monitoring is left out of it:
-// on a polled database it is most of pg_stat_statements.
+// Monitoring is left out: on a polled database it is most of pg_stat_statements.
 func (b *builder) workloadTime(entries []WorkloadEntry) float64 {
 	var sum float64
 
@@ -241,12 +211,10 @@ func sumCounts(counts map[string]int) int {
 	return total
 }
 
-// draft is a candidate under construction: the same columns on the same table
-// may be reached from several statements, and each adds its weight.
 type draft struct {
 	key     RelKey
 	columns []string
-	// predicate are the IS NULL columns of a partial candidate, sorted.
+	// IS NULL columns of a partial candidate, sorted.
 	predicate    []string
 	covered      map[string]CoveredQuery
 	order        []string // fingerprints in insertion order, for a stable output
@@ -258,9 +226,7 @@ type draft struct {
 type builder struct {
 	cat Catalog
 	cfg Config
-	// ddl carries the partition tree and the names already used, and hands out the
-	// index names the ATTACH of a partitioned candidate has to spell out — so it
-	// is per report, and shared by every candidate of it.
+	// Per report: holds the partition tree and used names, hands out ATTACH index names.
 	ddl       *ddlScope
 	totalTime float64
 	drafts    map[RelKey][]*draft
@@ -270,11 +236,9 @@ type builder struct {
 	writeCalls map[RelKey]int64
 }
 
-// addStatement adds whatever one statement is worth. The returned code is the
-// reason it was worth nothing — empty when it produced at least one candidate.
+// The returned code is why the statement produced nothing; empty if it produced a candidate.
 func (b *builder) addStatement(e WorkloadEntry) string {
-	// An INSERT is load on the table, not a reason to index it; utility
-	// statements are neither. Neither is a failure worth reporting.
+	// INSERT and utility statements are not failures worth reporting.
 	if !yieldsCandidates(e.Stmt.Kind) {
 		return ""
 	}
@@ -309,7 +273,6 @@ func (b *builder) addStatement(e WorkloadEntry) string {
 	return firstNonEmpty(dropReason, bindReason, tableReason, statementReason(e.Stmt))
 }
 
-// yieldsCandidates: a statement whose WHERE clause an index could serve.
 func yieldsCandidates(kind sqlparse.Kind) bool {
 	switch kind {
 	case sqlparse.KindSelect, sqlparse.KindUpdate, sqlparse.KindDelete, sqlparse.KindMerge:
@@ -321,8 +284,7 @@ func yieldsCandidates(kind sqlparse.Kind) bool {
 	}
 }
 
-// statementReason explains a statement that resolved cleanly and still produced
-// nothing. What the parser had to skip explains it better than a generic code.
+// What the parser had to skip explains an empty result better than a generic code.
 func statementReason(stmt sqlparse.Statement) string {
 	if len(stmt.Unsupported) > 0 {
 		return stmt.Unsupported[0]
@@ -359,11 +321,8 @@ func (b *builder) resolveTables(refs []sqlparse.Ref) ([]RelKey, string) {
 	return out, reason
 }
 
-// resolveRef maps a name as the statement wrote it onto a catalog relation.
-//
-// An unqualified name that several schemas answer to is refused rather than
-// guessed: pg_stat_statements records no search_path, so the guess would be a
-// coin toss, and a wrong table is worse advice than no advice.
+// An unqualified name that several schemas answer to is refused:
+// pg_stat_statements records no search_path, so a guess may pick the wrong table.
 func (b *builder) resolveRef(r sqlparse.Ref) (RelKey, string) {
 	key := RelKey{Schema: r.Schema, Name: r.Name}
 
@@ -385,8 +344,7 @@ func (b *builder) resolveRef(r sqlparse.Ref) (RelKey, string) {
 		return RelKey{}, unknownReason(r)
 	}
 
-	// An index belongs on the partitioned root, whichever partition the statement
-	// happened to name — PostgreSQL propagates it down from there.
+	// An index belongs on the partitioned root; PostgreSQL propagates it down.
 	if rel.IsPartition() {
 		if _, ok := b.cat.Relations[rel.Root]; ok {
 			return rel.Root, ""
@@ -417,10 +375,8 @@ func (b *builder) bindUsages(
 	return out, reason
 }
 
-// bindUsage decides which table a column belongs to. The parser leaves a bare
-// column unattributed when the statement had several tables in scope, and only
-// the catalog can finish the job — when exactly one of those tables has the
-// column. Two candidates for the owner means no candidate for the index.
+// The parser leaves a bare column unattributed when several tables are in scope;
+// the catalog decides, and only if exactly one of them has the column.
 func (b *builder) bindUsage(u sqlparse.Usage, tables []RelKey) (RelKey, string) {
 	if u.Ref.Name != "" {
 		return b.resolveRef(u.Ref)
@@ -463,16 +419,13 @@ func (b *builder) columns(key RelKey) map[string]Column {
 	return byName
 }
 
-// buildDraft assembles the key of one candidate: equality columns first, then at
-// most one range column, then the ordering columns when they can still be served.
 func (b *builder) buildDraft(key RelKey, usages []sqlparse.Usage) (*draft, string) {
 	rel, ok := b.cat.Relations[key]
 	if !ok {
 		return nil, ReasonUnknownRelation
 	}
 
-	// Below this size the planner will pick a sequential scan anyway, and an
-	// index would be maintenance for nothing.
+	// Below this size the planner picks a sequential scan anyway.
 	if rel.Rows < b.cfg.MinTableRows {
 		return nil, ReasonTableTooSmall
 	}
@@ -480,10 +433,8 @@ func (b *builder) buildDraft(key RelKey, usages []sqlparse.Usage) (*draft, strin
 	cols := b.columns(key)
 	r := splitRoles(usages)
 
-	// A column the statement also scans by stays in the key, where IS NULL is an
-	// indexable condition of its own; as a predicate it would pin that key column
-	// to one value. An anti-join writes both roles: it joins by a column and then
-	// tests the same column for NULL.
+	// A column also used as equality/range/order stays in the key: as a predicate
+	// it would pin that key column to one value. An anti-join has both roles.
 	nulls := slices.DeleteFunc(slices.Clone(r.nulls), func(name string) bool {
 		return slices.Contains(r.equality, name) ||
 			slices.Contains(r.ranges, name) ||
@@ -499,9 +450,8 @@ func (b *builder) buildDraft(key RelKey, usages []sqlparse.Usage) (*draft, strin
 	columns, statsMissing := b.orderEquality(r.equality, cols, rel.Rows)
 	statsMissing = statsMissing || predicateStats
 
-	// One range column at most, and everything after it in the key is unordered
-	// for the scan — which is why the ordering columns are only worth adding when
-	// there is no range predicate at all.
+	// Everything after a range column is unordered for the scan, so ordering
+	// columns are added only without a range predicate.
 	if len(r.ranges) > 0 {
 		columns = appendUnique(columns, r.ranges[0])
 	} else {
@@ -546,12 +496,8 @@ func (b *builder) buildDraft(key RelKey, usages []sqlparse.Usage) (*draft, strin
 	}, ""
 }
 
-// selectivePredicate keeps the IS NULL columns whose null_frac says the predicate
-// excludes rows, and reports whether one was dropped for want of statistics.
-//
-// null_frac = 0 is dropped as well: the table holds no NULL there — the column is
-// NOT NULL, or the test came from an outer join's null-extension rather than from
-// the table — and a partial index over no rows is one the planner cannot use.
+// null_frac = 0 is dropped as well: the column is NOT NULL or the test comes from
+// an outer join's null-extension, and a partial index over no rows is unusable.
 func selectivePredicate(nulls []string, cols map[string]Column) (predicate []string, statsMissing bool) {
 	for _, name := range nulls {
 		c, ok := cols[name]
@@ -572,7 +518,6 @@ func selectivePredicate(nulls []string, cols map[string]Column) (predicate []str
 	return predicate, statsMissing
 }
 
-// roles is the column usages of one statement, grouped by what an index could do.
 type roles struct {
 	equality []string
 	ranges   []string
@@ -580,10 +525,9 @@ type roles struct {
 	nulls    []string
 }
 
-// splitRoles turns the column usages of one statement into ordered, deduped
-// lists. Ordering columns are dropped when their directions disagree: this step
-// only proposes all-ascending keys, and such a key serves ORDER BY only when every
-// column sorts the same way (forwards or, scanned backwards, all reversed).
+// Ordering columns are dropped when their directions disagree: only all-ascending
+// keys are proposed, and they serve ORDER BY only if every column sorts the same
+// way (forwards or, scanned backwards, all reversed).
 func splitRoles(usages []sqlparse.Usage) roles {
 	var (
 		r        roles
@@ -607,8 +551,7 @@ func splitRoles(usages []sqlparse.Usage) roles {
 		}
 	}
 
-	// GROUP BY benefits from ordered input the same way ORDER BY does, but an
-	// explicit ORDER BY is the stronger signal, so it wins when both are present.
+	// An explicit ORDER BY wins over GROUP BY.
 	sortSpec := orderBy
 	if len(sortSpec) == 0 {
 		sortSpec = groupBy
@@ -633,12 +576,9 @@ func splitRoles(usages []sqlparse.Usage) roles {
 	return r
 }
 
-// orderEquality puts the most selective column first, which is what makes the
-// index reusable by statements filtering on only part of the key.
-//
-// Without statistics the columns keep the order the statement wrote them and the
-// candidate says so: a guessed order is not obviously wrong, but it is not a
-// decision anyone made either.
+// The most selective column goes first, so statements filtering on part of the key
+// can reuse the index. Without statistics the statement's order is kept and the
+// candidate says so.
 func (b *builder) orderEquality(names []string, cols map[string]Column, rows int64) ([]string, bool) {
 	type item struct {
 		name     string
@@ -673,9 +613,8 @@ func (b *builder) orderEquality(names []string, cols map[string]Column, rows int
 	return out, false
 }
 
-// distinctCount reconciles the two conventions of pg_stats.n_distinct: negative
-// is a fraction of the table's rows (-1 means unique), positive is the count
-// itself. Comparing the raw values would rank a unique column below a flag.
+// pg_stats.n_distinct is a fraction of rows when negative (-1 is unique), a count
+// otherwise; raw values would rank a unique column below a flag.
 func distinctCount(c Column, rows int64) float64 {
 	if c.NDistinct < 0 {
 		return -c.NDistinct * float64(rows)
@@ -684,9 +623,7 @@ func distinctCount(c Column, rows int64) float64 {
 	return c.NDistinct
 }
 
-// filterIndexable drops what cannot be part of a btree key. It reports why, so a
-// candidate that loses every column can say whether the type was wrong or the
-// column was never in the catalog.
+// Reports why columns were dropped: wrong type or missing from the catalog.
 func filterIndexable(columns []string, cols map[string]Column) (kept []string, unindexable, unknown bool) {
 	for _, name := range columns {
 		c, ok := cols[name]
@@ -704,8 +641,7 @@ func filterIndexable(columns []string, cols map[string]Column) (kept []string, u
 	return kept, unindexable, unknown
 }
 
-// coveredByExisting reports whether an index already answers the candidate. An
-// invalid one does not count: repeating it is the fix, not a duplicate.
+// An invalid index does not count: repeating it is the fix, not a duplicate.
 func (b *builder) coveredByExisting(key RelKey, columns, equality, predicate []string) bool {
 	for _, idx := range b.cat.Indexes[key] {
 		if idx.Method != btreeMethod || !idx.Valid || idx.Expression {
@@ -800,7 +736,6 @@ func containsAll(haystack, names []string) bool {
 	return true
 }
 
-// truncateAtUnique cuts the key after an equality column the statistics call unique.
 func truncateAtUnique(columns, equality []string, cols map[string]Column) []string {
 	for i, name := range columns {
 		if !slices.Contains(equality, name) {
@@ -815,8 +750,6 @@ func truncateAtUnique(columns, equality []string, cols map[string]Column) []stri
 	return columns
 }
 
-// attach records the statement against its candidate, merging into an identical
-// one from another statement.
 func (b *builder) attach(d *draft, e WorkloadEntry) {
 	target := b.find(d.key, d.columns, d.predicate)
 	if target == nil {
@@ -897,9 +830,8 @@ func (b *builder) candidates() []Candidate {
 	return out
 }
 
-// mergePrefixes folds a candidate that is a prefix of a longer one on the same
-// table into it. Two indexes where one would do is how an advisor makes a table
-// slower than it found it.
+// Two indexes where one would do make the table slower, so a prefix candidate
+// is folded into the longer one.
 func mergePrefixes(drafts []*draft) []*draft {
 	sorted := slices.Clone(drafts)
 	sort.SliceStable(sorted, func(i, j int) bool {
@@ -988,7 +920,6 @@ func (b *builder) candidate(key RelKey, d *draft) Candidate {
 	}
 }
 
-// trade is the write and read calls a candidate is weighed between.
 type trade struct {
 	writeCalls int64
 	readCalls  int64
@@ -1048,9 +979,8 @@ func (b *builder) warningsFor(
 	return out
 }
 
-// writeHeavy weighs both sides over the same pg_stat_statements window.
-// pg_stat_user_tables cannot: its counters carry the one-time load that filled
-// the table, which outweighs every read since.
+// Both sides come from the same pg_stat_statements window: pg_stat_user_tables
+// counters include the one-time load that filled the table.
 func writeHeavy(t trade) bool {
 	if t.writeCalls < writeHeavyMinCalls {
 		return false
@@ -1059,9 +989,8 @@ func writeHeavy(t trade) bool {
 	return float64(t.writeCalls) > writeHeavyRatio*float64(max(t.readCalls, 1))
 }
 
-// coveredTimePct is the share of analyzed time the candidates touch. Statements
-// covered by two candidates count once — the number answers "how much of the load
-// is in scope", not "how much would be saved".
+// Statements covered by two candidates count once: this is how much load is in
+// scope, not how much would be saved.
 func coveredTimePct(candidates []Candidate) float64 {
 	seen := make(map[string]bool)
 	total := 0.0
@@ -1080,8 +1009,7 @@ func coveredTimePct(candidates []Candidate) float64 {
 	return total
 }
 
-// sortedHosts deduplicates and orders a host list. Hosts are read in parallel, so
-// without this the same report would render in a different order on every call.
+// Hosts are read in parallel; sorting keeps the report order stable.
 func sortedHosts(hosts []string) []string {
 	if len(hosts) == 0 {
 		return nil

@@ -12,9 +12,7 @@ import (
 	"github.com/dbulashev/dasha/internal/testinfra"
 )
 
-// TestExtensionSchemaResolution moves both extensions off the search_path — the
-// layout of "CREATE EXTENSION … SCHEMA ext" installations — and checks that every
-// query built on them keeps working.
+// Moves both extensions off the search_path, as "CREATE EXTENSION … SCHEMA ext" does.
 func TestExtensionSchemaResolution(t *testing.T) {
 	t.Parallel()
 	pool := testinfra.IsolatePool(t)
@@ -34,8 +32,7 @@ func TestExtensionSchemaResolution(t *testing.T) {
 		require.NoError(t, err, "relocate %s", ext)
 	}
 
-	// The schema was resolved before the move, so drop what is cached for this
-	// pool — exactly what happens when a pool is replaced at runtime.
+	// The schema was resolved before the move, so drop the cache for this pool.
 	p.forgetPool(pool)
 
 	assert.Equal(t, `"ext"`, p.extensionSchema(ctx, pool, extPgss))
@@ -71,8 +68,7 @@ func TestExtensionSchemaResolution(t *testing.T) {
 	require.NotNil(t, bloat)
 }
 
-// TestExtensionSchemaMissing covers the other branch: no extension, no schema,
-// and the query is left bare so it fails on its own terms.
+// No extension, no schema: the query is left bare so it fails on its own terms.
 func TestExtensionSchemaMissing(t *testing.T) {
 	t.Parallel()
 	pool := testinfra.IsolatePool(t)

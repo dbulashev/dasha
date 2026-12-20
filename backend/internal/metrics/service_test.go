@@ -121,7 +121,6 @@ func TestService_CancelledRefreshCachesNothing(t *testing.T) {
 	}
 }
 
-// gateClient blocks range requests until release is closed.
 type gateClient struct {
 	*exprClient
 	started chan struct{}

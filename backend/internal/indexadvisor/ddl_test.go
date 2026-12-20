@@ -6,9 +6,8 @@ import (
 	"testing"
 )
 
-// partRel builds a relation the way the catalog query fills one: Root is the top of
-// the tree, Parent the level directly above — the two differ from the second
-// level down, and the DDL walks Parent.
+// Root is the top of the tree, Parent the level above; they differ from the
+// second level down, and the DDL walks Parent.
 func partRel(name, kind string, parent, root RelKey) Relation {
 	return Relation{
 		Schema: testSchema, Name: name,
@@ -42,8 +41,7 @@ func TestDDLAttachesEveryPartitionConcurrently(t *testing.T) {
 	ddl := ddlFor(root, []string{"tenant_id"}, nil, newDDLScope(cat))
 
 	// The root index is created invalid and turns valid with the last ATTACH:
-	// PostgreSQL rejects CREATE INDEX CONCURRENTLY on a partitioned table, and a
-	// suggestion that cannot run is worse advice than a slow one.
+	// PostgreSQL rejects CREATE INDEX CONCURRENTLY on a partitioned table.
 	want := []string{
 		`CREATE INDEX "events_tenant_id_idx" ON ONLY "public"."events" ("tenant_id");`,
 		`CREATE INDEX CONCURRENTLY "events_01_tenant_id_idx" ON "public"."events_01" ("tenant_id");`,
@@ -59,8 +57,7 @@ func TestDDLAttachesEveryPartitionConcurrently(t *testing.T) {
 	}
 }
 
-// An index may only be attached to the index of the table its own table is a
-// direct partition of, so a tree deeper than one level needs a level of its own.
+// An index attaches only to the index of its table's direct parent.
 func TestDDLAttachesLevelByLevel(t *testing.T) {
 	root := relKey("events")
 	mid := relKey("events_2026")
@@ -105,8 +102,7 @@ func TestDDLStopsListingPastTheCap(t *testing.T) {
 		t.Errorf("%d concurrent builds listed, want the cap of %d", got, ddlMaxPartitions)
 	}
 
-	// The rest is not silently dropped: an unattached partition leaves the root
-	// index invalid, and the script has to say so.
+	// An unattached partition leaves the root index invalid, so the script must say so.
 	if !strings.Contains(ddl, "-- 5 more partitions are not listed") {
 		t.Errorf("DDL does not account for the partitions it left out:\n%s", ddl)
 	}
@@ -131,8 +127,7 @@ func TestDDLNamesAnIndexNothingElseAnswersTo(t *testing.T) {
 	}
 }
 
-// A partitioned table with no partitions holds no rows, so the plain form locks
-// nothing and leaves no index invalid.
+// No partitions means no rows: the plain form locks nothing.
 func TestDDLOfAnEmptyPartitionTree(t *testing.T) {
 	root := relKey("events")
 	ddl := ddlFor(root, []string{"tenant_id"}, nil, newDDLScope(catalogOf(partRel("events", "p", RelKey{}, RelKey{}))))
@@ -153,14 +148,13 @@ func TestReserveKeepsNamesInsideNamedatalen(t *testing.T) {
 		t.Errorf("names %q and %q, want at most %d bytes", first.Name, second.Name, maxIdentLen)
 	}
 
-	// A name PostgreSQL would truncate to one the schema already holds makes the
-	// ATTACH point at the wrong index.
+	// A truncation that lands on a taken name makes ATTACH point at the wrong index.
 	if first.Name == second.Name {
 		t.Errorf("both reservations returned %q", first.Name)
 	}
 }
 
-// Every statement of the script carries the predicate: ATTACH needs it to match.
+// ATTACH needs the predicate to match, so every statement carries it.
 func TestDDLCarriesThePredicate(t *testing.T) {
 	plain := ddlFor(relKey("orders"), []string{"tenant_id"}, []string{"processed_at"},
 		newDDLScope(catalogOf(partRel("orders", "r", RelKey{}, RelKey{}))))

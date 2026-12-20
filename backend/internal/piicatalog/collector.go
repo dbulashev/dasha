@@ -41,8 +41,6 @@ func NewCollector(repo Repo, excludeSchemas []string, stmtTimeout time.Duration,
 	return &Collector{repo: repo, excludeSchemas: excludeSchemas, stmtTimeout: stmtTimeout, logger: logger}
 }
 
-// orderHosts puts replicas first (config order), then primaries, then hosts
-// whose role could not be determined.
 func (c *Collector) orderHosts(ctx context.Context, cl config.Cluster) []string {
 	var replicas, primaries, unknown []string
 
@@ -68,7 +66,6 @@ func (c *Collector) orderHosts(ctx context.Context, cl config.Cluster) []string 
 	return append(append(replicas, primaries...), unknown...)
 }
 
-// collect tries hosts in order and returns the first successful snapshot.
 func (c *Collector) collect(
 	ctx context.Context, cluster string, hosts []string, database string, attemptAt time.Time,
 ) (Snapshot, error) {

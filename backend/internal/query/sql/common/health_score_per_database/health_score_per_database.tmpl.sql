@@ -33,7 +33,6 @@ storage_metrics AS (
     FROM pg_stat_user_tables
     WHERE NOT EXISTS (SELECT 1 FROM cold WHERE cold.relid = pg_stat_user_tables.relid)
 ),
--- Per-table autovacuum eligibility (reloption-aware), see health_score.tmpl.sql.
 table_autovac AS (
     SELECT
         s.relid,
@@ -84,8 +83,6 @@ maintenance_metrics AS (
     FROM pg_database
     WHERE datname = current_database()
 ),
--- Same HOT metrics as health_score.tmpl.sql, so the per-database score reflects
--- the HOT rules the drill-down shows for that database.
 hot_update_metrics AS (
     SELECT
         COALESCE(

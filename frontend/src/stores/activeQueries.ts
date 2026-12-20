@@ -1,7 +1,5 @@
 import { defineStore } from 'pinia'
 
-// Per-cluster state for the Active Queries section.
-// Holds filters (IMP-3), refresh control (IMP-8), and the existing min-duration selector.
 type FilterMode = 'like' | 'not_like'
 
 interface ClusterState {

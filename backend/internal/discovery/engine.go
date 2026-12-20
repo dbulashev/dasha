@@ -21,32 +21,25 @@ const (
 	discoveryTypePatroni   = config.SourcePatroni
 )
 
-// Provider discovers clusters from a single configured source. A provider that
-// also implements io.Closer is closed when its loop stops.
+// A provider that also implements io.Closer is closed when its loop stops.
 type Provider interface {
-	// Discover returns the current set of clusters for this source. A non-nil
-	// error means the cycle failed: the engine then keeps whatever the source
-	// published last instead of replacing it.
+	// On error the engine keeps whatever the source published last.
 	Discover(ctx context.Context) ([]config.Cluster, error)
-	// Interval is how often Discover is called.
 	Interval() time.Duration
 }
 
-// Engine runs periodic discovery and updates the Clusters provider.
 type Engine struct {
 	cfg      map[string]config.DiscoveryEntry
 	clusters config.Clusters
 	registry *yandex.Registry
 	logger   *zap.Logger
 
-	// OnUpdate, if set before Start, is called after every successful pass of
-	// an entry, even when the pass changed nothing.
+	// Set before Start; called after every successful pass, even one that changed nothing.
 	OnUpdate func(entry string)
 }
 
-// NewEngine creates a discovery engine from the config's discovery section.
-// The registry is populated with each folder's SDK so that other components
-// (e.g. the logs service) can reuse the same credentials.
+// registry receives each folder's SDK, so other components (the logs service)
+// reuse its credentials.
 func NewEngine(
 	cfg map[string]config.DiscoveryEntry,
 	clusters config.Clusters,
@@ -62,8 +55,7 @@ func NewEngine(
 	}
 }
 
-// Start launches background goroutines for each discovery entry.
-// It returns immediately. Cancel the context to stop all discovery loops.
+// Returns immediately; cancelling ctx stops all discovery loops.
 func (e *Engine) Start(ctx context.Context) error {
 	if len(e.cfg) == 0 {
 		return nil
@@ -95,7 +87,6 @@ func (e *Engine) Start(ctx context.Context) error {
 	return nil
 }
 
-// countEntries returns how many discovery entries have the given type.
 func countEntries(cfg map[string]config.DiscoveryEntry, entryType string) int {
 	count := 0
 
@@ -108,9 +99,8 @@ func countEntries(cfg map[string]config.DiscoveryEntry, entryType string) int {
 	return count
 }
 
-// prefixByType reports, per discovery type, whether its cluster names are
-// qualified with the entry name. Only entries of the same type are counted:
-// adding an entry of another type must not rename monitored clusters.
+// Per type, whether cluster names are qualified with the entry name. Only entries
+// of the same type count: an entry of another type must not rename monitored clusters.
 func prefixByType(cfg map[string]config.DiscoveryEntry) map[string]bool {
 	return map[string]bool{
 		discoveryTypeYandexMDB: countEntries(cfg, discoveryTypeYandexMDB) > 1,
@@ -118,7 +108,6 @@ func prefixByType(cfg map[string]config.DiscoveryEntry) map[string]bool {
 	}
 }
 
-// newProvider builds the provider for one discovery entry.
 func (e *Engine) newProvider(name string, entry config.DiscoveryEntry, prefixName bool) (Provider, error) {
 	switch entry.Type {
 	case discoveryTypeYandexMDB:
@@ -136,7 +125,6 @@ func (e *Engine) newProvider(name string, entry config.DiscoveryEntry, prefixNam
 func (e *Engine) runLoop(ctx context.Context, name string, provider Provider) {
 	defer closeProvider(name, provider, e.logger)
 
-	// Run first discovery immediately.
 	e.discover(ctx, name, provider)
 
 	ticker := time.NewTicker(provider.Interval())

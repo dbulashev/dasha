@@ -49,7 +49,6 @@ type sentStatement struct {
 	key        string
 }
 
-// sentTexts lists the statements whose text the client already holds: those it received in prev.
 func sentTexts(prev *activity.Sample, includeBackground bool) map[int32]sentStatement {
 	if prev == nil {
 		return nil
@@ -188,7 +187,7 @@ func (s *Handlers) GetActivityProfile(
 	return serverhttp.GetActivityProfile200JSONResponse(activityProfileToAPI(prof, col.Access, col.Failed)), nil
 }
 
-// unavailable goes before IsTimeout: a connect that ran out of poolConnectTimeout
+// Checked before IsTimeout: a connect that ran out of poolConnectTimeout
 // carries DeadlineExceeded too, and errorHandler answers it with 503.
 func unavailable(err error) bool {
 	_, ok := repository.InstanceUnavailable(err)

@@ -39,9 +39,7 @@ const searched = ref(false)
 const lastFilters = ref<LogFilters | null>(null)
 
 const hosts = computed(() =>
-  (currentCluster.value?.instances ?? [])
-    .map(i => i.host_name)
-    .filter((h): h is string => !!h),
+  (currentCluster.value?.instances ?? []).map((i) => i.host_name).filter((h): h is string => !!h),
 )
 
 const streams = computed(() => currentCluster.value?.log_streams ?? [])
@@ -55,7 +53,7 @@ const hasMore = computed(() => !dedup.value && !!nextToken.value)
 // Words mode matches each word on its own, so each one is highlighted apart.
 const activeIncludes = computed(() => {
   const inc = lastFilters.value?.includes ?? []
-  return textMode.value === 'words' ? inc.flatMap(s => s.split(/\s+/)).filter(Boolean) : inc
+  return textMode.value === 'words' ? inc.flatMap((s) => s.split(/\s+/)).filter(Boolean) : inc
 })
 
 // Why the text stayed behind matters when the scan stopped short, or when words
@@ -72,7 +70,13 @@ const displayItems = computed(() => {
   if (dedup.value) return items.value
   const dir = lastFilters.value?.order === 'asc' ? 1 : -1
   return [...items.value].sort(
-    (a, b) => dir * ((a.timestamp ?? '') < (b.timestamp ?? '') ? -1 : (a.timestamp ?? '') > (b.timestamp ?? '') ? 1 : 0),
+    (a, b) =>
+      dir *
+      ((a.timestamp ?? '') < (b.timestamp ?? '')
+        ? -1
+        : (a.timestamp ?? '') > (b.timestamp ?? '')
+          ? 1
+          : 0),
   )
 })
 
@@ -179,8 +183,6 @@ function onZoom(fromIso: string, toIso: string) {
   filterBar.value?.applyAbsoluteRange(fromIso, toIso)
 }
 
-// Back-to-top button: after paging through many rows with "load more" the page
-// gets long, so offer a quick jump back to the filters.
 const showScrollTop = ref(false)
 
 function onScroll() {
@@ -231,8 +233,7 @@ onUnmounted(() => {
     {{ errorMsg }}
   </v-alert>
 
-  <!-- Dedup groups carry no per-record timestamps, so a frequency chart is only
-       meaningful for chronological results. -->
+  <!-- Dedup groups carry no per-record timestamps. -->
   <LogHistogramChart v-if="searched && !dedup && items.length" :items="items" @zoom="onZoom" />
 
   <LogResultsTable

@@ -21,11 +21,9 @@ type ActivitySpikeTrigger struct {
 	WindowSize         time.Duration `json:"window_size"          validate:"gt=0"`
 	ActiveThresholdPct int           `json:"active_threshold_pct" validate:"gt=0,lte=10000"`
 	SpikeDuration      time.Duration `json:"spike_duration"       validate:"gt=0"`
-	// RecoveryDuration: after a spike, take a snapshot once activity stays below
-	// the threshold for this long (captures the spike's aftermath). 0 = disabled.
+	// Snapshot once activity stays below the threshold this long after a spike; 0 disables.
 	RecoveryDuration time.Duration `json:"recovery_duration" validate:"gte=0"`
-	// DeferredInterval: after a spike snapshot, enqueue a follow-up snapshot this
-	// long later (persisted queue, survives restarts). 0 = disabled.
+	// Follow-up snapshot this long after a spike snapshot, queued persistently; 0 disables.
 	DeferredInterval time.Duration `json:"deferred_interval" validate:"gte=0"`
 }
 
@@ -49,17 +47,15 @@ type Config struct {
 	CaptureLocks         bool
 	LockProbeCount       int           `validate:"gte=1,lte=20"`
 	LockProbeInterval    time.Duration `validate:"gte=100ms,lte=5s"`
-	ResetQueryStats      bool          // reset pg_stat_statements after each auto-snapshot
-	// Hot-objects delta snapshots. HotSchedule is a standard 5-field cron
-	// expression, checked by Validate.
+	ResetQueryStats      bool          // after each auto-snapshot
+	// HotSchedule is a standard 5-field cron expression.
 	HotEnabled       bool
 	HotSchedule      string
 	HotTopN          int `validate:"gte=1,lte=1000"`
 	HotRetentionDays int `validate:"gte=1"`
-	// HotColdWindowDays is how long a table stays without writes before it counts as cold.
+	// Days without writes before a table counts as cold.
 	HotColdWindowDays int `validate:"gte=1,lte=90"`
-	// pg_stat_io snapshots. IOSchedule uses the
-	// same cron parser as HotSchedule.
+	// IOSchedule is cron, like HotSchedule.
 	IOEnabled       bool
 	IOSchedule      string
 	IORetentionDays int `validate:"gte=1"`
@@ -68,8 +64,6 @@ type Config struct {
 	UpdatedBy       *string
 }
 
-// ClusterOverride holds the raw jsonb of overrides for a cluster plus the
-// effective merged defaults returned alongside for the UI.
 type ClusterOverride struct {
 	ClusterName string
 	Overrides   map[string]any
@@ -77,9 +71,7 @@ type ClusterOverride struct {
 	UpdatedBy   *string
 }
 
-// Duration wraps time.Duration so override JSON (stored as jsonb) carries Go
-// duration strings ("30s") instead of raw nanoseconds, which encoding/json
-// cannot decode back into a time.Duration.
+// Override jsonb carries Go duration strings ("30s"), not nanoseconds.
 type Duration time.Duration
 
 func (d *Duration) UnmarshalJSON(b []byte) error {
@@ -102,9 +94,7 @@ func (d Duration) MarshalJSON() ([]byte, error) {
 	return json.Marshal(time.Duration(d).String()) //nolint:wrapcheck
 }
 
-// OverrideInput is the typed, partial per-cluster override. Pointer fields
-// distinguish "absent" (inherit the default) from "set to zero"; durations
-// arrive as strings via Duration. It drives both merge and validation.
+// Pointer fields tell "absent" (inherit the default) from "set to zero".
 type OverrideInput struct {
 	ActivitySpike *ActivitySpikeOverride `json:"activity_spike,omitempty"`
 	RoleChange    *RoleChangeOverride    `json:"role_change,omitempty"`
@@ -124,8 +114,6 @@ type RoleChangeOverride struct {
 	Direction *Direction `json:"direction,omitempty"`
 }
 
-// applyTo overwrites only the fields the override sets, leaving the rest at the
-// inherited default — the deep-merge semantics.
 func (in OverrideInput) applyTo(d *TriggerDefaults) {
 	if s := in.ActivitySpike; s != nil {
 		if s.Enabled != nil {
@@ -158,9 +146,7 @@ func (in OverrideInput) applyTo(d *TriggerDefaults) {
 	}
 }
 
-// EffectiveFor returns defaults deep-merged with per-cluster overrides. It is
-// lenient: malformed stored overrides are ignored (write-time validation guards
-// the data), so a read never fails.
+// Malformed stored overrides are ignored so a read never fails; writes are validated.
 func (c Config) EffectiveFor(override map[string]any) TriggerDefaults {
 	res := c.Defaults
 
@@ -188,7 +174,7 @@ type TriggerType string
 const (
 	TriggerActivitySpike TriggerType = "activity_spike"
 	TriggerRoleChange    TriggerType = "role_change"
-	TriggerActivityDrop  TriggerType = "activity_drop" // spike resolved (back below threshold)
+	TriggerActivityDrop  TriggerType = "activity_drop" // back below threshold after a spike
 	TriggerDeferred      TriggerType = "deferred"      // scheduled follow-up after a spike
 )
 
@@ -226,7 +212,6 @@ type TriggerEventFilter struct {
 	Offset      int
 }
 
-// PendingSnapshot is a deferred (scheduled) snapshot waiting in the queue.
 type PendingSnapshot struct {
 	ClusterName string
 	Instance    string
@@ -234,8 +219,6 @@ type PendingSnapshot struct {
 	Reason      string
 }
 
-// ClusterSummary aggregates trigger-event counts per cluster — powers the
-// summary tab (where to look first: many spikes or many errors).
 type ClusterSummary struct {
 	ClusterName   string
 	Snapshots     int // outcome = snapshot_created (total)
@@ -250,12 +233,9 @@ type LeaderInfo struct {
 	IsAlive       bool
 }
 
-// LeaderLivenessThreshold — if the last heartbeat is older than this,
-// the leader is considered dead.
 const LeaderLivenessThreshold = 30 * time.Second
 
-// SnapshotOpts bundles optional fields for a snapshot insert.
-// Lives here (not in storage) to keep autosnapshot free of storage imports.
+// Here, not in storage, so autosnapshot does not import storage.
 type SnapshotOpts struct {
 	PgssStatsReset *time.Time
 	StatsSource    string
@@ -264,7 +244,7 @@ type SnapshotOpts struct {
 	LocksData      *LockCapture
 }
 
-// PartitionSize is a single day-triple partition group with its combined size.
+// One day's partitions across all partitioned tables.
 type PartitionSize struct {
 	Day       time.Time
 	TotalSize int64

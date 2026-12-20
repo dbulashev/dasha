@@ -23,10 +23,9 @@ const STATE_COLORS: Record<string, string> = {
 function colorForState(state: string): string {
   const known = STATE_COLORS[state]
   if (known) return known
-  // Deterministic HSL color from string hash — unique color per backend_type.
   let hash = 0
   for (let i = 0; i < state.length; i++) {
-    hash = ((hash << 5) - hash) + state.charCodeAt(i)
+    hash = (hash << 5) - hash + state.charCodeAt(i)
     hash |= 0
   }
   const hue = Math.abs(hash) % 360
@@ -43,10 +42,11 @@ const headers = computed(() => [
 ])
 
 const { items, loading } = useApiLoader<ConnectionState[]>(
-  () => getConnectionStates({
-    cluster_name: clusterName.value!,
-    instance: hostName.value!,
-  }),
+  () =>
+    getConnectionStates({
+      cluster_name: clusterName.value!,
+      instance: hostName.value!,
+    }),
   {
     deps: [clusterName, hostName],
     guard: () => !!clusterName.value && !!hostName.value,
@@ -54,19 +54,19 @@ const { items, loading } = useApiLoader<ConnectionState[]>(
   },
 )
 
-const totalConnections = computed(() =>
-  items.value.reduce((sum, s) => sum + s.Count, 0),
-)
+const totalConnections = computed(() => items.value.reduce((sum, s) => sum + s.Count, 0))
 
-const chartItems = computed(() => items.value.filter(s => s.Count > 0))
+const chartItems = computed(() => items.value.filter((s) => s.Count > 0))
 
 const chartData = computed(() => ({
-  labels: chartItems.value.map(s => s.State),
-  datasets: [{
-    data: chartItems.value.map(s => s.Count),
-    backgroundColor: chartItems.value.map(s => colorForState(s.State)),
-    hoverOffset: 4,
-  }],
+  labels: chartItems.value.map((s) => s.State),
+  datasets: [
+    {
+      data: chartItems.value.map((s) => s.Count),
+      backgroundColor: chartItems.value.map((s) => colorForState(s.State)),
+      hoverOffset: 4,
+    },
+  ],
 }))
 
 const chartOptions = computed(() => ({
@@ -98,11 +98,7 @@ const chartOptions = computed(() => ({
     <v-card-text>
       <v-row align="start">
         <v-col cols="12" md="8">
-          <v-data-table
-            :headers="headers"
-            :items="items"
-            :loading="loading"
-          />
+          <v-data-table :headers="headers" :items="items" :loading="loading" />
         </v-col>
         <v-col v-if="!loading && chartItems.length" cols="12" md="4">
           <div class="chart-container">

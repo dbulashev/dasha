@@ -1,6 +1,5 @@
-// Package transport speaks HTTP to a log store: the address list with
-// fallback, TLS, credentials and the status classification every source
-// shares.
+// Package transport speaks HTTP to a log store: address fallback, TLS,
+// credentials and status classification shared by every source.
 package transport
 
 import (
@@ -21,18 +20,15 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/source"
 )
 
-// errBodyLimit caps how much of an error response is quoted back.
+// Bytes of an error response quoted back.
 const errBodyLimit = 512
 
-// Options carry the parts of an exchange that differ per store.
 type Options struct {
 	// NotFound describes what a 404 means for this store.
 	NotFound string
-	// Headers are sent with every request.
-	Headers map[string]string
+	Headers  map[string]string
 }
 
-// Client is one configured log store endpoint.
 type Client struct {
 	addresses []string
 	auth      config.LogSourceAuthConfig
@@ -40,8 +36,7 @@ type Client struct {
 	http      *http.Client
 }
 
-// New builds the client of a source. A CA file that holds no certificate fails
-// here, at startup.
+// A CA file that holds no certificate fails here, at startup.
 func New(cfg config.LogSourceConfig, timeout time.Duration, opts Options) (*Client, error) {
 	tlsCfg := &tls.Config{ //nolint:exhaustruct
 		MinVersion: tls.VersionTLS12,
@@ -91,7 +86,6 @@ func New(cfg config.LogSourceConfig, timeout time.Duration, opts Options) (*Clie
 	}, nil
 }
 
-// Request is one prepared exchange with a store.
 type Request struct {
 	Method      string
 	Path        string
@@ -99,8 +93,7 @@ type Request struct {
 	Body        []byte
 }
 
-// JSON sends body as a JSON document and decodes the answer into out. Both may
-// be nil.
+// Both body and out may be nil.
 func (c *Client) JSON(ctx context.Context, method, path string, body, out any) error {
 	var payload []byte
 
@@ -128,10 +121,8 @@ func (c *Client) JSON(ctx context.Context, method, path string, body, out any) e
 	})
 }
 
-// Do sends one request, trying the configured addresses in order until one
-// answers, and hands the body of a successful answer to fn. A store that
-// answers with an error status ends the attempt: only a transport failure
-// moves on to the next address.
+// Addresses are tried in order; only a transport failure moves on to the next,
+// an error status from a store ends the attempt.
 func (c *Client) Do(ctx context.Context, req Request, fn func(io.Reader) error) error {
 	var lastErr error
 
@@ -202,8 +193,7 @@ func (c *Client) doOne(ctx context.Context, url string, req Request, fn func(io.
 	return fn(resp.Body)
 }
 
-// statusError turns a non-2xx answer into a classified error: the statuses an
-// operator can fix are configuration errors, the rest are upstream failures.
+// Statuses an operator can fix are configuration errors, the rest are upstream failures.
 func (c *Client) statusError(resp *http.Response) error {
 	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, errBodyLimit))
 	detail := strings.TrimSpace(string(snippet))

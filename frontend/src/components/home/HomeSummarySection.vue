@@ -32,7 +32,6 @@ const { clusterName, databaseName, hostName } = useClusterInfo()
 const { t } = useI18n()
 const { onError } = useViewError()
 
-// --- Common Summary ---
 const summaryHeaders = computed(() => [
   { title: t('header.kind'), key: 'kindWithNamespace' },
   { title: t('header.approxSize'), key: 'ApproxSize', sortable: false },
@@ -42,31 +41,38 @@ const summaryItems = ref<CommonSummary[]>([])
 const summaryLoading = ref(false)
 
 const displaySummaryItems = computed(() =>
-  summaryItems.value.map(item => ({
+  summaryItems.value.map((item) => ({
     ...item,
     kindWithNamespace: `${t(item.Kind)} (${item.Namespace})`,
-  }))
+  })),
 )
 
-// --- Donut chart ---
 const CHART_COLORS = [
-  '#4CAF50', '#2196F3', '#FF9800', '#9C27B0', '#F44336',
-  '#00BCD4', '#795548', '#607D8B', '#E91E63', '#CDDC39',
+  '#4CAF50',
+  '#2196F3',
+  '#FF9800',
+  '#9C27B0',
+  '#F44336',
+  '#00BCD4',
+  '#795548',
+  '#607D8B',
+  '#E91E63',
+  '#CDDC39',
 ]
 
-const chartItems = computed(() =>
-  summaryItems.value.filter(i => i.ApproxSizeBytes > 0)
-)
+const chartItems = computed(() => summaryItems.value.filter((i) => i.ApproxSizeBytes > 0))
 
 const chartData = computed(() => {
   const items = chartItems.value
   return {
-    labels: items.map(i => `${i.Namespace}.${t(i.Kind)}`),
-    datasets: [{
-      data: items.map(i => i.ApproxSizeBytes),
-      backgroundColor: items.map((_, idx) => CHART_COLORS[idx % CHART_COLORS.length]),
-      hoverOffset: 4,
-    }],
+    labels: items.map((i) => `${i.Namespace}.${t(i.Kind)}`),
+    datasets: [
+      {
+        data: items.map((i) => i.ApproxSizeBytes),
+        backgroundColor: items.map((_, idx) => CHART_COLORS[idx % CHART_COLORS.length]),
+        hoverOffset: 4,
+      },
+    ],
   }
 })
 
@@ -97,7 +103,7 @@ const chartOptions = computed(() => ({
   },
 }))
 
-const hasChartData = computed(() => summaryItems.value.some(i => i.ApproxSizeBytes > 0))
+const hasChartData = computed(() => summaryItems.value.some((i) => i.ApproxSizeBytes > 0))
 
 async function loadSummary() {
   if (!clusterName.value || !hostName.value || !databaseName.value) return
@@ -117,7 +123,6 @@ async function loadSummary() {
   }
 }
 
-// --- In Recovery + Version Info ---
 const instanceInfo = ref<InstanceInfo | null>(null)
 
 const hostRole = computed(() => {
@@ -144,7 +149,6 @@ async function loadInstanceInfo() {
   }
 }
 
-// --- Database Size ---
 const databaseSize = ref<DatabaseSize | null>(null)
 
 async function loadDatabaseSize() {
@@ -161,14 +165,12 @@ async function loadDatabaseSize() {
   }
 }
 
-// --- pgss availability ---
 const pgssAvailable = ref(false)
 const statsSource = ref(DEFAULT_STATS_SOURCE)
 const pgssInfoSupported = computed(() => (instanceInfo.value?.VersionNum ?? 0) >= 140000)
 
-// Guards against out-of-order responses: a reply for the host the user has
-// already left must not declare pgss available, or name its source, for the one
-// now on screen.
+// Out-of-order guard: a reply for a host the user has left must not set pgss
+// availability or source for the current one.
 let statusReqId = 0
 
 async function loadQueryStatsStatus() {
@@ -191,7 +193,6 @@ async function loadQueryStatsStatus() {
   }
 }
 
-// --- Stats Reset Time ---
 const statsResetTime = ref<string | null>(null)
 const pgssStatsResetTime = ref<string | null>(null)
 const statsResetTimeLoading = ref(false)
@@ -237,18 +238,13 @@ async function loadStatsResetTime() {
   statsResetTimeLoading.value = false
 }
 
-// --- Load all ---
 async function load() {
   statusReqId++ // whatever is in flight describes the previous host
   pgssAvailable.value = false
   statsSource.value = DEFAULT_STATS_SOURCE
   try {
     await Promise.allSettled([loadInstanceInfo(), loadQueryStatsStatus()])
-    await Promise.allSettled([
-      loadSummary(),
-      loadDatabaseSize(),
-      loadStatsResetTime(),
-    ])
+    await Promise.allSettled([loadSummary(), loadDatabaseSize(), loadStatsResetTime()])
   } catch (err) {
     onError(getErrorMessage(err), err)
   }
@@ -258,14 +254,17 @@ watch([clusterName, hostName, databaseName], () => load(), { immediate: true })
 </script>
 
 <template>
-  <!-- Status banner -->
   <v-card variant="outlined" class="mb-4">
     <v-card-text class="d-flex flex-wrap align-center ga-3">
       <v-chip v-if="hostRole" :color="hostRoleColor" variant="flat" size="default">
         <v-icon start :icon="hostRole === 'MASTER' ? 'mdi-crown' : 'mdi-content-copy'" />
         {{ hostRole }}
       </v-chip>
-      <v-tooltip v-if="instanceInfo?.VersionFull" :text="instanceInfo.VersionFull" location="bottom">
+      <v-tooltip
+        v-if="instanceInfo?.VersionFull"
+        :text="instanceInfo.VersionFull"
+        location="bottom"
+      >
         <template #activator="{ props }">
           <v-chip v-bind="props" variant="flat" color="indigo" size="default">
             <v-icon start icon="mdi-elephant" />
@@ -278,29 +277,50 @@ watch([clusterName, hostName, databaseName], () => load(), { immediate: true })
         {{ databaseSize.SizePretty }}
       </v-chip>
       <ClusterStandbyLink />
-      <v-chip v-if="formattedStatsResetTime" variant="tonal" size="default" prepend-icon="mdi-clock-outline">
+      <v-chip
+        v-if="formattedStatsResetTime"
+        variant="tonal"
+        size="default"
+        prepend-icon="mdi-clock-outline"
+      >
         {{ t('home.statsResetAt') }}: {{ formattedStatsResetTime }}
       </v-chip>
-      <v-chip v-if="!statsResetTimeLoading && statsResetTime && !formattedStatsResetTime" variant="tonal" size="default" prepend-icon="mdi-clock-outline">
+      <v-chip
+        v-if="!statsResetTimeLoading && statsResetTime && !formattedStatsResetTime"
+        variant="tonal"
+        size="default"
+        prepend-icon="mdi-clock-outline"
+      >
         {{ t('home.statsNeverReset') }}
       </v-chip>
-      <v-chip v-if="pgssAvailable && pgssInfoSupported && formattedPgssStatsResetTime" variant="tonal" size="default" prepend-icon="mdi-clock-outline">
+      <v-chip
+        v-if="pgssAvailable && pgssInfoSupported && formattedPgssStatsResetTime"
+        variant="tonal"
+        size="default"
+        prepend-icon="mdi-clock-outline"
+      >
         {{ t('home.pgssStatsResetAt', { ext: statsSource }) }}: {{ formattedPgssStatsResetTime }}
       </v-chip>
-      <v-chip v-if="pgssAvailable && pgssInfoSupported && !statsResetTimeLoading && !pgssStatsResetTime" variant="tonal" size="default" prepend-icon="mdi-clock-outline">
+      <v-chip
+        v-if="pgssAvailable && pgssInfoSupported && !statsResetTimeLoading && !pgssStatsResetTime"
+        variant="tonal"
+        size="default"
+        prepend-icon="mdi-clock-outline"
+      >
         {{ t('home.pgssStatsNeverReset', { ext: statsSource }) }}
       </v-chip>
     </v-card-text>
   </v-card>
 
-  <!-- Common summary table + chart -->
   <v-card class="mb-4">
     <v-card-title class="d-flex align-center ga-1">
       <v-icon start icon="mdi-sigma" />
       {{ t('Common summary') }}
       <v-tooltip :text="t('hint.approxSize')" location="bottom">
         <template #activator="{ props }">
-          <v-icon v-bind="props" size="small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
+          <v-icon v-bind="props" size="small" color="medium-emphasis"
+            >mdi-help-circle-outline</v-icon
+          >
         </template>
       </v-tooltip>
     </v-card-title>
@@ -313,7 +333,12 @@ watch([clusterName, hostName, databaseName], () => load(), { immediate: true })
             :loading="summaryLoading"
           />
         </v-col>
-        <v-col v-if="hasChartData && !summaryLoading" cols="12" md="4" class="d-flex align-center justify-center">
+        <v-col
+          v-if="hasChartData && !summaryLoading"
+          cols="12"
+          md="4"
+          class="d-flex align-center justify-center"
+        >
           <div class="chart-container">
             <Doughnut :data="chartData" :options="chartOptions" />
           </div>

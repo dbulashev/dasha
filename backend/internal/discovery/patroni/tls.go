@@ -14,7 +14,6 @@ var (
 	errNoCACerts   = errors.New("no certificates found in tls.ca_file")
 )
 
-// TLSConfig is the client TLS of a DCS connection.
 type TLSConfig struct {
 	CAFile             string `mapstructure:"ca_file"`
 	CertFile           string `mapstructure:"cert_file"`
@@ -26,7 +25,7 @@ func (c TLSConfig) isSet() bool {
 	return c != TLSConfig{} //nolint:exhaustruct
 }
 
-// build returns a client tls.Config; without ca_file the system roots are used.
+// Without ca_file the system roots are used.
 func (c TLSConfig) build() (*tls.Config, error) {
 	cfg := &tls.Config{ //nolint:exhaustruct
 		MinVersion: tls.VersionTLS12,

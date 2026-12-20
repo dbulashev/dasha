@@ -14,8 +14,7 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/source"
 )
 
-// Settings a scan reports on. The auto_explain ones exist only while the
-// library is loaded, which is how their presence answers whether it is.
+// The auto_explain settings exist only while the library is loaded, so their presence tells whether it is.
 const (
 	settingPrefix         = "auto_explain."
 	settingLogMinDuration = "auto_explain.log_min_duration"
@@ -26,18 +25,14 @@ const (
 	settingWorkMem        = "work_mem"
 )
 
-// settingsTimeout bounds the diagnosis: a cluster that does not answer must not
-// spend the budget of the log read.
+// A cluster that does not answer must not spend the budget of the log read.
 const settingsTimeout = 5 * time.Second
 
-// ClusterSettings reads the PostgreSQL settings a scan reports on. The
-// repository implements it; the interface lives here so a cluster Dasha cannot
-// reach leaves the diagnosis out of the answer instead of failing the scan.
+// Defined here so a cluster Dasha cannot reach leaves the diagnosis out instead of failing the scan.
 type ClusterSettings interface {
 	GetPlanLogSettings(ctx context.Context, clusterName, instanceName string) (map[string]string, error)
 }
 
-// Configuration is what pg_settings says about plan logging on one host.
 // AutoExplain false means the library is not loaded and the rest is unset.
 type Configuration struct {
 	Instance         string
@@ -47,32 +42,25 @@ type Configuration struct {
 	LogFormat        string
 	LogLevel         string
 	ComputeQueryID   string
-	// WorkMemKB is the instance default, not the value a logged statement ran
-	// with: auto_explain.log_settings prints work_mem only where it differs from
-	// the built-in default, and a plan that printed it carries the session value.
+	// Instance default, not the value a statement ran with: auto_explain.log_settings
+	// prints work_mem only where it differs from the built-in default.
 	WorkMemKB *int64
 }
 
-// planContext is what the cluster adds to a plan read from the log. A plan that
-// printed work_mem itself keeps its own value.
+// A plan that printed work_mem itself keeps its own value.
 func planContext(l planLogging) explain.Context {
 	return explain.Context{WorkMemKB: l.WorkMemKB} //nolint:exhaustruct
 }
 
-// planLogging is what the cluster answered about plan logging: the diagnosis of
-// one host, and the levels auto_explain writes plans with on every host the
-// scan covers. Levels is empty unless every one of them answered.
+// Levels is empty unless every host the scan covers answered.
 type planLogging struct {
 	Config *Configuration
 	Levels []string
-	// WorkMemKB is the default a plan that printed none is judged against. A
-	// plan carries no host, so a scan over several of them has it only where
-	// every host reported the same value.
+	// A plan carries no host, so this is set only where every host reported the same value.
 	WorkMemKB *int64
 }
 
-// readSettings reads plan-logging settings off the given hosts. A host that
-// does not answer is left out; the second value says whether all of them did.
+// A host that does not answer is left out; the second value says whether all did.
 func (s *service) readSettings(ctx context.Context, cluster config.Cluster, hosts []string) ([]*Configuration, bool) {
 	if s.settings == nil || len(hosts) == 0 {
 		return nil, false
@@ -103,8 +91,7 @@ func (s *service) readSettings(ctx context.Context, cluster config.Cluster, host
 	return out, len(out) == len(hosts)
 }
 
-// planLoggingAsync reads the settings while the caller scans: a scan that does
-// not narrow by them must not wait for the cluster before reading the log.
+// Reads while the caller scans: a scan that does not narrow by the settings must not wait for them.
 func (s *service) planLoggingAsync(
 	ctx context.Context,
 	cluster config.Cluster,
@@ -117,7 +104,6 @@ func (s *service) planLoggingAsync(
 	return func() planLogging { return <-done }
 }
 
-// planLogging adds the levels of every host the scan covers to the diagnosis.
 func (s *service) planLogging(ctx context.Context, cluster config.Cluster, host string) planLogging {
 	cfgs, complete := s.readSettings(ctx, cluster, scanHosts(cluster, host))
 
@@ -143,8 +129,6 @@ func (s *service) planLogging(ctx context.Context, cluster config.Cluster, host 
 	return out
 }
 
-// sharedWorkMemKB is the work_mem the hosts agree on; one that differs leaves
-// the plans of the scan with no default to fall back on.
 func sharedWorkMemKB(cfgs []*Configuration) *int64 {
 	kb := cfgs[0].WorkMemKB
 	if kb == nil {
@@ -160,8 +144,6 @@ func sharedWorkMemKB(cfgs []*Configuration) *int64 {
 	return kb
 }
 
-// scanHosts are the hosts a scan reads, which is the whole cluster unless one
-// was asked for.
 func scanHosts(cluster config.Cluster, host string) []string {
 	if host != "" {
 		return []string{host}
@@ -221,9 +203,8 @@ func parseBoolSetting(v string) (bool, bool) {
 	}
 }
 
-// planSeverities are the severities auto_explain writes plans with, in the
-// spelling the source stores them. A level the source does not accept narrows
-// nothing: dropping it would hide the records of the host that logs at it.
+// A level the source does not accept narrows nothing: dropping it would hide
+// the records of the host that logs at it.
 func planSeverities(levels []string, fm source.FieldMap) []string {
 	if len(levels) == 0 {
 		return nil

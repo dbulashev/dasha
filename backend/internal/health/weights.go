@@ -5,8 +5,6 @@ import (
 	"math"
 )
 
-// Weights holds per-category weights for health score aggregation.
-// Sum must be > 0; values are typically normalized to sum to 1.0.
 type Weights struct {
 	Connections   float64 `json:"connections"`
 	Performance   float64 `json:"performance"`
@@ -18,12 +16,8 @@ type Weights struct {
 	Locks         float64 `json:"locks"`
 }
 
-// ErrInvalidWeights is returned when weight values are out of range
-// or sum to zero.
 var ErrInvalidWeights = errors.New("invalid weights")
 
-// DefaultWeights returns the built-in default weights used when no
-// per-cluster override is configured.
 func DefaultWeights() Weights {
 	return Weights{
 		Connections:   weightConnections,
@@ -37,13 +31,11 @@ func DefaultWeights() Weights {
 	}
 }
 
-// Sum returns the sum of all weight values.
 func (w Weights) Sum() float64 {
 	return w.Connections + w.Performance + w.Storage + w.Replication + w.Maintenance +
 		w.Horizon + w.WalCheckpoint + w.Locks
 }
 
-// Validate ensures all weights are non-negative and at least one is > 0.
 func (w Weights) Validate() error {
 	values := [...]float64{
 		w.Connections, w.Performance, w.Storage, w.Replication, w.Maintenance,
@@ -63,8 +55,6 @@ func (w Weights) Validate() error {
 	return nil
 }
 
-// Normalize scales weights so that the sum equals 1.0.
-// Returns the receiver unchanged when sum is already 1.0 within float tolerance.
 func (w Weights) Normalize() Weights {
 	sum := w.Sum()
 	if sum <= 0 {
@@ -87,7 +77,6 @@ func (w Weights) Normalize() Weights {
 	}
 }
 
-// byCategory returns the weight for a category name; zero if unknown.
 func (w Weights) byCategory(name Category) float64 {
 	switch name {
 	case CategoryConnections:

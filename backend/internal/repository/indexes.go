@@ -288,8 +288,6 @@ func (p *PgxPool) GetIndexesUnused(
 	return ret, nil
 }
 
-// hostPool pairs a pool with the host it connects to, so a cluster-wide query can
-// attribute every row — and every failure — to a named instance.
 type hostPool struct {
 	Host string
 	Pool *pgxpool.Pool
@@ -330,14 +328,12 @@ func (p *PgxPool) getHostPoolsByClusterAndDatabase(
 	return out, nil
 }
 
-// GetIndexUnusedReport gathers, from EVERY host of the cluster, each non-unique
-// index's scan counter together with the window it was accumulated over.
+// GetIndexUnusedReport gathers every non-unique index's scan counter and its
+// window from every host.
 //
-// Hosts that cannot be reached are REPORTED, not skipped. idx_scan is not
-// replicated, so an index idle on the hosts we did read may be serving the whole
-// read workload on the one we did not — silently dropping a failed host would turn
-// an incomplete picture into a confident "unused", which is how a live index gets
-// dropped. The caller uses Unreachable to withhold that verdict.
+// Unreachable hosts are listed, not skipped: idx_scan is not replicated, so an
+// index idle on the hosts read may serve the whole load on the missing one. The
+// caller uses Unreachable to withhold the "unused" verdict.
 func (p *PgxPool) GetIndexUnusedReport(
 	ctx context.Context,
 	clusterName,
@@ -403,8 +399,7 @@ func (p *PgxPool) GetIndexUnusedReport(
 	return out, nil
 }
 
-// GetIndexesUnusedAllHosts queries all hosts in the cluster and returns indexes
-// that are unused (idx_scan <= threshold) across ALL hosts.
+// GetIndexesUnusedAllHosts returns indexes unused (idx_scan <= threshold) on all hosts.
 func (p *PgxPool) GetIndexesUnusedAllHosts(
 	ctx context.Context,
 	clusterName,
@@ -418,7 +413,6 @@ func (p *PgxPool) GetIndexesUnusedAllHosts(
 		return nil, fmt.Errorf("GetIndexesUnusedAllHosts | %w", err)
 	}
 
-	// Query all hosts in parallel — get ALL indexes with scan counts (no threshold filter)
 	type hostResult struct {
 		items []dto.IndexUnused
 		err   error
@@ -482,7 +476,6 @@ func (p *PgxPool) GetIndexesUnusedAllHosts(
 		}
 	}
 
-	// Filter: keep only indexes where max scans across all hosts <= threshold
 	var all []dto.IndexUnused
 
 	for k, a := range agg {
@@ -497,10 +490,8 @@ func (p *PgxPool) GetIndexesUnusedAllHosts(
 		}
 	}
 
-	// Sort by size descending
 	sortIndexesUnusedBySize(all)
 
-	// Apply pagination
 	start := min(offset, len(all))
 	end := min(start+limit, len(all))
 
@@ -1128,9 +1119,8 @@ func (p *PgxPool) getIndexesUsage(ctx context.Context, serverVersion int, pool *
 	return ret, nil
 }
 
-// getIndexScanSamples returns, for one host, every non-unique index with its scan
-// counter AND the window that counter covers — the window is what makes the counter
-// interpretable (see the unused_report SQL).
+// getIndexScanSamples returns every non-unique index of one host with its scan
+// counter and the window it covers (see the unused_report SQL).
 func (p *PgxPool) getIndexScanSamples(
 	ctx context.Context,
 	serverVersion int,
@@ -1175,7 +1165,6 @@ func (p *PgxPool) getIndexScanSamples(
 	return ret, nil
 }
 
-// getIndexesAllScans returns all non-unique indexes with their scan counts (no threshold filter).
 func (p *PgxPool) getIndexesAllScans(ctx context.Context, serverVersion int, pool *pgxpool.Pool) ([]dto.IndexUnused, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()

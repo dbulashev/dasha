@@ -1,10 +1,8 @@
 import type { ComposerTranslation } from 'vue-i18n'
 
-// Rules whose recommendation card should fetch a small typed dataset from a
-// dedicated /api/common/health-score/details/* endpoint and render it inline,
-// instead of (or in addition to) the related-page link. Mapping intentionally
-// kept on the frontend — the per-rule decision is a UI choice, not a backend
-// contract.
+// Rules whose recommendation card fetches a typed dataset from
+// /api/common/health-score/details/* and renders it inline. Kept on the frontend:
+// a UI choice, not a backend contract.
 export const RULES_WITH_INLINE_DETAILS = new Set<string>([
   'xid_wraparound_risk',
   'tables_with_autovacuum_off',
@@ -31,14 +29,15 @@ const fmtBigInt = (v: unknown): string =>
 const fmtRatioPct = (v: unknown): string =>
   typeof v === 'number' && Number.isFinite(v) ? (v * 100).toFixed(1) + '%' : '—'
 
-// Curried: needs the locale's `t` to resolve the unit suffix at render time.
-// Returns "37.5 с" / "37.5 s" depending on locale; falls back to ASCII "s"
-// if the translation key is missing.
-const fmtSeconds = (t: ComposerTranslation) => (v: unknown): string => {
-  if (typeof v !== 'number' || !Number.isFinite(v)) return '—'
-  const unit = t('healthScore.inline.unit.seconds') || 's'
-  return v.toFixed(1) + ' ' + unit
-}
+// Curried: needs the locale's `t` for the unit suffix ("37.5 с" / "37.5 s");
+// falls back to ASCII "s" if the translation key is missing.
+const fmtSeconds =
+  (t: ComposerTranslation) =>
+  (v: unknown): string => {
+    if (typeof v !== 'number' || !Number.isFinite(v)) return '—'
+    const unit = t('healthScore.inline.unit.seconds') || 's'
+    return v.toFixed(1) + ' ' + unit
+  }
 
 export const fmtXidAge = (v: unknown): string => {
   if (typeof v !== 'number' && typeof v !== 'bigint') return String(v ?? '')

@@ -48,7 +48,6 @@ func advisorReportOf(covered []apiclient.IndexAdvisorCoveredQuery) *apiclient.In
 	}
 }
 
-// advisorFullSummary is a report with nothing missing: every gap must be absent.
 func advisorFullSummary() apiclient.IndexAdvisorSummary {
 	return apiclient.IndexAdvisorSummary{
 		AnalyzedQueries:   500,

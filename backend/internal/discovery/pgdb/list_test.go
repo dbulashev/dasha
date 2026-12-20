@@ -54,7 +54,6 @@ func TestDSNBracketsIPv6(t *testing.T) {
 
 var errDown = errors.New("down")
 
-// fakeLister answers for the hosts in up and records the order it was asked in.
 type fakeLister struct {
 	up    map[string][]string
 	asked []string

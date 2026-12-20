@@ -33,7 +33,6 @@ storage_metrics AS (
     FROM pg_stat_user_tables
     WHERE NOT EXISTS (SELECT 1 FROM cold WHERE cold.relid = pg_stat_user_tables.relid)
 ),
--- Per-table autovacuum eligibility (reloption-aware), see health_score.tmpl.sql.
 table_autovac AS (
     SELECT
         s.relid,
@@ -84,8 +83,7 @@ maintenance_metrics AS (
     FROM pg_database
     WHERE datname = current_database()
 ),
--- PG 14/15 fork: n_tup_newpage_upd arrived in PG 16, so the ratio stays 0 here
--- and high_newpage_update_ratio simply never fires (see base template).
+-- PG 14/15: n_tup_newpage_upd arrived in PG 16, so the ratio stays 0.
 hot_update_metrics AS (
     SELECT
         COALESCE(

@@ -312,8 +312,6 @@ func TestPostgreSQLPresetsBindTheSQLState(t *testing.T) {
 	}
 }
 
-// TestFieldMapWithoutAQueryIDIsUsable: the role is optional, so a stream whose
-// records carry no statement identifier still serves search and check.
 func TestFieldMapWithoutAQueryIDIsUsable(t *testing.T) {
 	t.Parallel()
 

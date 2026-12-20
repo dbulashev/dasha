@@ -11,16 +11,13 @@ import (
 	"go.uber.org/zap"
 )
 
-// YandexMDBPort is the default connection port for Yandex Managed PostgreSQL.
 const YandexMDBPort = "6432"
 
-// Database represents a discovered PostgreSQL database.
 type Database struct {
 	Name  string
 	Owner string
 }
 
-// Host represents a discovered PostgreSQL host.
 type Host struct {
 	Name   string
 	ZoneID string
@@ -28,7 +25,6 @@ type Host struct {
 	Health postgresql.Host_Health
 }
 
-// Cluster represents a discovered Yandex MDB PostgreSQL cluster.
 type Cluster struct {
 	ID        string
 	Name      string
@@ -37,7 +33,6 @@ type Cluster struct {
 	Databases []Database
 }
 
-// GetPostgreSQLClusters returns a filtered list of clusters from the Yandex Cloud API.
 func (sdk *SDK) GetPostgreSQLClusters(
 	ctx context.Context,
 	folderID string,
@@ -72,7 +67,6 @@ func (sdk *SDK) GetPostgreSQLClusters(
 				continue
 			}
 
-			// Find which filters match this cluster name.
 			matched := make([]int, 0)
 
 			for i, f := range filters {

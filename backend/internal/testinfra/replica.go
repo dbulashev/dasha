@@ -12,31 +12,26 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// ReplicaContainer holds the streaming replica container and its connection pool.
 type ReplicaContainer struct {
 	DSN       string
 	Pool      *pgxpool.Pool
 	Container testcontainers.Container
 }
 
-// CreateReplica creates a streaming replica of the primary container.
-// It uses pg_basebackup to clone the primary and starts in recovery mode.
 func (tc *TestContainer) CreateReplica(ctx context.Context) (*ReplicaContainer, error) {
 	image := fmt.Sprintf("postgres:%s-alpine", tc.PGVersion)
 
-	// Get primary container's network IP for inter-container communication
+	// The replica reaches the primary over the container network, not the mapped port.
 	primaryIP, err := tc.Container.ContainerIP(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("get primary container IP: %w", err)
 	}
 
-	// Create replication slot on primary for the replica
 	_, err = tc.Admin.Exec(ctx, "SELECT pg_create_physical_replication_slot('replica_slot', true)")
 	if err != nil {
 		return nil, fmt.Errorf("create replication slot: %w", err)
 	}
 
-	// Entrypoint script that performs pg_basebackup and starts postgres in recovery
 	entrypoint := fmt.Sprintf(`#!/bin/bash
 set -e
 
@@ -88,7 +83,6 @@ exec gosu postgres postgres -D /var/lib/postgresql/data
 		Networks: []string{},
 	}
 
-	// Share the same Docker network as the primary
 	networks, err := tc.Container.Networks(ctx)
 	if err == nil && len(networks) > 0 {
 		req.Networks = networks
@@ -119,7 +113,6 @@ exec gosu postgres postgres -D /var/lib/postgresql/data
 		return nil, fmt.Errorf("replica pool connect: %w", err)
 	}
 
-	// Verify replica is actually in recovery mode
 	var inRecovery bool
 	err = pool.QueryRow(ctx, "SELECT pg_is_in_recovery()").Scan(&inRecovery)
 	if err != nil {
@@ -140,7 +133,6 @@ exec gosu postgres postgres -D /var/lib/postgresql/data
 	}, nil
 }
 
-// TearDown stops the replica container and closes the pool.
 func (rc *ReplicaContainer) TearDown(ctx context.Context) {
 	if rc.Pool != nil {
 		rc.Pool.Close()

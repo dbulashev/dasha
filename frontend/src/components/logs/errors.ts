@@ -18,9 +18,8 @@ export function logErrorText(err: unknown, t: TFunc): string {
         return t('logs.error.timeout')
     }
   }
-  // A bare fetch rejection (not an ApiError) means no HTTP response arrived —
-  // the connection dropped or the request outran the browser/proxy while the
-  // backend was still waiting on the log store.
+  // A bare fetch rejection means no HTTP response arrived: the connection dropped
+  // or the request outran the browser/proxy while the backend waited on the log store.
   const msg = getErrorMessage(err)
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
     return t('logs.error.network')

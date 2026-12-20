@@ -14,8 +14,6 @@ import (
 	"github.com/dbulashev/dasha/internal/testinfra"
 )
 
-// newHotTestStorage returns a Storage with the hot-objects tables and the
-// current day's partitions created.
 func newHotTestStorage(t *testing.T) *Storage {
 	t.Helper()
 
@@ -72,7 +70,6 @@ func TestHotAnchors_UpsertReadPrune(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.EqualValues(t, 25, got[hotobjects.Key(hotobjects.KindTable, "public", "orders")].Counters["seq_tup_read"])
 
-	// Per-object lookup across hosts.
 	require.NoError(t, s.UpsertHotAnchors(ctx, "c1", "h2", "db", later, rows[:1]))
 
 	byObj, err := s.GetHotAnchorsForObject(ctx, "c1", "db", hotobjects.KindTable, "public", "orders")
@@ -119,7 +116,6 @@ func TestHotSnapshot_InsertReadTopHistory(t *testing.T) {
 	id, err := s.InsertHotSnapshot(ctx, testSnapshot(now))
 	require.NoError(t, err)
 
-	// Latest snapshot.
 	snap, err := s.GetHotSnapshot(ctx, "c1", "db", nil)
 	require.NoError(t, err)
 	require.NotNil(t, snap)
@@ -133,7 +129,6 @@ func TestHotSnapshot_InsertReadTopHistory(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, none)
 
-	// Top page.
 	top, err := s.GetHotTop(ctx, snap.ID, snap.CapturedAt, hotobjects.KindTable, hotobjects.ClassReads, 10, 0)
 	require.NoError(t, err)
 	require.Len(t, top, 2)
@@ -141,7 +136,6 @@ func TestHotSnapshot_InsertReadTopHistory(t *testing.T) {
 	assert.EqualValues(t, 500, top[0].Delta["seq_tup_read"])
 	assert.True(t, top[0].PerHost["h1"].Complete)
 
-	// Ranks map.
 	ranks, err := s.GetHotRanks(ctx, snap.ID, snap.CapturedAt, hotobjects.KindTable, hotobjects.ClassReads)
 	require.NoError(t, err)
 	assert.Equal(t, map[hotobjects.ObjectRef]int{
@@ -149,7 +143,6 @@ func TestHotSnapshot_InsertReadTopHistory(t *testing.T) {
 		{Schema: "public", Object: "users"}:  2,
 	}, ranks)
 
-	// Object history.
 	hist, err := s.GetHotObjectHistory(ctx, "c1", "db", hotobjects.KindTable, "public", "orders",
 		now.Add(-time.Hour), now.Add(time.Hour))
 	require.NoError(t, err)
@@ -157,7 +150,6 @@ func TestHotSnapshot_InsertReadTopHistory(t *testing.T) {
 	assert.Equal(t, hotobjects.ClassReads, hist[0].Class)
 	assert.Equal(t, 1, hist[0].Rank)
 
-	// Dates list + debounce map.
 	dates, err := s.ListHotSnapshotDates(ctx, "c1", "db", 10)
 	require.NoError(t, err)
 	assert.Len(t, dates, 1)
@@ -182,7 +174,6 @@ func TestHotSnapshot_InsertWithAnchors(t *testing.T) {
 		},
 	}
 
-	// Snapshot and anchors land in one atomic call.
 	id, err := s.InsertHotSnapshotWithAnchors(ctx, testSnapshot(now), anchors)
 	require.NoError(t, err)
 
@@ -230,7 +221,6 @@ func TestDropHotPartitionsBefore(t *testing.T) {
 	old := time.Now().UTC().AddDate(0, 0, -400)
 	require.NoError(t, s.ensureHotPartitions(ctx, old))
 
-	// Old partition exists before, gone after.
 	var exists bool
 	name := "hot_snapshot_" + old.Format("20060102")
 	require.NoError(t, s.pool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, name).Scan(&exists))
@@ -243,7 +233,6 @@ func TestDropHotPartitionsBefore(t *testing.T) {
 	require.NoError(t, s.pool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, name).Scan(&exists))
 	assert.False(t, exists)
 
-	// Today's partition survives.
 	name = "hot_snapshot_" + time.Now().UTC().Format("20060102")
 	require.NoError(t, s.pool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, name).Scan(&exists))
 	assert.True(t, exists)

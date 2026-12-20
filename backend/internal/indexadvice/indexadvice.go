@@ -1,16 +1,8 @@
-// Package indexadvice turns raw per-host index scan samples into a verdict on
-// whether an index is safe to drop.
+// Package indexadvice decides whether an index is safe to drop.
 //
-// Two facts make the naive "idx_scan == 0 means unused" test dangerous, and this
-// package exists to encode both:
-//
-//   - idx_scan is per-instance and is NOT replicated. An index idle on the primary
-//     may be serving the entire read workload on a replica, so a verdict is only
-//     valid when every host of the cluster has been consulted — and a host we could
-//     not reach must block a "drop it", not be silently skipped.
-//   - idx_scan is a counter since the last statistics reset. Zero scans five minutes
-//     after pg_stat_reset() proves nothing, and five scans over two years is
-//     effectively unused. The meaningful unit is scans per day over a known window.
+// idx_scan is not replicated, so every host must be read and an unreachable one
+// blocks a drop. idx_scan counts since the last stats reset, so the unit is
+// scans per day over a known window.
 package indexadvice
 
 import (
@@ -20,34 +12,24 @@ import (
 	"github.com/dbulashev/dasha/internal/dto"
 )
 
-// Verdict is the recommendation for one index across the whole cluster.
 type Verdict string
 
 const (
-	// VerdictDropCandidate: no host scanned it over an adequate window.
 	VerdictDropCandidate Verdict = "drop_candidate"
-	// VerdictUsed: at least one host scans it regularly.
-	VerdictUsed Verdict = "used"
-	// VerdictStaleEvidence: scanned, but so rarely that the scans may be historical —
-	// reset the statistics and observe a full business cycle before deciding.
-	VerdictStaleEvidence Verdict = "stale_evidence"
-	// VerdictInsufficientData: the statistics window is too short to judge.
+	VerdictUsed          Verdict = "used"
+	// Scanned too rarely to tell recent use from historical.
+	VerdictStaleEvidence    Verdict = "stale_evidence"
 	VerdictInsufficientData Verdict = "insufficient_data"
-	// VerdictUnknown: a host could not be reached, so the cluster-wide picture is
-	// incomplete and no drop can be justified.
+	// A host is unreachable or nothing reported the index.
 	VerdictUnknown Verdict = "unknown"
 )
 
-// Default thresholds. MinWindowDays is deliberately short: it is a floor on
-// "enough to say anything at all", not a claim that a week proves an index dead —
-// the reason text always reports the actual window so a caller can weigh monthly
-// reporting jobs, which are the classic reason a seemingly dead index is alive.
+// MinWindowDays is a floor, not proof: a monthly report can be an index's only user.
 const (
 	DefaultMinWindowDays   = 7.0
 	DefaultUsedScansPerDay = 0.1
 )
 
-// Thresholds tunes the verdict. Zero fields fall back to the defaults.
 type Thresholds struct {
 	MinWindowDays   float64
 	UsedScansPerDay float64
@@ -65,46 +47,32 @@ func (t Thresholds) withDefaults() Thresholds {
 	return t
 }
 
-// ReasonCode is the machine-readable form of a verdict's explanation. A UI renders its
-// own localized sentence from the code plus ReasonParams; the English prose stays in
-// IndexReport.ReasonText for API and MCP clients.
 type ReasonCode string
 
 const (
-	// ReasonUnreachableHosts: a host did not answer, so the cluster-wide picture is incomplete.
-	ReasonUnreachableHosts ReasonCode = "unreachable_hosts"
-	// ReasonNoEvidence: no host reported the index at all.
-	ReasonNoEvidence ReasonCode = "no_evidence"
-	// ReasonUsedOnReplicaOnly: idle on the primary, scanned on a standby.
+	ReasonUnreachableHosts  ReasonCode = "unreachable_hosts"
+	ReasonNoEvidence        ReasonCode = "no_evidence"
 	ReasonUsedOnReplicaOnly ReasonCode = "used_on_replica_only"
-	// ReasonUsed: scanned often enough on at least one host.
-	ReasonUsed ReasonCode = "used"
-	// ReasonWindowTooShort: the statistics window is below the minimum.
-	ReasonWindowTooShort ReasonCode = "window_too_short"
-	// ReasonFewScans: scanned, but too rarely to tell recent use from historical.
-	ReasonFewScans ReasonCode = "few_scans"
-	// ReasonNeverScanned: zero scans everywhere over an adequate window.
-	ReasonNeverScanned ReasonCode = "never_scanned"
+	ReasonUsed              ReasonCode = "used"
+	ReasonWindowTooShort    ReasonCode = "window_too_short"
+	ReasonFewScans          ReasonCode = "few_scans"
+	ReasonNeverScanned      ReasonCode = "never_scanned"
 )
 
-// NoteCode is a caveat that qualifies a reason without changing it.
 type NoteCode string
 
 const (
-	// NoteStatsResetNever: the window is a lower bound from postmaster uptime.
+	// The window is only a lower bound taken from postmaster uptime.
 	NoteStatsResetNever NoteCode = "stats_reset_never"
-	// NotePartitioned: the verdict covers a parent index and all its children.
-	NotePartitioned NoteCode = "partitioned"
+	NotePartitioned     NoteCode = "partitioned"
 )
 
-// HostRate names a host and the scan rate that keeps the index alive there.
 type HostRate struct {
 	Instance    string  `json:"instance"`
 	ScansPerDay float64 `json:"scans_per_day"`
 }
 
-// ReasonParams carries the numbers a reason quotes. Which fields are set depends on
-// the code — a renderer reads only the ones its phrasing for that code needs.
+// Which fields are set depends on the Reason code.
 type ReasonParams struct {
 	Hosts         []string   `json:"hosts,omitempty"`
 	UsedOn        []HostRate `json:"used_on,omitempty"`
@@ -112,13 +80,10 @@ type ReasonParams struct {
 	MinWindowDays float64    `json:"min_window_days,omitempty"`
 	TotalScans    int64      `json:"total_scans,omitempty"`
 	HostCount     int        `json:"host_count,omitempty"`
-	// Partitions is internal to the partitioned note: callers already have the count
-	// on IndexReport itself.
+	// Not serialized: duplicates IndexReport.Partitions.
 	Partitions int `json:"-"`
 }
 
-// Reason is the explanation behind a verdict. Text renders it in English from the very
-// same Code and Params a UI localizes, so the two can never describe different things.
 type Reason struct {
 	Code   ReasonCode   `json:"code"`
 	Notes  []NoteCode   `json:"notes,omitempty"`
@@ -198,10 +163,8 @@ func (r Reason) noteText(n NoteCode) string {
 	}
 }
 
-// unknownCode is what a code with no prose renders as. Deliberately loud and quoted
-// rather than "": a new code that nobody wrote a sentence for must be visible in the
-// API response and the UI, not silently shorten the explanation. It does not panic —
-// a missing sentence on one index is not worth failing the whole cluster's report.
+// Loud instead of "" so a code without a sentence is visible in the API and UI;
+// no panic, so one index does not fail the whole report.
 func unknownCode(kind, code string) string {
 	return fmt.Sprintf("(unknown %s code %q — this is a bug in dasha, please report it)", kind, code)
 }
@@ -215,47 +178,41 @@ func hostRates(hs []HostRate) string {
 	return strings.Join(out, ", ")
 }
 
-// HostUsage is one host's evidence for one index.
 type HostUsage struct {
 	Instance    string  `json:"instance"`
 	InRecovery  bool    `json:"in_recovery"`
 	IndexScans  int64   `json:"index_scans"`
 	WindowDays  float64 `json:"window_days"`
 	ScansPerDay float64 `json:"scans_per_day"`
-	// StatsResetKnown is false when the database's statistics were never reset; the
-	// window then falls back to postmaster uptime and understates the real one.
+	// False when stats were never reset: the window is then postmaster uptime
+	// and understates the real one.
 	StatsResetKnown bool `json:"stats_reset_known"`
 }
 
-// IndexReport is the cluster-wide verdict for one DROPpable index. For a partitioned
-// index that is the top-level parent, with the per-partition children summed into it —
-// see Report.
 type IndexReport struct {
 	Schema string `json:"schema"`
 	Table  string `json:"table"`
 	Index  string `json:"index"`
-	// Partitioned marks a partitioned index: Index names the parent (the only thing
-	// that can be dropped) and Partitions counts the children summed into it.
+	// For a partitioned index, Index is the parent (only it can be dropped)
+	// and Partitions counts the children summed into it.
 	Partitioned bool    `json:"partitioned"`
 	Partitions  int     `json:"partitions,omitempty"`
 	SizeBytes   int64   `json:"size_bytes"`
 	Verdict     Verdict `json:"verdict"`
-	// Reason is the localizable form; ReasonText is the same explanation in English.
+	// The UI localizes Reason; ReasonText is the same in English for API and MCP.
 	Reason      Reason      `json:"reason"`
 	ReasonText  string      `json:"reason_text"`
 	PerInstance []HostUsage `json:"per_instance"`
 }
 
-// minWindowFloor guards the per-day division: a window shorter than an hour would
-// blow the rate up to a meaningless number.
+// Below an hour the per-day rate is meaningless.
 const minWindowFloor = 1.0 / 24.0
 
 func scansPerDay(scans int64, windowDays float64) float64 {
 	return float64(scans) / max(windowDays, minWindowFloor)
 }
 
-// hostAgg accumulates one host's counters for one droppable index. For a partitioned
-// index that means the sum over all its per-partition children on that host.
+// For a partitioned index: the sum over its children on this host.
 type hostAgg struct {
 	scans      int64
 	size       int64
@@ -264,7 +221,6 @@ type hostAgg struct {
 	statsKnown bool
 }
 
-// rootAgg accumulates one droppable index across every host.
 type rootAgg struct {
 	schema, table, index string
 	partitioned          bool
@@ -273,20 +229,9 @@ type rootAgg struct {
 	hostOrder            []string
 }
 
-// Report groups the samples by the only unit that can actually be DROPped and assigns
-// each one a verdict.
-//
-// For a plain index that unit is the index. For a partitioned index it is the top-level
-// parent, and the per-partition children are SUMMED into it — judging children
-// individually is wrong twice over: a cold partition legitimately shows zero scans
-// (partition pruning working as designed), and PostgreSQL will not drop a child anyway,
-// it points at the parent instead — and dropping the parent removes the index from every
-// partition, including the hot ones. Summing means one busy partition is enough to keep
-// the whole index, which is exactly the safe answer.
-//
-// Unreachable hosts downgrade EVERY index to VerdictUnknown: without them the
-// cluster-wide picture is incomplete, and the whole point of the cluster-wide view is
-// that a single host cannot prove an index unused.
+// Children of a partitioned index are summed into the top-level parent: a cold
+// partition shows zero scans by design, and only the parent can be dropped,
+// which removes the index from hot partitions too.
 func Report(scans dto.IndexClusterScans, th Thresholds) []IndexReport {
 	th = th.withDefaults()
 
@@ -318,8 +263,7 @@ func Report(scans dto.IndexClusterScans, th Thresholds) []IndexReport {
 
 		h, ok := r.hosts[hs.Instance]
 		if !ok {
-			// The window and recovery state belong to the host, not the index: every
-			// index in a database shares one stats_reset.
+			// Window and recovery state are per host: a database has one stats_reset.
 			h = &hostAgg{ //nolint:exhaustruct
 				windowDays: s.WindowDays,
 				inRecovery: s.InRecovery,
@@ -345,8 +289,7 @@ func Report(scans dto.IndexClusterScans, th Thresholds) []IndexReport {
 		for _, inst := range r.hostOrder {
 			h := r.hosts[inst]
 
-			// Physical size differs per host (bloat); report the largest — that is what
-			// a DROP would actually reclaim.
+			// Size differs per host (bloat); a DROP reclaims the largest.
 			size = max(size, h.size)
 
 			hosts = append(hosts, HostUsage{
@@ -361,8 +304,7 @@ func Report(scans dto.IndexClusterScans, th Thresholds) []IndexReport {
 
 		verdict, reason := decide(hosts, scans.Unreachable, th)
 
-		// The child count is quoted by the partitioned note, so it has to be in place
-		// before Text() renders it.
+		// Text() quotes the child count, so set it before rendering.
 		partitions := 0
 
 		if r.partitioned {
@@ -388,8 +330,6 @@ func Report(scans dto.IndexClusterScans, th Thresholds) []IndexReport {
 	return out
 }
 
-// decide is the rule itself, kept separate from the grouping so it can be tested
-// against a handful of hand-written host samples.
 func decide(hosts []HostUsage, unreachable []string, th Thresholds) (Verdict, Reason) {
 	if len(unreachable) > 0 {
 		return VerdictUnknown, reasonOf(ReasonUnreachableHosts, ReasonParams{Hosts: unreachable}) //nolint:exhaustruct
@@ -403,7 +343,7 @@ func decide(hosts []HostUsage, unreachable []string, th Thresholds) (Verdict, Re
 		usedOn      []HostRate
 		usedOnPrim  bool
 		totalScans  int64
-		windowGuess bool // some host's window is only a lower bound (stats_reset is NULL)
+		windowGuess bool // stats_reset is NULL on some host
 		minWindow   = hosts[0].WindowDays
 	)
 
@@ -424,12 +364,8 @@ func decide(hosts []HostUsage, unreachable []string, th Thresholds) (Verdict, Re
 		}
 	}
 
-	// pg_stat_database.stats_reset is NULL until somebody calls pg_stat_reset(), which
-	// most databases never do — so this is the COMMON case, not an edge one. The window
-	// then falls back to postmaster uptime, which is only a LOWER bound: the counters
-	// survive a clean restart, so the real window may be far longer. Say so, instead of
-	// quoting the uptime as if it were the truth. Only the verdicts that lean on the
-	// window's length carry the note; "used" needs no window to be believed.
+	// stats_reset is NULL until pg_stat_reset(), which is the common case; uptime is
+	// only a lower bound since counters survive a clean restart. "used" needs no note.
 	withWindowNote := func(r Reason) Reason {
 		if windowGuess {
 			r.Notes = append(r.Notes, NoteStatsResetNever)

@@ -17,7 +17,6 @@ const { t } = useI18n()
 const { onError, clearError } = useViewError()
 const { scope, isInstanceScope } = useQueryScope()
 
-// --- Blocked queries (locks) ---
 const blockedItems = ref<QueryBlocked[]>([])
 const blockedLoading = ref(false)
 
@@ -41,21 +40,30 @@ async function loadBlocked() {
   }
 }
 
-watch([clusterName, hostName, databaseName, scope], () => {
-  loadBlocked()
-}, { immediate: true })
+watch(
+  [clusterName, hostName, databaseName, scope],
+  () => {
+    loadBlocked()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
-
-  <!-- Lock Tree Visualization -->
   <v-card class="mb-4">
     <v-card-title class="d-flex align-center ga-2">
       <span><v-icon start icon="mdi-lock-outline" />{{ t('locks.tree') }}</span>
       <ScopeSwitch />
-      <v-tooltip v-if="isInstanceScope" :text="t('locks.foreignObjectHint')" location="bottom" max-width="420">
+      <v-tooltip
+        v-if="isInstanceScope"
+        :text="t('locks.foreignObjectHint')"
+        location="bottom"
+        max-width="420"
+      >
         <template #activator="{ props }">
-          <v-icon v-bind="props" size="small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
+          <v-icon v-bind="props" size="small" color="medium-emphasis"
+            >mdi-help-circle-outline</v-icon
+          >
         </template>
       </v-tooltip>
     </v-card-title>
@@ -65,5 +73,4 @@ watch([clusterName, hostName, databaseName, scope], () => {
   </v-card>
 
   <LockStatsSection />
-
 </template>

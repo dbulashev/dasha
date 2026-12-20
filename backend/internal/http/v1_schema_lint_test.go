@@ -82,8 +82,6 @@ func TestPageOf_ReturnsTheRequestedWindow(t *testing.T) {
 	}
 }
 
-// A page past the end is still an array on the wire — a client iterating the
-// findings must not have to handle null.
 func TestPageOf_PastTheEndIsEmptyNotNil(t *testing.T) {
 	t.Parallel()
 

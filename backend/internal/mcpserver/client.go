@@ -19,20 +19,16 @@ import (
 	"go.uber.org/zap"
 )
 
-// DashaClient is a thin, identity-passthrough wrapper over the generated Dasha
-// API client: every call forwards the caller's token as the X-API-Key header.
 type DashaClient struct {
 	api   *apiclient.ClientWithResponses
-	token string // the identity bound to this client (stdio default, or per-request via withToken)
-	// slowAPI carries the same identity on a longer deadline, for the reports
-	// Dasha builds on demand (index_advisor, table bloat) rather than serving from a cache.
+	token string
+	// Longer deadline, for reports Dasha builds on demand (index_advisor, table bloat).
 	slowAPI *apiclient.ClientWithResponses
 	logger  *zap.Logger
 
 	maxResultBytes int
 }
 
-// NewDashaClient builds a client against the configured Dasha API.
 func NewDashaClient(cfg Config) (*DashaClient, error) {
 	cfg = cfg.withDefaults()
 
@@ -61,10 +57,8 @@ func NewDashaClient(cfg Config) (*DashaClient, error) {
 	}, nil
 }
 
-// refuseCrossOriginRedirect stops a redirect that leaves the origin of the
-// original request: net/http strips only Authorization and Cookie across
-// origins, so X-API-Key would otherwise be replayed to the host the redirect
-// names.
+// net/http strips only Authorization and Cookie across origins, so X-API-Key
+// would otherwise be replayed to the redirect target.
 func refuseCrossOriginRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) == 0 {
 		return nil
@@ -79,11 +73,8 @@ func refuseCrossOriginRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// withToken returns a shallow copy bound to a specific token, sharing the
-// underlying HTTP client. Used in HTTP mode to give each request its own
-// identity (per-user passthrough) without rebuilding the API client. An empty
-// token keeps the configured default (the DASHA_MCP_TOKEN fallback) rather than
-// clearing it, so header-less clients fall back to that identity as documented.
+// An empty token keeps the configured default (the DASHA_MCP_TOKEN fallback)
+// instead of clearing it.
 func (d *DashaClient) withToken(token string) *DashaClient {
 	if token == "" {
 		return d
@@ -95,12 +86,8 @@ func (d *DashaClient) withToken(token string) *DashaClient {
 	return &c
 }
 
-// protoCtxKey carries the scheme the caller reached this server with, from the
-// inbound MCP request to the outbound Dasha call.
 type protoCtxKey struct{}
 
-// withForwardedProto binds the caller's scheme to ctx, so the outbound call
-// reports the scheme of the original client rather than of this hop.
 func withForwardedProto(ctx context.Context, proto string) context.Context {
 	return context.WithValue(ctx, protoCtxKey{}, proto)
 }
@@ -111,10 +98,7 @@ func forwardedProtoFrom(ctx context.Context) string {
 	return p
 }
 
-// normalizeProto reduces an X-Forwarded-Proto value to "http", "https" or "".
-// Only the first entry is read (proxies append, left to right, so the first is
-// the original client) and anything else is dropped — the value is forwarded to
-// Dasha, and only these two mean anything to it.
+// Only the first entry is read: proxies append, so it is the original client.
 func normalizeProto(v string) string {
 	first, _, _ := strings.Cut(v, ",")
 
@@ -128,9 +112,7 @@ func normalizeProto(v string) string {
 	}
 }
 
-// editor injects this client's token as X-API-Key: the stdio single identity, or
-// the per-request identity bound by withToken in HTTP mode. It also forwards the
-// caller's scheme as X-Forwarded-Proto — auth.require_https refuses a request it
+// X-Forwarded-Proto is forwarded because auth.require_https refuses a request it
 // cannot see as HTTPS, and this hop is plain HTTP.
 func (d *DashaClient) editor(ctx context.Context) apiclient.RequestEditorFn {
 	proto := forwardedProtoFrom(ctx)
@@ -148,8 +130,6 @@ func (d *DashaClient) editor(ctx context.Context) apiclient.RequestEditorFn {
 	}
 }
 
-// Clusters lists the configured/discovered clusters of the fleet — the entry
-// point for an LLM to pick a (cluster, instance) target.
 func (d *DashaClient) Clusters(ctx context.Context) ([]apiclient.Cluster, error) {
 	resp, err := d.api.GetClustersWithResponse(ctx, d.editor(ctx))
 	if err != nil {
@@ -163,7 +143,6 @@ func (d *DashaClient) Clusters(ctx context.Context) ([]apiclient.Cluster, error)
 	return *resp.JSON200, nil
 }
 
-// HealthScore returns the instance-level composite health score.
 func (d *DashaClient) HealthScore(ctx context.Context, cluster, instance string) (*apiclient.HealthScore, error) {
 	resp, err := d.api.GetHealthScoreWithResponse(ctx, &apiclient.GetHealthScoreParams{
 		ClusterName: cluster,
@@ -180,7 +159,6 @@ func (d *DashaClient) HealthScore(ctx context.Context, cluster, instance string)
 	return resp.JSON200, nil
 }
 
-// FleetHealth returns the fleet's worst instances.
 func (d *DashaClient) FleetHealth(ctx context.Context, limit int) (*apiclient.HealthScoreFleet, error) {
 	resp, err := d.slowAPI.GetHealthScoreFleetWithResponse(ctx, &apiclient.GetHealthScoreFleetParams{
 		Limit: opt(limit),
@@ -196,8 +174,6 @@ func (d *DashaClient) FleetHealth(ctx context.Context, limit int) (*apiclient.He
 	return resp.JSON200, nil
 }
 
-// Recommendations returns the health-score recommendations; pass a non-nil
-// database for the per-database drill-down.
 func (d *DashaClient) Recommendations(
 	ctx context.Context,
 	cluster, instance string,
@@ -219,13 +195,9 @@ func (d *DashaClient) Recommendations(
 	return resp.JSON200, nil
 }
 
-// Health-score drill-downs. Recommendations names the rule that fired and how bad
-// it is; these name the objects behind it, one method per rule_id, so a caller can
-// go straight from a recommendation to its evidence. A zero limit lets the API
-// apply its own default (15).
+// Health-score drill-downs, one per rule_id. A zero limit lets the API apply its
+// own default (15).
 
-// HealthTablesAutovacuumOff lists tables with autovacuum_enabled=false in their
-// reloptions — the evidence for the tables_with_autovacuum_off rule.
 func (d *DashaClient) HealthTablesAutovacuumOff(
 	ctx context.Context,
 	cluster, instance, database string,
@@ -241,9 +213,6 @@ func (d *DashaClient) HealthTablesAutovacuumOff(
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "tables_autovacuum_off")
 }
 
-// HealthLowHotUpdateTables lists the tables whose UPDATEs least often take the HOT
-// path (every non-HOT update rewrites every index) — evidence for the
-// low_hot_update_ratio and high_newpage_update_ratio rules.
 func (d *DashaClient) HealthLowHotUpdateTables(
 	ctx context.Context,
 	cluster, instance, database string,
@@ -259,8 +228,6 @@ func (d *DashaClient) HealthLowHotUpdateTables(
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "low_hot_update_tables")
 }
 
-// HealthHighDeadRatioTables lists the tables with the most dead tuples relative to
-// live ones — evidence for the high_dead_ratio rule.
 func (d *DashaClient) HealthHighDeadRatioTables(
 	ctx context.Context,
 	cluster, instance, database string,
@@ -276,8 +243,7 @@ func (d *DashaClient) HealthHighDeadRatioTables(
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "high_dead_ratio_tables")
 }
 
-// HealthXidWraparoundDatabases lists databases by transaction-id age — evidence for
-// the transaction-id wraparound rules. Instance-wide: it takes no database.
+// Instance-wide: takes no database.
 func (d *DashaClient) HealthXidWraparoundDatabases(
 	ctx context.Context,
 	cluster, instance string,
@@ -293,9 +259,7 @@ func (d *DashaClient) HealthXidWraparoundDatabases(
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "xid_wraparound_databases")
 }
 
-// HealthHorizonBlockingSessions lists the sessions holding back the xmin horizon
-// (so vacuum cannot reclaim dead tuples) — evidence for the horizon rules.
-// Instance-wide: it takes no database.
+// Instance-wide: takes no database.
 func (d *DashaClient) HealthHorizonBlockingSessions(
 	ctx context.Context,
 	cluster, instance string,
@@ -311,7 +275,6 @@ func (d *DashaClient) HealthHorizonBlockingSessions(
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "horizon_blocking_sessions")
 }
 
-// InstanceInfo returns server version and recovery state for an instance.
 func (d *DashaClient) InstanceInfo(ctx context.Context, cluster, instance string) (any, error) {
 	r, err := d.api.GetInstanceInfoWithResponse(ctx, &apiclient.GetInstanceInfoParams{
 		ClusterName: cluster, Instance: instance,
@@ -323,8 +286,7 @@ func (d *DashaClient) InstanceInfo(ctx context.Context, cluster, instance string
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "instance_info")
 }
 
-// TopQueriesByTime lists the top queries by total execution time. A named
-// database narrows the ranking to it; without one the ranking is instance-wide.
+// Without a database the ranking is instance-wide.
 func (d *DashaClient) TopQueriesByTime(ctx context.Context, cluster, instance, database string) (any, error) {
 	r, err := d.api.GetQueriesTop10ByTimeWithResponse(ctx, &apiclient.GetQueriesTop10ByTimeParams{
 		ClusterName: cluster, Instance: instance, Database: opt(database),
@@ -336,7 +298,6 @@ func (d *DashaClient) TopQueriesByTime(ctx context.Context, cluster, instance, d
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "top_queries")
 }
 
-// TopQueriesByWal lists the top queries by WAL volume.
 func (d *DashaClient) TopQueriesByWal(ctx context.Context, cluster, instance, database string) (any, error) {
 	r, err := d.api.GetQueriesTop10ByWalWithResponse(ctx, &apiclient.GetQueriesTop10ByWalParams{
 		ClusterName: cluster, Instance: instance, Database: opt(database),
@@ -348,7 +309,6 @@ func (d *DashaClient) TopQueriesByWal(ctx context.Context, cluster, instance, da
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "top_queries")
 }
 
-// RunningQueries lists currently-running queries on a database.
 func (d *DashaClient) RunningQueries(ctx context.Context, cluster, instance, database string) (any, error) {
 	r, err := d.api.GetQueriesRunningWithResponse(ctx, &apiclient.GetQueriesRunningParams{
 		ClusterName: cluster, Instance: instance, Database: database,
@@ -360,7 +320,6 @@ func (d *DashaClient) RunningQueries(ctx context.Context, cluster, instance, dat
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "running_queries")
 }
 
-// IndexesMissing lists suggested missing indexes for a database.
 func (d *DashaClient) IndexesMissing(ctx context.Context, cluster, instance, database string) (any, error) {
 	r, err := d.api.GetIndexesMissingWithResponse(ctx, &apiclient.GetIndexesMissingParams{
 		ClusterName: cluster, Instance: instance, Database: database,
@@ -372,12 +331,9 @@ func (d *DashaClient) IndexesMissing(ctx context.Context, cluster, instance, dat
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "list_indexes")
 }
 
-// IndexesUnused lists never-scanned (unused) indexes for a database.
-// AllHosts is forced on: idx_scan is per-instance and is NOT replicated, so an
-// index idle on the primary can be serving the whole read workload on a replica.
-// The cluster-wide aggregation takes max(idx_scan) across every host, so only an
-// index unused EVERYWHERE is reported — recommending a DROP from the single-host
-// view would break replica reads.
+// AllHosts is forced on: idx_scan is not replicated, so an index idle on the
+// primary can be serving reads on a replica. Aggregation takes max(idx_scan)
+// across hosts, so only an index unused everywhere is reported.
 func (d *DashaClient) IndexesUnused(ctx context.Context, cluster, instance, database string) (any, error) {
 	r, err := d.api.GetIndexesUnusedWithResponse(ctx, &apiclient.GetIndexesUnusedParams{
 		ClusterName: cluster, Instance: instance, Database: database, AllHosts: opt(true),
@@ -389,10 +345,9 @@ func (d *DashaClient) IndexesUnused(ctx context.Context, cluster, instance, data
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "list_indexes")
 }
 
-// UnusedIndexReport returns the cluster-wide verdict on every index: whether it can
-// be dropped, and why. Takes no instance — the whole point is that one host cannot
-// prove an index unused (idx_scan is not replicated), so the verdict weighs every
-// host of the cluster and the statistics window behind each counter.
+// Takes no instance: one host cannot prove an index unused (idx_scan is not
+// replicated), so the verdict weighs every host and the statistics window behind
+// each counter.
 func (d *DashaClient) UnusedIndexReport(ctx context.Context, cluster, database string, limit int) (any, error) {
 	r, err := d.api.GetIndexesUnusedReportWithResponse(ctx, &apiclient.GetIndexesUnusedReportParams{
 		ClusterName: cluster, Database: database, Limit: opt(limit), Offset: nil,
@@ -404,12 +359,9 @@ func (d *DashaClient) UnusedIndexReport(ctx context.Context, cluster, database s
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "unused_index_report")
 }
 
-// IndexAdvisor returns the index candidates for one database, derived from the
-// workload of every host of the cluster. Takes no instance: pg_stat_statements
-// is per-host and is not replicated, so a single-host answer would rank the
-// candidates against a load it never saw. It runs on the slow client — the
-// report is built on demand, never cached — and maps both timeout outcomes
-// to one retryable error.
+// Takes no instance: pg_stat_statements is per-host and not replicated, so a
+// single-host answer would rank candidates against a load it never saw. Runs on
+// the slow client and maps both timeout outcomes to one retryable error.
 func (d *DashaClient) IndexAdvisor(
 	ctx context.Context, cluster, database string, excludeUsers []string, limit int,
 ) (*apiclient.IndexAdvisorReport, error) {
@@ -446,23 +398,18 @@ func (d *DashaClient) IndexAdvisor(
 	return r.JSON200, nil
 }
 
-// errAdvisorTimeout covers both ends of the same wait: the transport deadline of
-// the slow client and a 504 from Dasha's own timeout.
+// Covers both the slow client's transport deadline and a 504 from Dasha.
 var errAdvisorTimeout = errors.New("dasha: the index advisor did not finish in time on index_advisor — " +
 	"the report is built on demand and never cached; retry, or ask the operator to lower " +
 	"index_advisor.max_queries")
 
-// isTimeout reports whether err is a deadline rather than a refused or broken
-// connection: only the former is worth retrying with a narrower workload.
+// Only a deadline, not a refused or broken connection, is worth retrying with a narrower workload.
 func isTimeout(err error) bool {
 	var ne net.Error
 
 	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
 }
 
-// HotTables returns the stored hot-tables top for one metric class: daily
-// per-host deltas summed cluster-wide, with the tail histogram and the
-// coverage ratio that says how representative the top is.
 func (d *DashaClient) HotTables(ctx context.Context, cluster, database, class string, limit int) (any, error) {
 	params := &apiclient.GetTablesHotParams{ //nolint:exhaustruct
 		ClusterName: cluster, Database: database, Limit: opt(limit),
@@ -481,8 +428,7 @@ func (d *DashaClient) HotTables(ctx context.Context, cluster, database, class st
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "hot_tables")
 }
 
-// HotIndexes is HotTables for indexes (classes: reads, io — PostgreSQL keeps
-// no per-index write counters).
+// Classes: reads, io; PostgreSQL keeps no per-index write counters.
 func (d *DashaClient) HotIndexes(ctx context.Context, cluster, database, class string, limit int) (any, error) {
 	params := &apiclient.GetIndexesHotParams{ //nolint:exhaustruct
 		ClusterName: cluster, Database: database, Limit: opt(limit),
@@ -501,7 +447,6 @@ func (d *DashaClient) HotIndexes(ctx context.Context, cluster, database, class s
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "hot_indexes")
 }
 
-// IndexesUsage lists index scan statistics for a database.
 func (d *DashaClient) IndexesUsage(ctx context.Context, cluster, instance, database string) (any, error) {
 	r, err := d.api.GetIndexesUsageWithResponse(ctx, &apiclient.GetIndexesUsageParams{
 		ClusterName: cluster, Instance: instance, Database: database,
@@ -513,7 +458,6 @@ func (d *DashaClient) IndexesUsage(ctx context.Context, cluster, instance, datab
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "list_indexes")
 }
 
-// TopTables lists the largest tables in a database.
 func (d *DashaClient) TopTables(ctx context.Context, cluster, instance, database string) (any, error) {
 	r, err := d.api.GetTablesTopKBySizeWithResponse(ctx, &apiclient.GetTablesTopKBySizeParams{
 		ClusterName: cluster, Instance: instance, Database: database,
@@ -525,8 +469,7 @@ func (d *DashaClient) TopTables(ctx context.Context, cluster, instance, database
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "top_tables")
 }
 
-// BlockedQueries lists sessions blocked on locks (and their blockers). scope
-// "instance" widens the list beyond the named database; object names still
+// Scope "instance" widens the list beyond the named database; object names still
 // resolve through that database's catalog.
 func (d *DashaClient) BlockedQueries(ctx context.Context, cluster, instance, database, scope string) (any, error) {
 	r, err := d.api.GetQueriesBlockedWithResponse(ctx, &apiclient.GetQueriesBlockedParams{
@@ -539,8 +482,7 @@ func (d *DashaClient) BlockedQueries(ctx context.Context, cluster, instance, dat
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "blocked_queries")
 }
 
-// HealthTrend returns the health-score time series (points, seasonal baseline,
-// dips) over [from, to] at the given step (seconds). Metrics-backed mode only.
+// Step is in seconds. Metrics-backed mode only.
 func (d *DashaClient) HealthTrend(
 	ctx context.Context, cluster, instance string, from, to time.Time, step int,
 ) (*apiclient.HealthScoreHistory, error) {
@@ -558,7 +500,6 @@ func (d *DashaClient) HealthTrend(
 	return r.JSON200, nil
 }
 
-// HealthDatabases returns per-database health scores (incl. the worst).
 func (d *DashaClient) HealthDatabases(ctx context.Context, cluster, instance string) (any, error) {
 	r, err := d.api.GetHealthScoreDatabasesWithResponse(ctx, &apiclient.GetHealthScoreDatabasesParams{
 		ClusterName: cluster, Instance: instance,
@@ -570,7 +511,6 @@ func (d *DashaClient) HealthDatabases(ctx context.Context, cluster, instance str
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "health_databases")
 }
 
-// ReplicationStatus returns standby state and lag.
 func (d *DashaClient) ReplicationStatus(ctx context.Context, cluster, instance string) (any, error) {
 	r, err := d.api.GetReplicationStatusWithResponse(ctx, &apiclient.GetReplicationStatusParams{
 		ClusterName: cluster, Instance: instance,
@@ -582,7 +522,6 @@ func (d *DashaClient) ReplicationStatus(ctx context.Context, cluster, instance s
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "replication_status")
 }
 
-// ReplicationSlots returns replication slots and their WAL retention.
 func (d *DashaClient) ReplicationSlots(ctx context.Context, cluster, instance string) (any, error) {
 	r, err := d.api.GetReplicationSlotsWithResponse(ctx, &apiclient.GetReplicationSlotsParams{
 		ClusterName: cluster, Instance: instance,
@@ -594,7 +533,6 @@ func (d *DashaClient) ReplicationSlots(ctx context.Context, cluster, instance st
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "replication_slots")
 }
 
-// ReplicationConfig returns synchronous replication settings.
 func (d *DashaClient) ReplicationConfig(ctx context.Context, cluster, instance string) (any, error) {
 	r, err := d.api.GetReplicationConfigWithResponse(ctx, &apiclient.GetReplicationConfigParams{
 		ClusterName: cluster, Instance: instance,
@@ -606,7 +544,6 @@ func (d *DashaClient) ReplicationConfig(ctx context.Context, cluster, instance s
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "replication_config")
 }
 
-// SettingsAnalyze returns configuration findings/suggestions from pg_settings.
 func (d *DashaClient) SettingsAnalyze(ctx context.Context, cluster, instance string) (any, error) {
 	r, err := d.api.GetSettingsAnalyzeWithResponse(ctx, &apiclient.GetSettingsAnalyzeParams{
 		ClusterName: cluster, Instance: instance,
@@ -618,7 +555,6 @@ func (d *DashaClient) SettingsAnalyze(ctx context.Context, cluster, instance str
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "settings_analyze")
 }
 
-// WaitEvents returns current wait events grouped by type/event.
 func (d *DashaClient) WaitEvents(ctx context.Context, cluster, instance string) (any, error) {
 	r, err := d.api.GetConnectionWaitEventsWithResponse(ctx, &apiclient.GetConnectionWaitEventsParams{
 		ClusterName: cluster, Instance: instance,
@@ -630,7 +566,6 @@ func (d *DashaClient) WaitEvents(ctx context.Context, cluster, instance string) 
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "wait_events")
 }
 
-// IOHistory returns the pg_stat_io deltas of one host over a period.
 func (d *DashaClient) IOHistory(ctx context.Context, params *apiclient.GetIOHistoryParams) (*apiclient.IOHistory, error) {
 	r, err := d.api.GetIOHistoryWithResponse(ctx, params, d.editor(ctx))
 	if err != nil {
@@ -649,7 +584,7 @@ func (d *DashaClient) IOHistory(ctx context.Context, params *apiclient.GetIOHist
 	return r.JSON200, nil
 }
 
-// IOSupported probes the live route, which answers 501 below PostgreSQL 16.
+// Probes the live route, which answers 501 below PostgreSQL 16.
 func (d *DashaClient) IOSupported(ctx context.Context, cluster, instance string) (bool, error) {
 	r, err := d.api.GetIOCurrentWithResponse(ctx, &apiclient.GetIOCurrentParams{
 		ClusterName: cluster, Instance: instance,
@@ -669,10 +604,8 @@ func (d *DashaClient) IOSupported(ctx context.Context, cluster, instance string)
 	return true, nil
 }
 
-// SchemaLint returns the structural defects of one database's schema: code,
-// level, object and the numbers behind each finding. Reads the system catalog
-// only. Optional level filter ("error", "warning", "notice") narrows the list
-// without changing the summary counts.
+// The level filter ("error", "warning", "notice") narrows the list without
+// changing the summary counts.
 func (d *DashaClient) SchemaLint(ctx context.Context, cluster, instance, database, level string, limit int) (any, error) {
 	params := &apiclient.GetSchemaLintParams{ //nolint:exhaustruct
 		ClusterName: cluster, Instance: instance, Database: database, Limit: opt(limit),
@@ -691,8 +624,6 @@ func (d *DashaClient) SchemaLint(ctx context.Context, cluster, instance, databas
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "schema_lint")
 }
 
-// SchemaLintSummary returns per-database finding counts for one instance —
-// which database to look at before pulling its full report.
 func (d *DashaClient) SchemaLintSummary(ctx context.Context, cluster, instance string) (any, error) {
 	r, err := d.api.GetSchemaLintSummaryWithResponse(ctx, &apiclient.GetSchemaLintSummaryParams{
 		ClusterName: cluster, Instance: instance,
@@ -704,8 +635,6 @@ func (d *DashaClient) SchemaLintSummary(ctx context.Context, cluster, instance s
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "schema_lint_summary")
 }
 
-// QueryReport returns the full pg_stat_statements report for an instance,
-// optionally excluding the given usernames (e.g. monitoring/replication roles).
 // A named queryID joins the response even when it tops no metric.
 func (d *DashaClient) QueryReport(
 	ctx context.Context,
@@ -723,9 +652,7 @@ func (d *DashaClient) QueryReport(
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "query_report")
 }
 
-// Snapshots lists the stored pg_stat_statements snapshots of an instance — the
-// source of the snapshot IDs that query_compare consumes. The listing is
-// host-wide: a snapshot holds every database of the instance.
+// Host-wide: a snapshot holds every database of the instance.
 func (d *DashaClient) Snapshots(ctx context.Context, cluster, instance string) (any, error) {
 	r, err := d.api.GetSnapshotsWithResponse(ctx, &apiclient.GetSnapshotsParams{
 		ClusterName: cluster, Instance: instance,
@@ -737,8 +664,7 @@ func (d *DashaClient) Snapshots(ctx context.Context, cluster, instance string) (
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "list_snapshots")
 }
 
-// QueryCompare diffs two pg_stat_statements snapshots (or snapshotA vs. live
-// when snapshotB is empty), so regressions between two points in time surface.
+// An empty snapshotB compares snapshotA against live data.
 func (d *DashaClient) QueryCompare(
 	ctx context.Context,
 	cluster, instance, database, scope, snapshotA string,
@@ -767,8 +693,7 @@ func (d *DashaClient) QueryCompare(
 		return nil, wrapErr("query_compare", err)
 	}
 
-	// 409 carries the only actionable detail — which pair was refused and why —
-	// so it is passed through instead of collapsing into a bare status code.
+	// 409 names the refused pair and why; pass it through, not a bare status.
 	if r.JSON409 != nil {
 		return nil, fmt.Errorf("mcp: query_compare: %s", r.JSON409.Message)
 	}
@@ -780,8 +705,6 @@ func (d *DashaClient) QueryCompare(
 	return *r.JSON200, nil
 }
 
-// TransactionIdDanger reports per-table transaction-id age vs. the wraparound
-// horizon for a database (the urgent vacuum-freeze targets).
 func (d *DashaClient) TransactionIdDanger(ctx context.Context, cluster, instance, database string) (any, error) {
 	r, err := d.api.GetMaintenanceTransactionIdDangerWithResponse(ctx, &apiclient.GetMaintenanceTransactionIdDangerParams{
 		ClusterName: cluster, Instance: instance, Database: database,
@@ -793,8 +716,6 @@ func (d *DashaClient) TransactionIdDanger(ctx context.Context, cluster, instance
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "transaction_id_danger")
 }
 
-// AutovacuumFreezeMaxAge returns the instance-level autovacuum freeze settings
-// and how close relations sit to the freeze threshold.
 func (d *DashaClient) AutovacuumFreezeMaxAge(ctx context.Context, cluster, instance string) (any, error) {
 	r, err := d.api.GetMaintenanceAutovacuumFreezeMaxAgeWithResponse(ctx, &apiclient.GetMaintenanceAutovacuumFreezeMaxAgeParams{
 		ClusterName: cluster, Instance: instance,
@@ -806,7 +727,6 @@ func (d *DashaClient) AutovacuumFreezeMaxAge(ctx context.Context, cluster, insta
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "autovacuum_freeze_max_age")
 }
 
-// ConnectionStates returns connection counts grouped by backend state.
 func (d *DashaClient) ConnectionStates(ctx context.Context, cluster, instance string) (any, error) {
 	r, err := d.api.GetConnectionStatesWithResponse(ctx, &apiclient.GetConnectionStatesParams{
 		ClusterName: cluster, Instance: instance,
@@ -818,7 +738,6 @@ func (d *DashaClient) ConnectionStates(ctx context.Context, cluster, instance st
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "connection_states")
 }
 
-// ConnectionSources returns connection counts grouped by client source.
 func (d *DashaClient) ConnectionSources(ctx context.Context, cluster, instance string) (any, error) {
 	r, err := d.api.GetConnectionSourcesWithResponse(ctx, &apiclient.GetConnectionSourcesParams{
 		ClusterName: cluster, Instance: instance,
@@ -830,8 +749,6 @@ func (d *DashaClient) ConnectionSources(ctx context.Context, cluster, instance s
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "connection_sources")
 }
 
-// ConnectionStatActivity returns a capped slice of live pg_stat_activity rows
-// (who holds the connections), to diagnose connection saturation.
 func (d *DashaClient) ConnectionStatActivity(ctx context.Context, cluster, instance string, limit int) (any, error) {
 	r, err := d.api.GetConnectionStatActivityWithResponse(ctx, &apiclient.GetConnectionStatActivityParams{
 		ClusterName: cluster, Instance: instance, Limit: &limit,
@@ -843,7 +760,6 @@ func (d *DashaClient) ConnectionStatActivity(ctx context.Context, cluster, insta
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "connection_stat_activity")
 }
 
-// TableDescribe returns the column/index/constraint layout of one table.
 func (d *DashaClient) TableDescribe(
 	ctx context.Context, cluster, instance, database, schema, table string,
 ) (*apiclient.TableDescribe, error) {
@@ -861,7 +777,6 @@ func (d *DashaClient) TableDescribe(
 	return r.JSON200, nil
 }
 
-// TableDescribeBloat returns the estimated bloat of one table.
 func (d *DashaClient) TableDescribeBloat(
 	ctx context.Context, cluster, instance, database, schema, table string,
 ) (*apiclient.TableDescribeBloat, error) {
@@ -890,9 +805,8 @@ func (d *DashaClient) TableDescribeBloat(
 	}
 }
 
-// TableDescribePartitions returns up to limit partitions of one partitioned
-// table (heavily partitioned tables can have thousands — the cap keeps the
-// result within the response size limit).
+// Heavily partitioned tables can have thousands; the cap keeps the result within
+// the response size limit.
 func (d *DashaClient) TableDescribePartitions(
 	ctx context.Context, cluster, instance, database, schema, table string, limit int,
 ) ([]apiclient.TableDescribePartition, error) {
@@ -910,7 +824,6 @@ func (d *DashaClient) TableDescribePartitions(
 	return *r.JSON200, nil
 }
 
-// TableDescribeRowEstimate returns the estimated vs. exact row count of one table.
 func (d *DashaClient) TableDescribeRowEstimate(ctx context.Context, cluster, instance, database, schema, table string) (any, error) {
 	r, err := d.api.GetTablesDescribeRowEstimateWithResponse(ctx, &apiclient.GetTablesDescribeRowEstimateParams{
 		ClusterName: cluster, Instance: instance, Database: database, Schema: schema, Table: table,
@@ -922,7 +835,6 @@ func (d *DashaClient) TableDescribeRowEstimate(ctx context.Context, cluster, ins
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "describe_table")
 }
 
-// TableDescribeVacuumStats returns autovacuum/analyze stats for one table.
 func (d *DashaClient) TableDescribeVacuumStats(ctx context.Context, cluster, instance, database, schema, table string) (any, error) {
 	r, err := d.api.GetTablesDescribeVacuumStatsWithResponse(ctx, &apiclient.GetTablesDescribeVacuumStatsParams{
 		ClusterName: cluster, Instance: instance, Database: database, Schema: schema, Table: table,
@@ -934,11 +846,8 @@ func (d *DashaClient) TableDescribeVacuumStats(ctx context.Context, cluster, ins
 	return pick(r.JSON200, r.HTTPResponse, r.Body, "describe_table")
 }
 
-// SearchLogs searches PostgreSQL / connection-pooler logs of a cluster over a
-// bounded time window. Dasha proxies every call to the log store bound to the
-// cluster and rate-limits the route per user, so each non-200 is mapped to
-// guidance the model can act on (wait on 429, narrow on 504) instead of a bare
-// status code.
+// Each non-200 is mapped to guidance the model can act on (wait on 429, narrow
+// on 504) instead of a bare status code.
 func (d *DashaClient) SearchLogs(ctx context.Context, params *apiclient.GetLogsParams) (any, error) {
 	r, err := d.api.GetLogsWithResponse(ctx, params, d.editor(ctx))
 	if err != nil {
@@ -979,7 +888,6 @@ func (d *DashaClient) SearchLogs(ctx context.Context, params *apiclient.GetLogsP
 	return r.JSON200, nil
 }
 
-// LogInsights reads one window of cluster logs: event categories and plan groups.
 func (d *DashaClient) LogInsights(ctx context.Context, p *apiclient.GetLogsInsightsParams) (*apiclient.LogInsights, error) {
 	r, err := d.slowAPI.GetLogsInsightsWithResponse(ctx, p, d.editor(ctx))
 	if err != nil {
@@ -993,7 +901,6 @@ func (d *DashaClient) LogInsights(ctx context.Context, p *apiclient.GetLogsInsig
 	return r.JSON200, nil
 }
 
-// LogPlans reads the auto_explain plans of one window, optionally of one query_id.
 func (d *DashaClient) LogPlans(ctx context.Context, p *apiclient.GetLogsPlansParams) (*apiclient.LogInsights, error) {
 	r, err := d.slowAPI.GetLogsPlansWithResponse(ctx, p, d.editor(ctx))
 	if err != nil {
@@ -1007,7 +914,6 @@ func (d *DashaClient) LogPlans(ctx context.Context, p *apiclient.GetLogsPlansPar
 	return r.JSON200, nil
 }
 
-// LogPlansCompare compares the plans of two windows.
 func (d *DashaClient) LogPlansCompare(
 	ctx context.Context, p *apiclient.GetLogsPlansCompareParams,
 ) (*apiclient.LogPlanComparison, error) {
@@ -1027,7 +933,7 @@ func (d *DashaClient) LogPlansCompare(
 	return r.JSON200, nil
 }
 
-// LogScan reads a stored scan's summary; it never reaches the log store.
+// Never reaches the log store.
 func (d *DashaClient) LogScan(ctx context.Context, op string, id uuid.UUID) (*apiclient.LogInsights, error) {
 	r, err := d.api.GetLogsScanWithResponse(ctx, id, d.editor(ctx))
 	if err != nil {
@@ -1041,7 +947,6 @@ func (d *DashaClient) LogScan(ctx context.Context, op string, id uuid.UUID) (*ap
 	return r.JSON200, nil
 }
 
-// LogScanGroups pages the plan groups of a stored scan, without trees.
 func (d *DashaClient) LogScanGroups(
 	ctx context.Context, id uuid.UUID, p *apiclient.GetLogsScanGroupsParams,
 ) (*apiclient.LogPlanGroupPage, error) {
@@ -1135,7 +1040,7 @@ type logGroups struct {
 	TextSkipped *apiclient.LogSearchResultTextSkipped `json:"text_skipped,omitempty"`
 }
 
-// logGroup is apiclient.LogEntry without timestamp, which in a group repeats last_seen.
+// apiclient.LogEntry without timestamp, which in a group repeats last_seen.
 type logGroup struct {
 	Count     *int               `json:"count,omitempty"`
 	FirstSeen *time.Time         `json:"first_seen,omitempty"`
@@ -1164,8 +1069,7 @@ func dedupGroups(res *apiclient.LogSearchResult) logGroups {
 	}
 }
 
-// dedupSampleFields identify the one record a dedup group was sampled from,
-// not the group.
+// Identify the one sampled record, not the group.
 var dedupSampleFields = map[string]bool{
 	"pid": true, "process_id": true, "leader_pid": true,
 	"session_id": true, "session_line_num": true, "line_num": true,
@@ -1174,9 +1078,9 @@ var dedupSampleFields = map[string]bool{
 	"remote_port": true, "timestamp": true, "log_time": true,
 }
 
-// compactDedupFields keeps in each dedup group only the fields that add to its
-// text, host, database, user and severity. The latest record's message stays
-// once when the template masks values in it (a table name, a size, a wait).
+// Keeps only fields that add to the group's text, host, database, user and
+// severity. The latest record's message stays once when the template masks values
+// in it (a table name, a size, a wait).
 func compactDedupFields(res *apiclient.LogSearchResult, cluster string) {
 	if !res.Dedup {
 		return
@@ -1230,14 +1134,10 @@ func redundantDedupField(key, value string, shown []string) bool {
 	return slices.Contains(shown, value)
 }
 
-// maxLogFieldBytes caps any single log field (message text, query, …) in a
-// search_logs result: one multi-megabyte statement would otherwise flood the
-// model's context — or trip the whole-result size cap — while its head is
-// enough to identify the query.
+// A multi-megabyte statement would flood the model's context or trip the
+// whole-result size cap; its head is enough to identify the query.
 const maxLogFieldBytes = 2000
 
-// truncateLogEntries clips oversized field values in place, appending a marker
-// with the original length so the model knows content was cut.
 func truncateLogEntries(res *apiclient.LogSearchResult) {
 	for i := range res.Items {
 		e := &res.Items[i]
@@ -1253,8 +1153,6 @@ func truncateLogEntries(res *apiclient.LogSearchResult) {
 	}
 }
 
-// clipTo cuts s at n bytes on a rune boundary, naming the original length so the
-// model knows the value continues.
 func clipTo(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -1268,8 +1166,7 @@ func clipTo(s string, n int) string {
 	return s[:cut] + fmt.Sprintf("… [truncated, %d bytes total]", len(s))
 }
 
-// optStrings returns a pointer to the slice for optional query params, or nil
-// when empty so the parameter is omitted entirely.
+// nil when empty, so the parameter is omitted.
 func optStrings(v []string) *[]string {
 	if len(v) == 0 {
 		return nil
@@ -1278,8 +1175,6 @@ func optStrings(v []string) *[]string {
 	return &v
 }
 
-// deref returns the pointed-to value, or T's zero value for nil — for optional
-// response fields.
 func deref[T any](p *T) T {
 	if p == nil {
 		var zero T
@@ -1290,8 +1185,7 @@ func deref[T any](p *T) T {
 	return *p
 }
 
-// opt returns a pointer to v for optional query params, or nil when v is the
-// zero value so the parameter is omitted entirely.
+// nil for the zero value, so the parameter is omitted.
 func opt[T comparable](v T) *T {
 	var zero T
 	if v == zero {
@@ -1305,8 +1199,7 @@ func wrapErr(op string, err error) error {
 	return fmt.Errorf("mcp: %s: %w", op, err)
 }
 
-// pick returns the 200 payload, or a mapped error when it is absent. Call only
-// after the transport error has been checked (so the response is non-nil).
+// Call only after the transport error is checked: the response must be non-nil.
 func pick[T any](payload *T, resp *http.Response, body []byte, op string) (any, error) {
 	if payload == nil {
 		return nil, statusError(op, resp, body)
@@ -1315,7 +1208,6 @@ func pick[T any](payload *T, resp *http.Response, body []byte, op string) (any, 
 	return payload, nil
 }
 
-// statusError maps a non-200 Dasha response to a message an LLM can act on.
 func statusError(op string, resp *http.Response, body []byte) error {
 	code := 0
 	if resp != nil {
@@ -1326,9 +1218,8 @@ func statusError(op string, resp *http.Response, body []byte) error {
 	case http.StatusUnauthorized:
 		return fmt.Errorf("dasha: not authenticated (401) on %s — the token is missing, invalid or expired", op)
 	case http.StatusForbidden:
-		// Not stated as "insufficient role": 403 also covers a request Dasha
-		// rejects before authorising it, and naming only the role sends the reader
-		// hunting through RBAC.
+		// Not just "insufficient role": 403 also covers a request rejected before
+		// authorising, and naming only the role sends the reader through RBAC.
 		return fmt.Errorf("dasha: refused (403) on %s — either the token's role is insufficient, or Dasha "+
 			"rejected the request before authorising it (auth.require_https answers 403 when the call does "+
 			"not arrive as HTTPS and carries no X-Forwarded-Proto)", op)
@@ -1366,8 +1257,7 @@ func unavailableReason(body []byte) (apiclient.InstanceUnavailableReason, bool) 
 	return v.Reason, true
 }
 
-// instanceUnavailableError says what to do instead of retrying: an instance
-// that is down will not come back within an agent's retry loop.
+// An instance that is down will not come back within an agent's retry loop.
 func instanceUnavailableError(op string, reason apiclient.InstanceUnavailableReason) error {
 	switch reason {
 	case apiclient.InstanceUnavailableStartingUp:

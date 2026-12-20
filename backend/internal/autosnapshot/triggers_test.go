@@ -12,11 +12,8 @@ import (
 	"github.com/dbulashev/dasha/internal/dto"
 )
 
-// spikeThresholdFixture is the threshold the fed counts are judged against.
 const spikeThresholdFixture = 10.0
 
-// feedSpike replays active counts spaced by interval and returns the resulting
-// state together with the step the last probe produced.
 func feedSpike(counts []int, interval, spikeDuration time.Duration) (*hostState, spikeStep) {
 	start := time.Date(2026, 7, 20, 3, 0, 0, 0, time.UTC)
 	state := &hostState{}
@@ -134,8 +131,7 @@ func TestAdvanceSpikeStartsOnlyOnHighProbe(t *testing.T) {
 	}
 }
 
-// fakeStore implements only what the spike path touches; every other Store call
-// hits the embedded nil interface and panics, keeping the fake honest.
+// Other Store calls hit the nil embedded interface and panic.
 type fakeStore struct {
 	Store
 	now       func() time.Time
@@ -189,8 +185,7 @@ func (f *fakeStore) InsertTriggerEvent(_ context.Context, e TriggerEvent) error 
 	return nil
 }
 
-// spikeHarness replays tickActivitySpike over synthetic time: one tick is one
-// poll_interval, so a multi-minute spike costs no wall-clock time.
+// One tick is one poll_interval of synthetic time.
 type spikeHarness struct {
 	daemon *Daemon
 	store  *fakeStore

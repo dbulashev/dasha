@@ -50,9 +50,8 @@ func TestGetTablesTopKBySize(t *testing.T) {
 	assert.Positive(t, orders.NIdx, "orders has indexes")
 	assert.NotEmpty(t, orders.Bloat, "analyzed table should get a bloat estimate")
 
-	// pg_locks spans the whole cluster and every database cloned from the fixture template
-	// shares its relation OIDs, so an AccessExclusiveLock taken elsewhere must not hide
-	// the table here — which is what made this test fail against a parallel locking test.
+	// pg_locks spans the cluster and databases cloned from the template share relation OIDs,
+	// so a lock taken in another database must not hide the table here.
 	t.Run("lock in another database", func(t *testing.T) {
 		other := testinfra.IsolatePool(t)
 
@@ -114,7 +113,6 @@ func TestGetTablesCaching(t *testing.T) {
 	require.NoError(t, err)
 	// May be empty on fresh databases with no buffer cache activity
 
-	// Verify field mapping and nullable hit rates
 	for _, tbl := range result {
 		assert.NotEmpty(t, tbl.Schema)
 		assert.NotEmpty(t, tbl.Table)

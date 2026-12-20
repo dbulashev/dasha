@@ -4,8 +4,7 @@ import (
 	"strings"
 )
 
-// severityRank ranks severities by importance for picking a representative one
-// in a dedup group. Handles both postgresql and pooler spellings (case-insensitive).
+// Case-insensitive; covers postgresql and pooler spellings.
 func severityRank(s string) int {
 	switch strings.ToUpper(s) {
 	case "PANIC":

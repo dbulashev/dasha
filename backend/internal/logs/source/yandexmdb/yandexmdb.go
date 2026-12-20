@@ -17,28 +17,22 @@ import (
 // Name is the reserved source name of the implicit Yandex MDB binding.
 const Name = config.SourceYandexMDB
 
-// checkWindow is the range Check reads a sample record from.
 const checkWindow = time.Hour
 
-// checkProbeLimit caps the records Check counts: the probe answers whether the
-// stream carries data, and the API reports the count as seen in the window.
+// Check only answers whether the stream carries data, so its count is capped.
 const checkProbeLimit = 1000
 
-// hostField carries the host name Yandex adds to every record of both streams.
+// Yandex adds it to every record of both streams.
 const hostField = "hostname"
 
-// Provider reads logs through the Yandex Cloud MDB API.
 type Provider struct {
 	registry *yandex.Registry
 }
 
-// New builds a provider over the SDK registry the discovery engine fills.
 func New(registry *yandex.Registry) *Provider {
 	return &Provider{registry: registry}
 }
 
-// Matches claims clusters discovered from Yandex MDB that carry the ids the
-// log API needs.
 func (p *Provider) Matches(cluster config.Cluster) bool {
 	return cluster.Source == config.SourceYandexMDB &&
 		cluster.ProviderID != "" &&
@@ -71,10 +65,8 @@ func (p *Provider) Fields(stream string) source.FieldMap {
 	return fm
 }
 
-// Narrow keeps severity and host. The service reads logs through StreamLogs,
-// whose filter expression is the only one Yandex MDB offers; it is not
-// documented to match a numeric column or a substring of the message, so a
-// query_id or a phrase is filtered on the Dasha side after a full scan.
+// The StreamLogs filter is not documented to match a numeric column or a message
+// substring, so query_id and phrases are filtered on the Dasha side after a full scan.
 func (p *Provider) Narrow(_ context.Context, sp source.StreamParams) source.Narrowed {
 	return source.Narrowed{
 		Filter: source.Filter{ //nolint:exhaustruct
@@ -105,8 +97,6 @@ func (p *Provider) Stream(ctx context.Context, sp source.StreamParams, fn func(s
 	return nil
 }
 
-// Check counts the records of the last hour up to the probe limit and reports
-// which mapped fields the first of them carries.
 func (p *Provider) Check(ctx context.Context, cluster config.Cluster, stream string) (source.CheckResult, error) {
 	now := time.Now()
 
@@ -144,8 +134,7 @@ func (p *Provider) Check(ctx context.Context, cluster config.Cluster, stream str
 		return source.CheckResult{}, fmt.Errorf("yandexmdb check: %w", err)
 	}
 
-	// Without a record there is nothing to inspect: an empty window says
-	// nothing about the mapping.
+	// An empty window says nothing about the mapping.
 	if res.Sample == nil {
 		return res, nil
 	}
@@ -202,9 +191,7 @@ func serviceType(stream string) (yandex.ServiceType, bool) {
 	}
 }
 
-// buildFilter assembles the native StreamLogs expression from allowlisted
-// values only (canonical severities and a validated host), so it is
-// injection-safe.
+// Injection-safe: only allowlisted values go in (canonical severities, a validated host).
 func buildFilter(fm source.FieldMap, f source.Filter) string {
 	var parts []string
 

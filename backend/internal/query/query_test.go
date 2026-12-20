@@ -42,7 +42,7 @@ func TestGet_QueryWithNoVersionDirs_ReturnsBaseTemplate(t *testing.T) {
 func TestGet_TemplateDataExecution(t *testing.T) {
 	t.Parallel()
 
-	// indexes/bloat uses {{ .PgStatsView }} — verify template renders with data
+	// indexes/bloat uses {{ .PgStatsView }}.
 	sql, err := Get(170000, enums.QueryIndexesBloat,
 		struct{ PgStatsView string }{PgStatsView: "pg_catalog.pg_stats"})
 	require.NoError(t, err)
@@ -50,7 +50,6 @@ func TestGet_TemplateDataExecution(t *testing.T) {
 	assert.Contains(t, sql, "pg_catalog.pg_stats")
 	assert.NotContains(t, sql, "{{", "template should be fully rendered")
 
-	// verify custom view name is rendered
 	sql2, err := Get(170000, enums.QueryIndexesBloat,
 		struct{ PgStatsView string }{PgStatsView: "monitoring.pg_stats"})
 	require.NoError(t, err)
@@ -58,9 +57,8 @@ func TestGet_TemplateDataExecution(t *testing.T) {
 	assert.NotContains(t, sql2, "pg_catalog.pg_stats")
 }
 
-// TestGet_PgssRelationQualified covers the pg_stat_statements templates across the
-// version-specific variants: an extension installed outside search_path is only
-// reachable when its schema reaches the SQL.
+// An extension installed outside search_path is only reachable when its schema
+// reaches the SQL.
 func TestGet_PgssRelationQualified(t *testing.T) {
 	t.Parallel()
 
@@ -98,7 +96,6 @@ func TestGet_PgssRelationQualified(t *testing.T) {
 	}
 }
 
-// TestGet_PgstattupleQualified is the same guarantee for the bloat template.
 func TestGet_PgstattupleQualified(t *testing.T) {
 	t.Parallel()
 
@@ -109,18 +106,6 @@ func TestGet_PgstattupleQualified(t *testing.T) {
 	assert.NotContains(t, sql, "{{", "template should be fully rendered")
 }
 
-// TestFindTemplate_VersionSelection tests the version-specific template selection logic.
-//
-// Algorithm: keeps dirs where dirVersion > serverVersion, picks MIN of those.
-// If no dirs qualify, falls back to base template.
-//
-// Convention: dir N contains the legacy template for server versions < N.
-// Base template is for the newest supported version.
-//
-// Example for top_10_by_time (dirs: 150000, 170000):
-// - PG14 (140000): MIN dir > 140000 = 150000 (blk_read_time only)
-// - PG15 (150000): MIN dir > 150000 = 170000 (blk_read_time + temp_blk_read_time)
-// - PG17 (170000): no dir > 170000 → base (shared_blk_read_time + temp_blk_read_time)
 func TestFindTemplate_VersionSelection(t *testing.T) {
 	t.Parallel()
 
@@ -141,7 +126,6 @@ func TestFindTemplate_VersionSelection(t *testing.T) {
 		// queries/running — dirs: 90600, 100000
 		// Base template has `backend_type` column directly
 		// 100000/ has `NULL::text AS backend_type`
-		// 90600/ has the oldest variant
 		{
 			name:          "running_pg17_uses_base",
 			queryName:     "queries/running",
@@ -280,21 +264,16 @@ func TestFindTemplate_NonexistentQuery(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// TestFindTemplate_PG17BoundaryBehavior documents the boundary behavior at PG17.
-// With the corrected algorithm (MIN dir > serverVersion):
-// - PG17 (170000): no dir > 170000 → base (shared_blk_read_time) ✓
-// - PG16 (160000): MIN dir > 160000 = 170000 (blk_read_time + temp_blk) ✓
-// - PG14 (140000): MIN dir > 140000 = 150000 (blk_read_time only) ✓
 func TestFindTemplate_PG17BoundaryBehavior(t *testing.T) {
 	t.Parallel()
 
-	// PG17: uses base (has shared_blk_read_time for PG17+)
+	// PG17: base.
 	pg17, err := findTemplate(170000, "queries/top_10_by_time")
 	require.NoError(t, err)
 	assert.Contains(t, pg17, "shared_blk_read_time",
 		"PG17 uses base template with shared_blk_read_time")
 
-	// PG16: uses 170000/ dir (has blk_read_time + temp_blk_read_time)
+	// PG16: 170000/.
 	pg16, err := findTemplate(160000, "queries/top_10_by_time")
 	require.NoError(t, err)
 	assert.Contains(t, pg16, "temp_blk_read_time",
@@ -302,7 +281,7 @@ func TestFindTemplate_PG17BoundaryBehavior(t *testing.T) {
 	assert.NotContains(t, pg16, "shared_blk_read_time",
 		"PG16 should not use shared_blk_read_time")
 
-	// PG14: uses 150000/ dir (blk_read_time only, no temp_blk)
+	// PG14: 150000/.
 	pg14, err := findTemplate(140000, "queries/top_10_by_time")
 	require.NoError(t, err)
 	assert.Contains(t, pg14, "blk_read_time")

@@ -13,9 +13,7 @@ import (
 // Guards storage against pathological schemas.
 const maxColumnsPerDatabase = 200_000
 
-// GetColumnCatalog returns the columns of one database with their schema,
-// table and comment, and the server_version_num of the instance. It reads pg_catalog
-// only: no table data, no pg_stats.
+// Reads pg_catalog only: no table data, no pg_stats.
 func (p *PgxPool) GetColumnCatalog(
 	ctx context.Context,
 	clusterName, instanceName, databaseName string,

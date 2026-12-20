@@ -42,7 +42,6 @@ func TestTokenFromRequest(t *testing.T) {
 func TestTokenCacheKey(t *testing.T) {
 	t.Parallel()
 
-	// Deterministic, hashed (64 hex chars), and never the raw secret.
 	const secret = "dasha_pat_secret"
 
 	k1 := tokenCacheKey(secret)
@@ -158,18 +157,18 @@ func TestServerCache_LRUEvictionAndReuse(t *testing.T) {
 	}
 
 	cache.get("a", build)
-	cache.get("a", build) // cached, no rebuild
+	cache.get("a", build)
 	if builds != 1 {
 		t.Fatalf("builds after a,a = %d, want 1 (second is cached)", builds)
 	}
 
-	cache.get("b", build) // builds=2
-	cache.get("c", build) // builds=3, evicts LRU "a"
+	cache.get("b", build)
+	cache.get("c", build) // evicts LRU "a"
 	if builds != 3 {
 		t.Fatalf("builds after b,c = %d, want 3", builds)
 	}
 
-	cache.get("a", build) // "a" was evicted -> rebuild (builds=4)
+	cache.get("a", build) // evicted earlier, so rebuilt
 	if builds != 4 {
 		t.Errorf("builds after re-get evicted a = %d, want 4 (LRU eviction)", builds)
 	}

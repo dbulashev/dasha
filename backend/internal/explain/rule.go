@@ -9,8 +9,7 @@ import (
 	"github.com/dbulashev/dasha/internal/health"
 )
 
-// Requirement is what a rule needs before it can say anything. It is checked
-// against what the plan proved it carries, never against how the plan was made.
+// Checked against what the plan proved it carries, never against how it was made.
 type Requirement uint8
 
 const (
@@ -20,8 +19,7 @@ const (
 	ReqWorkMem
 )
 
-// Missing codes. They travel to the API and the locale files, so they are part
-// of the contract.
+// Missing codes: part of the API and locale contract.
 const (
 	MissingActual  = "actual"
 	MissingTiming  = "timing"
@@ -29,13 +27,11 @@ const (
 	MissingWorkMem = "work_mem"
 )
 
-// Context is what the caller can add to a plan. Both fields are optional: the
-// log track has no connection at parse time and fills in neither.
+// Optional: the log track has no connection and fills in neither field.
 type Context struct {
 	WorkMemKB *int64
-	// TableRows maps a relation to its reltuples. Keys are schema-qualified; a
-	// bare name is an alias the caller adds only for a relation whose name is
-	// unique across schemas, since a plan without VERBOSE carries no schema.
+	// reltuples by schema-qualified name; a bare name is added only when unique
+	// across schemas, since a plan without VERBOSE carries no schema.
 	TableRows map[string]int64
 }
 
@@ -55,9 +51,8 @@ func (c Context) tableRows(n *Node) (int64, bool) {
 	return rows, ok
 }
 
-// Rule is one check over a parsed plan. It carries no prose: a Finding names a
-// code and the numbers its phrasing quotes, and the wording lives in the
-// frontend locale files and in the MCP knowledge base.
+// No prose here: the wording lives in the frontend locale files and the MCP
+// knowledge base.
 type Rule struct {
 	Code     string
 	Severity health.Severity
@@ -65,7 +60,6 @@ type Rule struct {
 	Eval     func(*Plan, Context) []Finding
 }
 
-// Finding is one triggered rule, pinned to the node that triggered it.
 type Finding struct {
 	Code     string
 	Severity health.Severity
@@ -75,18 +69,15 @@ type Finding struct {
 	Params   map[string]any
 }
 
-// Dormant is a rule that could not run, and what the plan would have needed.
 type Dormant struct {
 	Code    string
 	Missing []string
 }
 
-// Evaluate runs the catalog. Rules that could not run are part of the answer,
-// not silence: a user with log_analyze = off has to see that half the catalog
-// never ran, and why.
+// Rules that could not run are returned as dormant: with log_analyze = off the
+// user must see why half the catalog is silent.
 func Evaluate(p *Plan, ctx Context) (findings []Finding, dormant []Dormant) {
-	// The plan's own setting is the one the statement ran with; what the caller
-	// knows is the instance default and stands in only where nothing was printed.
+	// The plan's own setting outranks the caller's instance default.
 	if kb := planWorkMemKB(p); kb != nil {
 		ctx.WorkMemKB = kb
 	}
@@ -112,8 +103,7 @@ func Evaluate(p *Plan, ctx Context) (findings []Finding, dormant []Dormant) {
 	return findings, dormant
 }
 
-// planWorkMemKB reads the setting the plan printed itself. auto_explain prints
-// it only where it differs from the built-in default.
+// auto_explain prints work_mem only when it differs from the built-in default.
 func planWorkMemKB(p *Plan) *int64 {
 	kb, ok := ParseMemKB(p.Settings["work_mem"])
 	if !ok {
@@ -123,8 +113,7 @@ func planWorkMemKB(p *Plan) *int64 {
 	return &kb
 }
 
-// ParseMemKB reads a memory setting as PostgreSQL shows it. A bare number is in
-// the setting's own unit, kB for work_mem.
+// A bare number is in the setting's own unit, kB for work_mem.
 func ParseMemKB(v string) (int64, bool) {
 	v = strings.TrimSpace(v)
 	mult := int64(1)
@@ -181,12 +170,11 @@ func severityRank(s health.Severity) int {
 	}
 }
 
-// Rules returns the catalog in evaluation order.
+// In evaluation order.
 func Rules() []Rule {
 	return slices.Clone(registry)
 }
 
-// LookupRule finds a rule by code.
 func LookupRule(code string) (Rule, bool) {
 	for _, r := range registry {
 		if r.Code == code {

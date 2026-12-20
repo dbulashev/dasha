@@ -148,7 +148,6 @@ func TestGetQueriesBlocked(t *testing.T) {
 	// No blocked queries expected in test environment — just verify SQL executes
 	assert.NotNil(t, result)
 
-	// Verify field mapping if any blocked queries exist
 	for _, q := range result {
 		assert.NotZero(t, q.BlockedPid)
 		assert.NotEmpty(t, q.BlockedUser)
@@ -157,9 +156,7 @@ func TestGetQueriesBlocked(t *testing.T) {
 	}
 }
 
-// TestGetQueriesBlockedInstanceWide creates contention in another database of
-// the same instance and checks it is visible without a filter and invisible
-// with one — the reason an auto-snapshot captures locks instance-wide.
+// Contention in another database must be visible without a filter and invisible with one.
 func TestGetQueriesBlockedInstanceWide(t *testing.T) {
 	t.Parallel()
 	pool := testinfra.IsolatePool(t)
@@ -222,13 +219,11 @@ func TestGetQueriesBlockedInstanceWide(t *testing.T) {
 		_, _ = c.Exec(bgCtx, "ROLLBACK")
 	}()
 
-	// Read through our own database: pg_locks is instance-wide, so the wait in
-	// "postgres" must show up, tagged with the database it happened in.
+	// pg_locks is instance-wide, so the wait in "postgres" must show up, tagged with its database.
 	require.Eventually(t, func() bool {
 		rows, e := p.getQueriesBlocked(ctx, vNum, pool, nil)
 		if e != nil {
-			// Logged, not swallowed: a read that keeps erroring looks exactly
-			// like contention that never appeared.
+			// Logged: a read that keeps erroring looks like contention that never appeared.
 			t.Logf("instance-wide blocked read failed: %v", e)
 
 			return false
@@ -260,18 +255,14 @@ func TestGetQueriesBlockedInstanceWide(t *testing.T) {
 	}
 }
 
-// TestGetBlockedSessionCount creates real row-lock contention and verifies the
-// background sampler detects it. This count is what arms an activity-spike
-// snapshot: if it stops seeing contention, lock captures silently never happen.
+// The count arms an activity-spike snapshot: if it misses contention, lock captures silently never happen.
 func TestGetBlockedSessionCount(t *testing.T) {
 	t.Parallel()
 	pool := testinfra.IsolatePool(t)
 	p := NewTestPgxPool(pool, zap.NewNop())
 	ctx := t.Context()
 
-	// No baseline assertion: the count is instance-wide now, and a parallel test
-	// may legitimately be holding contention of its own. Only the rise this test
-	// causes is its own to claim.
+	// No baseline assertion: the count is instance-wide, and a parallel test may hold contention of its own.
 	holder, err := pool.Acquire(ctx)
 	require.NoError(t, err)
 
@@ -282,8 +273,6 @@ func TestGetBlockedSessionCount(t *testing.T) {
 	_, err = holder.Exec(ctx, "SELECT id FROM users ORDER BY id LIMIT 1 FOR UPDATE")
 	require.NoError(t, err)
 
-	// A bounded context so a pathological pool state fails fast instead of
-	// hanging CI forever.
 	bgCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
@@ -308,7 +297,6 @@ func TestGetBlockedSessionCount(t *testing.T) {
 		return e == nil && got >= 1
 	}, 5*time.Second, 100*time.Millisecond, "blocked session should be detected")
 
-	// Release the lock so the blocker proceeds and the goroutine exits.
 	_, err = holder.Exec(ctx, "ROLLBACK")
 	require.NoError(t, err)
 
@@ -333,7 +321,6 @@ func TestGetQueriesRunning(t *testing.T) {
 	// At least our own query should be visible as running
 	// (though it may have already completed by the time we check)
 
-	// Verify field mapping
 	for _, q := range result {
 		assert.NotZero(t, q.Pid)
 		assert.NotEmpty(t, q.State)
@@ -358,13 +345,11 @@ func TestGetQueriesTop10ByTime(t *testing.T) {
 
 	assert.LessOrEqual(t, len(result), 10, "should return at most 10 queries")
 
-	// Verify sorted by exec_time_ms DESC
 	for i := 1; i < len(result); i++ {
 		assert.GreaterOrEqual(t, result[i-1].ExecTimeMs, result[i].ExecTimeMs,
 			"queries should be sorted by exec time descending")
 	}
 
-	// Verify field mapping
 	for _, q := range result {
 		assert.NotZero(t, q.QueryID)
 		assert.NotEmpty(t, q.ExecTime)
@@ -395,13 +380,11 @@ func TestGetQueriesTop10ByWal(t *testing.T) {
 
 	assert.LessOrEqual(t, len(result), 10, "should return at most 10 queries")
 
-	// Verify sorted by wal_bytes DESC
 	for i := 1; i < len(result); i++ {
 		assert.GreaterOrEqual(t, result[i-1].WalBytes, result[i].WalBytes,
 			"queries should be sorted by WAL bytes descending")
 	}
 
-	// Verify field mapping
 	for _, q := range result {
 		assert.NotZero(t, q.QueryID)
 		assert.NotEmpty(t, q.QueryTrunc)
@@ -421,9 +404,7 @@ func TestGetQueriesReport(t *testing.T) {
 
 	require.NoError(t, pool.QueryRow(ctx, "SELECT current_database()").Scan(&ownDB))
 
-	// Statements are attributed to the database they ran in, and the fixture
-	// workload ran in the template this database was cloned from — so give the
-	// clone one statement of its own before reading the report.
+	// The fixture workload ran in the template, not in this clone, so run one statement here.
 	var marker int64
 
 	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM generate_series(1, 1000)").Scan(&marker))
@@ -439,8 +420,7 @@ func TestGetQueriesReport(t *testing.T) {
 			seenOwn = true
 		}
 
-		// A row's share of its own database can never be smaller than its share
-		// of the instance the database is part of.
+		// A share of its own database cannot be smaller than its share of the instance.
 		if q.TotalTimePct != nil && q.TotalTimePctInstance != nil {
 			assert.GreaterOrEqual(t, *q.TotalTimePct, *q.TotalTimePctInstance-1e-9)
 		}
@@ -448,12 +428,10 @@ func TestGetQueriesReport(t *testing.T) {
 
 	assert.True(t, seenOwn, "the connected database must be attributed in the report")
 
-	// Verify field mapping — all nullable fields handled correctly
 	for _, q := range result {
 		assert.NotZero(t, q.QueryID)
 
-		// Percentages should be in valid range when present. Time shares are
-		// float8 division, so a lone row in its database can land an ULP over 100.
+		// Time shares are float8 division: a lone row in its database can land an ULP over 100.
 		if q.TotalTimePct != nil {
 			assert.GreaterOrEqual(t, *q.TotalTimePct, 0.0)
 			assert.LessOrEqual(t, *q.TotalTimePct, 100.0+1e-9)
@@ -468,9 +446,8 @@ func TestGetQueriesReport(t *testing.T) {
 	}
 }
 
-// pg_stat_statements hands a role without pg_read_all_stats a NULL queryid and
-// the '<insufficient privilege>' text for every statement of another user, so
-// the query views must drop those rows rather than scan a NULL into int64.
+// A role without pg_read_all_stats gets a NULL queryid and '<insufficient privilege>' text
+// for other users' statements: the views must drop those rows, not scan a NULL into int64.
 func TestQueryViewsUnderUnprivilegedRole(t *testing.T) {
 	t.Parallel()
 	adminPool := testinfra.IsolatePool(t)

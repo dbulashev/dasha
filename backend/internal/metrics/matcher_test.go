@@ -67,7 +67,6 @@ func TestMatcher_ResolveUnmapped(t *testing.T) {
 	}
 }
 
-// fakeClient returns a fixed sample count per validation metric.
 type fakeClient struct {
 	counts map[string]int
 }
@@ -123,10 +122,7 @@ func TestMatcher_Validate(t *testing.T) {
 	}
 }
 
-// TestMatcher_ValidateAgainstRealDatasource is an opt-in harness for the
-// Phase-1 gate: point it at the real VM and confirm the selector templates
-// match. Skipped unless METRICS_DATASOURCE_URL is set. Required env:
-// METRICS_DATASOURCE_URL and target identifiers MS_ENV/MS_SERVICE/MS_HOST/MS_CONTAINER.
+// Opt-in: needs METRICS_DATASOURCE_URL and MS_ENV/MS_SERVICE/MS_HOST/MS_CONTAINER.
 func TestMatcher_ValidateAgainstRealDatasource(t *testing.T) {
 	url := os.Getenv("METRICS_DATASOURCE_URL")
 	if url == "" {
@@ -166,7 +162,6 @@ func TestMatcher_ValidateAgainstRealDatasource(t *testing.T) {
 	}
 }
 
-// fakeMeta implements MetadataProvider for the auto-mapping tests.
 type fakeMeta map[string]DiscoveryMeta
 
 func (f fakeMeta) LookupMeta(cluster, instance string) (DiscoveryMeta, bool) {

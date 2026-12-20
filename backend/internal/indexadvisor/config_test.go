@@ -22,9 +22,6 @@ func TestConfigWithDefaults(t *testing.T) {
 	}
 }
 
-// Configuring a wider index than the ceiling is capped rather than rejected: the
-// number past four is unjustifiable in this step either way, and refusing to
-// start over it would be a harsh answer to a tuning knob.
 func TestConfigCapsIndexWidth(t *testing.T) {
 	cfg := Config{MaxIndexColumns: 9}.WithDefaults() //nolint:exhaustruct
 

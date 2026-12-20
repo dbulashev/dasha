@@ -1,14 +1,8 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import {
-  getAutosnapshotCluster,
-  putAutosnapshotCluster,
-} from '@/api/gen/default/default'
-import type {
-  AutoSnapshotClusterOverride,
-  AutoSnapshotClusterOverrideInput,
-} from '@/api/models'
+import { getAutosnapshotCluster, putAutosnapshotCluster } from '@/api/gen/default/default'
+import type { AutoSnapshotClusterOverride, AutoSnapshotClusterOverrideInput } from '@/api/models'
 import { AuthInfoMode } from '@/api/models'
 import { useAuthStore } from '@/stores/auth'
 import { assertOk } from '@/utils/api'
@@ -43,7 +37,13 @@ function isEmpty(v: unknown): boolean {
   return v === null || v === undefined || v === ''
 }
 const durationUnitMs: Record<string, number> = {
-  ns: 1e-6, us: 1e-3, 'µs': 1e-3, ms: 1, s: 1000, m: 60000, h: 3600000,
+  ns: 1e-6,
+  us: 1e-3,
+  µs: 1e-3,
+  ms: 1,
+  s: 1000,
+  m: 60000,
+  h: 3600000,
 }
 function goDurationToMs(v: string): number | null {
   const str = (v ?? '').trim()
@@ -75,9 +75,8 @@ type ActivitySpikeForm = {
   DeferredInterval: string | null
 }
 
-// The effective pair must keep window >= 2 * spike (backend cross-field rule):
-// a spike held for a comparable stretch inflates its own baseline and can never
-// fire. Either field may be inherited, so both fall back to the effective value.
+// Backend cross-field rule: window >= 2 * spike, else the spike inflates its own
+// baseline and never fires. Either field may be inherited, so fall back to the effective value.
 const spikeDurationRule = (v: string | null) => {
   const effective = data.value?.Effective.ActivitySpike
   const spike = goDurationToMs(String(isEmpty(v) ? (effective?.SpikeDuration ?? '') : v))
@@ -127,13 +126,11 @@ const directionOptions = computed(() => [
   { value: 'replica_to_master', title: t('autosnapshot.direction.replicaToMaster') },
 ])
 
-// Human label for an effective direction value (used as the placeholder).
 function directionLabel(v: string | null | undefined): string {
   if (!v) return ''
   return directionOptions.value.find((o) => o.value === v)?.title ?? v
 }
 
-// True when the cluster has at least one field overriding the global default.
 const hasAnyOverride = computed(
   () =>
     form.activitySpike.Enabled !== null ||
@@ -177,16 +174,23 @@ function fillFormFromOverrides(overrides: unknown) {
   if (!overrides || typeof overrides !== 'object') return
   const o = overrides as OverridesShape
   if (o.activity_spike) {
-    if (typeof o.activity_spike.enabled === 'boolean') form.activitySpike.Enabled = o.activity_spike.enabled
-    if (typeof o.activity_spike.window_size === 'string') form.activitySpike.WindowSize = o.activity_spike.window_size
-    if (typeof o.activity_spike.active_threshold_pct === 'number') form.activitySpike.ActiveThresholdPct = o.activity_spike.active_threshold_pct
-    if (typeof o.activity_spike.spike_duration === 'string') form.activitySpike.SpikeDuration = o.activity_spike.spike_duration
-    if (typeof o.activity_spike.recovery_duration === 'string') form.activitySpike.RecoveryDuration = o.activity_spike.recovery_duration
-    if (typeof o.activity_spike.deferred_interval === 'string') form.activitySpike.DeferredInterval = o.activity_spike.deferred_interval
+    if (typeof o.activity_spike.enabled === 'boolean')
+      form.activitySpike.Enabled = o.activity_spike.enabled
+    if (typeof o.activity_spike.window_size === 'string')
+      form.activitySpike.WindowSize = o.activity_spike.window_size
+    if (typeof o.activity_spike.active_threshold_pct === 'number')
+      form.activitySpike.ActiveThresholdPct = o.activity_spike.active_threshold_pct
+    if (typeof o.activity_spike.spike_duration === 'string')
+      form.activitySpike.SpikeDuration = o.activity_spike.spike_duration
+    if (typeof o.activity_spike.recovery_duration === 'string')
+      form.activitySpike.RecoveryDuration = o.activity_spike.recovery_duration
+    if (typeof o.activity_spike.deferred_interval === 'string')
+      form.activitySpike.DeferredInterval = o.activity_spike.deferred_interval
   }
   if (o.role_change) {
     if (typeof o.role_change.enabled === 'boolean') form.roleChange.Enabled = o.role_change.enabled
-    if (typeof o.role_change.direction === 'string') form.roleChange.Direction = o.role_change.direction
+    if (typeof o.role_change.direction === 'string')
+      form.roleChange.Direction = o.role_change.direction
   }
 }
 
@@ -195,10 +199,14 @@ function buildOverrides(): Record<string, unknown> {
   const as: OverridesShape['activity_spike'] = {}
   if (form.activitySpike.Enabled !== null) as.enabled = form.activitySpike.Enabled
   if (form.activitySpike.WindowSize !== null) as.window_size = form.activitySpike.WindowSize
-  if (form.activitySpike.ActiveThresholdPct !== null) as.active_threshold_pct = form.activitySpike.ActiveThresholdPct
-  if (form.activitySpike.SpikeDuration !== null) as.spike_duration = form.activitySpike.SpikeDuration
-  if (form.activitySpike.RecoveryDuration !== null) as.recovery_duration = form.activitySpike.RecoveryDuration
-  if (form.activitySpike.DeferredInterval !== null) as.deferred_interval = form.activitySpike.DeferredInterval
+  if (form.activitySpike.ActiveThresholdPct !== null)
+    as.active_threshold_pct = form.activitySpike.ActiveThresholdPct
+  if (form.activitySpike.SpikeDuration !== null)
+    as.spike_duration = form.activitySpike.SpikeDuration
+  if (form.activitySpike.RecoveryDuration !== null)
+    as.recovery_duration = form.activitySpike.RecoveryDuration
+  if (form.activitySpike.DeferredInterval !== null)
+    as.deferred_interval = form.activitySpike.DeferredInterval
   if (Object.keys(as).length) out.activity_spike = as
 
   const rc: OverridesShape['role_change'] = {}
@@ -276,11 +284,7 @@ onMounted(loadOverride)
 </script>
 
 <template>
-  <v-dialog
-    :model-value="props.modelValue"
-    max-width="720"
-    @update:model-value="close($event)"
-  >
+  <v-dialog :model-value="props.modelValue" max-width="720" @update:model-value="close($event)">
     <v-card>
       <v-card-title>
         {{ t('autosnapshot.clusters.editTitle', { name: props.clusterName }) }}
@@ -291,7 +295,6 @@ onMounted(loadOverride)
         <v-alert v-if="error" type="error" class="mb-4">{{ error }}</v-alert>
 
         <v-form v-if="data" ref="formRef">
-          <!-- Activity spike -->
           <div class="text-subtitle-1 mb-2">{{ t('autosnapshot.activitySpike') }}</div>
           <v-row dense>
             <v-col cols="12" sm="6">
@@ -302,7 +305,13 @@ onMounted(loadOverride)
                   :disabled="!isAdmin"
                   color="primary"
                   hide-details
-                  @update:model-value="onSwitchChange('activitySpike', data.Effective.ActivitySpike.Enabled, $event as boolean)"
+                  @update:model-value="
+                    onSwitchChange(
+                      'activitySpike',
+                      data.Effective.ActivitySpike.Enabled,
+                      $event as boolean,
+                    )
+                  "
                 />
                 <v-icon
                   v-if="isOverridden('activitySpike', 'Enabled')"
@@ -443,7 +452,6 @@ onMounted(loadOverride)
 
           <v-divider class="my-4" />
 
-          <!-- Role change -->
           <div class="text-subtitle-1 mb-2">{{ t('autosnapshot.roleChange') }}</div>
           <v-row dense>
             <v-col cols="12" sm="6">
@@ -454,7 +462,13 @@ onMounted(loadOverride)
                   :disabled="!isAdmin"
                   color="primary"
                   hide-details
-                  @update:model-value="onSwitchChange('roleChange', data.Effective.RoleChange.Enabled, $event as boolean)"
+                  @update:model-value="
+                    onSwitchChange(
+                      'roleChange',
+                      data.Effective.RoleChange.Enabled,
+                      $event as boolean,
+                    )
+                  "
                 />
                 <v-icon
                   v-if="isOverridden('roleChange', 'Enabled')"
@@ -514,13 +528,7 @@ onMounted(loadOverride)
         </v-btn>
         <v-spacer />
         <v-btn variant="text" @click="close(false)">{{ t('autosnapshot.clusters.close') }}</v-btn>
-        <v-btn
-          v-if="isAdmin"
-          color="primary"
-          :loading="saving"
-          :disabled="loading"
-          @click="save"
-        >
+        <v-btn v-if="isAdmin" color="primary" :loading="saving" :disabled="loading" @click="save">
           {{ t('autosnapshot.save') }}
         </v-btn>
       </v-card-actions>

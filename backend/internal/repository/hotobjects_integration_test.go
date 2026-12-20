@@ -16,9 +16,7 @@ import (
 	"github.com/dbulashev/dasha/internal/testinfra"
 )
 
-// TestHotSampleRollup exercises the hash-partition rollup baked into the
-// hot/sample_* queries: the recursive CTE and the part_sig churn signature — the
-// piece the demo lab confirms by hand but nothing else covers.
+// Covers the hash-partition rollup in hot/sample_*: the recursive CTE and the part_sig churn signature.
 func TestHotSampleRollup(t *testing.T) {
 	t.Parallel()
 	pool := testinfra.IsolatePool(t)

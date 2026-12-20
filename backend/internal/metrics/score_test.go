@@ -7,9 +7,8 @@ import (
 	"github.com/dbulashev/dasha/internal/health"
 )
 
-// Empty signals must NOT false-fire the critical floor or the inverted-default
-// adjustments (autovacuum/track_counts off, low HOT ratio) — the metrics path
-// seeds those to neutral.
+// Empty signals must not trigger the critical floor or the inverted-default
+// adjustments (autovacuum/track_counts off, low HOT ratio).
 func TestScoreFromSignals_EmptyIsHealthy(t *testing.T) {
 	r := ScoreFromSignals(NewSignals(time.Now()), health.DefaultWeights())
 
