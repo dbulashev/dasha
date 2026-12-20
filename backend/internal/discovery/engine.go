@@ -102,9 +102,8 @@ func (e *Engine) Start(ctx context.Context) error {
 	return nil
 }
 
-// run registers every provider as pending before starting any loop: otherwise
-// a fast entry could finish its first pass before a slow one is registered and
-// close settled too early.
+// All entries are pending before any loop starts, or a fast first pass closes
+// settled before a slow entry is registered.
 func (e *Engine) run(ctx context.Context, providers map[string]Provider) {
 	e.mu.Lock()
 	e.started = time.Now()
@@ -238,9 +237,8 @@ func (e *Engine) discover(ctx context.Context, name string, provider Provider) {
 	start := time.Now()
 	discovered, err := provider.Discover(passCtx)
 
-	// The order matters: a pass cut by the shutdown says nothing about the
-	// provider, and an error after the deadline is usually the wrapped
-	// DeadlineExceeded, less clear in the log than the timeout itself.
+	// Order matters: a shutdown says nothing about the provider, and after the
+	// deadline the error is usually a wrapped DeadlineExceeded, vaguer than errPassTimeout.
 	switch {
 	case ctx.Err() != nil:
 		return
