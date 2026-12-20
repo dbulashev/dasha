@@ -13,11 +13,9 @@ import (
 	"github.com/dbulashev/dasha/internal/query"
 )
 
-// GetQueriesBlocked lists blocked/blocking pairs. pg_locks and pg_stat_activity
-// are instance-wide, so scope only decides whether the result is narrowed to the
-// connected database; object names, however, resolve through the catalog of the
-// database the pool connects to — entries of other databases carry a relation
-// OID instead of a name.
+// pg_locks and pg_stat_activity are instance-wide, so scope only narrows the
+// result to the connected database. Names resolve through that database's
+// catalog: entries of other databases carry a relation OID instead of a name.
 func (p *PgxPool) GetQueriesBlocked(
 	ctx context.Context,
 	clusterName,
@@ -43,8 +41,7 @@ func (p *PgxPool) GetQueriesBlocked(
 	return ret, nil
 }
 
-// databaseFilter turns a scope into the nullable SQL parameter the templates
-// take: NULL keeps the answer instance-wide.
+// NULL keeps the answer instance-wide.
 func databaseFilter(databaseName, scope string) *string {
 	if scope == dto.ScopeInstance || databaseName == "" {
 		return nil
@@ -168,10 +165,9 @@ func (p *PgxPool) GetQueriesTop10Chart(
 	return ret, nil
 }
 
-// GetQueriesReport returns the report of the whole instance, every row tagged
-// with its database and ranked within it. Narrowing to one database is the HTTP
-// layer's job: the same rows are what a snapshot stores, and a snapshot must
-// stay usable after the user switches database.
+// Covers the whole instance, every row tagged with its database. Narrowing is
+// the HTTP layer's job: a snapshot stores the same rows and must stay usable
+// after the user switches database.
 func (p *PgxPool) GetQueriesReport(
 	ctx context.Context,
 	clusterName,
@@ -624,9 +620,8 @@ func nullInt(v pgtype.Int8) *int64 {
 }
 
 func (p *PgxPool) ResetQueryStats(ctx context.Context, clusterName, instanceName, databaseName string) error {
-	// The reset function drops the instance-wide statistics wherever it is
-	// called from, so it has to be called where the extension exists — the same
-	// database the statistics are read through.
+	// The reset drops instance-wide statistics but must be called where the
+	// extension exists: the database the statistics are read through.
 	pool, err := p.pgssPool(ctx, clusterName, instanceName, databaseName)
 	if err != nil {
 		return fmt.Errorf("ResetQueryStats | %w", err)
@@ -645,8 +640,6 @@ func (p *PgxPool) ResetQueryStats(ctx context.Context, clusterName, instanceName
 	return nil
 }
 
-// GetActiveConnectionCount returns the number of backends in state='active'
-// on the given instance (excluding the caller's own backend).
 func (p *PgxPool) GetActiveConnectionCount(ctx context.Context, clusterName, instanceName string) (int, error) {
 	pool, err := p.getPoolByClusterNameAndInstance(ctx, clusterName, instanceName, "")
 	if err != nil {
@@ -668,8 +661,6 @@ func (p *PgxPool) GetActiveConnectionCount(ctx context.Context, clusterName, ins
 	return n, nil
 }
 
-// GetBlockedSessionCount returns how many backends are currently blocked on a
-// lock — a cheap, instance-wide probe used for background lock-spike tracking.
 func (p *PgxPool) GetBlockedSessionCount(ctx context.Context, clusterName, instanceName, databaseName string) (int, error) {
 	pool, err := p.getPoolByClusterNameAndInstance(ctx, clusterName, instanceName, databaseName)
 	if err != nil {

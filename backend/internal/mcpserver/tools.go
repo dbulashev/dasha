@@ -31,22 +31,21 @@ type recommendationsArgs struct {
 	Database string `json:"database,omitempty" jsonschema:"Optional: restrict to one database (per-database drill-down)"`
 }
 
-// dbArgs targets a specific database on an instance.
 type dbArgs struct {
 	Cluster  string `json:"cluster" jsonschema:"Dasha cluster name"`
 	Instance string `json:"instance" jsonschema:"Dasha instance / host name"`
 	Database string `json:"database" jsonschema:"Database name to inspect"`
 }
 
-// unusedIndexReportArgs takes no instance on purpose: the verdict is cluster-wide.
+// No instance: the verdict is cluster-wide.
 type unusedIndexReportArgs struct {
 	Cluster  string `json:"cluster" jsonschema:"Dasha cluster name"`
 	Database string `json:"database" jsonschema:"Database to inspect"`
 	Limit    int    `json:"limit,omitempty" jsonschema:"Max indexes to return, largest first (default 30)"`
 }
 
-// indexAdvisorArgs takes no instance on purpose: pg_stat_statements is per-host
-// and is not replicated, while the index the report proposes is.
+// No instance: pg_stat_statements is per-host and not replicated, while the
+// proposed index is.
 type indexAdvisorArgs struct {
 	Cluster        string   `json:"cluster" jsonschema:"Dasha cluster name"`
 	Database       string   `json:"database" jsonschema:"Database to analyse"`
@@ -55,8 +54,8 @@ type indexAdvisorArgs struct {
 	IncludeQueries bool     `json:"include_queries,omitempty" jsonschema:"Include the normalized text of the covered statements (clipped). Off by default: fingerprints and per-host queryids are enough to identify them"`
 }
 
-// hotArgs takes no instance on purpose: the stored snapshot already sums every
-// host of the cluster (activity counters are not replicated).
+// No instance: the stored snapshot already sums every host (activity counters
+// are not replicated).
 type hotArgs struct {
 	Cluster  string `json:"cluster" jsonschema:"Dasha cluster name"`
 	Database string `json:"database" jsonschema:"Database to inspect"`
@@ -80,10 +79,9 @@ type healthDetailsArgs struct {
 	Limit    int    `json:"limit,omitempty" jsonschema:"Max rows to return (default 15)"`
 }
 
-// healthDetail is one health-score drill-down: the evidence behind one or more
-// rules. rules lists the rule_ids it explains and they are accepted as aliases for
-// name, so a caller can hand the rule_id from a recommendation straight back —
-// the canonical names deliberately differ (one drill-down can explain two rules).
+// rules lists the rule_ids this drill-down explains; they are accepted as
+// aliases for name. Canonical names differ because one drill-down can explain
+// two rules.
 type healthDetail struct {
 	name    string
 	rules   []string
@@ -91,14 +89,12 @@ type healthDetail struct {
 	fetch   func(ctx context.Context, c *DashaClient, a healthDetailsArgs) (any, error)
 }
 
-// healthDetailList is the single source of truth for the health_details tool: the
-// accepted values, which of them need a database, which rules each one explains and
-// how to fetch it. Adding a drill-down is one entry — validation, dispatch and the
-// error message all derive from here, so they cannot drift apart.
+// Single source for the health_details tool: validation, dispatch and the error
+// message derive from it.
 //
-// Two nearby rules are deliberately NOT mapped: autovacuum_disabled is the
-// instance-wide setting (not a table list) and relfrozenxid_age_outlier is
-// per-relation, while the wraparound drill-down reports databases.
+// Not mapped: autovacuum_disabled (instance-wide setting, not a table list) and
+// relfrozenxid_age_outlier (per-relation, while the wraparound drill-down
+// reports databases).
 var healthDetailList = []healthDetail{
 	{
 		name:    "tables_autovacuum_off",
@@ -142,8 +138,6 @@ var healthDetailList = []healthDetail{
 	},
 }
 
-// healthDetailByKey indexes healthDetailList by canonical name and by every rule_id
-// alias, so a lookup accepts either form.
 var healthDetailByKey = func() map[string]*healthDetail {
 	m := make(map[string]*healthDetail, len(healthDetailList)*2)
 
@@ -159,8 +153,6 @@ var healthDetailByKey = func() map[string]*healthDetail {
 	return m
 }()
 
-// healthDetailNames lists the canonical values for the error message, so what the
-// tool accepts and what it advertises on a miss stay in lockstep.
 func healthDetailNames() string {
 	names := make([]string, 0, len(healthDetailList))
 	for i := range healthDetailList {
@@ -301,8 +293,7 @@ type planRegressionsArgs struct {
 	Limit         int    `json:"limit,omitempty" jsonschema:"Regressions to return, worst first (default 10, max 30)"`
 }
 
-// pg_stat_io is instance-wide, so neither I/O tool takes a database: there is
-// nothing to narrow it to.
+// pg_stat_io is instance-wide, so neither I/O tool takes a database.
 type ioSummaryArgs struct {
 	Cluster     string `json:"cluster" jsonschema:"Dasha cluster name"`
 	Instance    string `json:"instance" jsonschema:"Dasha instance / host name"`
@@ -966,14 +957,11 @@ func registerTools(s *mcp.Server, c *DashaClient) {
 	})
 }
 
-// closedWorld marks the tools as not interacting with an open world of external
-// entities (Dasha queries a fixed, configured fleet — not the internet), so
-// clients can reason about them as a closed, safe domain.
+// Dasha queries a fixed, configured fleet, not the internet.
 var closedWorld = false
 
-// addTool registers a read-only Dasha tool, defaulting the annotations so MCP
-// clients can present it as safe (and, where supported, auto-approve it): it does
-// not modify anything (ReadOnlyHint) and its domain is closed (OpenWorldHint).
+// Annotations default to read-only and closed-world so clients can treat the
+// tool as safe and auto-approve it.
 func addTool[In, Out any](
 	s *mcp.Server,
 	t *mcp.Tool,
@@ -990,16 +978,12 @@ func addTool[In, Out any](
 	mcp.AddTool(s, t, h)
 }
 
-// connectionSampleLimit caps the pg_stat_activity rows the connections tool
-// returns, keeping the result readable while still showing who is connected.
 const connectionSampleLimit = 100
 
-// defaultPartitionLimit caps the partitions describe_table lists, so a heavily
-// partitioned table does not blow the response size limit.
+// Keeps a heavily partitioned table under the response size limit.
 const defaultPartitionLimit = 50
 
-// trendWindow maps a range keyword to a span and sampling step (seconds),
-// matching the UI's ranges. Returns span=0 for an unknown keyword.
+// Matches the UI's ranges; span=0 for an unknown keyword.
 func trendWindow(rng string) (span time.Duration, step int) {
 	switch rng {
 	case "", "24h":
@@ -1013,9 +997,8 @@ func trendWindow(rng string) (span time.Duration, step int) {
 	}
 }
 
-// resolveWindow maps the since / from+to argument pair every windowed tool
-// accepts onto an absolute window, defaulting to the last def. Returns a
-// non-empty message instead of a window when the arguments are invalid.
+// Defaults to the last def. Returns a non-empty message instead of a window
+// when the arguments are invalid.
 func resolveWindow(since, from, to string, def time.Duration) (time.Time, time.Time, string) {
 	end := time.Now()
 	start := end.Add(-def)
@@ -1071,18 +1054,13 @@ func parseSince(since string) (time.Duration, error) {
 	return time.Duration(n) * 24 * time.Hour, nil
 }
 
-// logsDefaultSince is the default look-back window for search_logs; a short
-// window keeps the upstream scan (and the result) small.
+// A short window keeps the upstream scan small.
 const logsDefaultSince = time.Hour
 
-// logsDefaultPageSize caps raw (dedup=false) records per page, keeping one
-// page readable and cheap to fetch.
 const logsDefaultPageSize = 100
 
-// logsParams validates search_logs arguments locally and maps them onto the
-// API params. Local validation matters more than usual here: the endpoint is
-// rate-limited per user (it fronts the log store), so a request that would just
-// 400 upstream must not burn a rate-limit slot.
+// The endpoint is rate-limited per user, so a request that would 400 upstream
+// must not burn a slot.
 func logsParams(a searchLogsArgs) (*apiclient.GetLogsParams, string) {
 	const (
 		typePostgresql = apiclient.GetLogsParamsServiceTypePostgresql
@@ -1099,8 +1077,8 @@ func logsParams(a searchLogsArgs) (*apiclient.GetLogsParams, string) {
 		return nil, msg
 	}
 
-	// Dedup defaults to on: grouped results are far smaller and usually enough.
-	// Raw pagination is opt-in and mutually exclusive with dedup upstream.
+	// On by default: grouped results are far smaller. Raw pagination is mutually
+	// exclusive with dedup upstream.
 	dedup := a.Dedup == nil || *a.Dedup
 	if a.PageToken != "" {
 		if dedup && a.Dedup != nil {

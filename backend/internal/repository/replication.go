@@ -197,9 +197,8 @@ func (p *PgxPool) getReplicationSlots(
 
 const recoveryMinVersionNum = 190000
 
-// GetReplicationRecovery reads pg_stat_recovery. A host that cannot answer —
-// too old, not in recovery, or hiding the view from this role — is reported
-// through State rather than an error: it is an ordinary state of the host.
+// A host that cannot answer (too old, not in recovery, view hidden from this role)
+// is reported through State, not an error.
 func (p *PgxPool) GetReplicationRecovery(ctx context.Context, clusterName, instanceName string) (*dto.ReplicationRecovery, error) {
 	pool, err := p.getPoolByClusterNameAndInstance(ctx, clusterName, instanceName, "")
 	if err != nil {

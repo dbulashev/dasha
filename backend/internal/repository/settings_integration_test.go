@@ -33,7 +33,6 @@ func TestGetPgSettings(t *testing.T) {
 		assert.NotEmpty(t, s.Source)
 	}
 
-	// Test pagination
 	page1, err := p.getPgSettings(ctx, vNum, pool, enums.QuerySettingsPgSettings, 5, 0)
 	require.NoError(t, err)
 	assert.Len(t, page1, 5)
@@ -58,7 +57,6 @@ func TestGetAutovacuumSettings(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, result, "should return autovacuum settings (always present)")
 
-	// Should contain known autovacuum settings
 	names := make(map[string]bool)
 	for _, s := range result {
 		names[s.Name] = true
@@ -78,7 +76,6 @@ func TestGetSettingsAnalyze(t *testing.T) {
 
 	result, err := p.getSettingsAnalyze(ctx, vNum, pool)
 	require.NoError(t, err)
-	// Settings analysis returns notifications for non-optimal settings
 	for _, n := range result {
 		assert.NotEmpty(t, n.Key)
 		assert.NotNil(t, n.Params)

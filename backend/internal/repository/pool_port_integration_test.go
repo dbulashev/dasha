@@ -16,8 +16,7 @@ import (
 	"github.com/dbulashev/dasha/internal/config"
 )
 
-// tcpProxy forwards one local port to the test container and counts the
-// connections it accepted.
+// Forwards one local port to the test container and counts accepted connections.
 type tcpProxy struct {
 	ln       net.Listener
 	accepted atomic.Int32

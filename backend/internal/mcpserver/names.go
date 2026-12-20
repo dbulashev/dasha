@@ -13,8 +13,7 @@ func nameTokens(s string) []string {
 	})
 }
 
-// tokensMatch reports whether every query token is a substring of some
-// candidate token, regardless of order.
+// Query tokens may match in any order.
 func tokensMatch(query, cand []string) bool {
 	if len(query) == 0 {
 		return false

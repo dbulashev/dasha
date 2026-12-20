@@ -26,13 +26,11 @@ func TestGetIndexesTopKBySize(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, result, "should return indexes")
 
-	// Verify sorted by size_bytes DESC
 	for i := 1; i < len(result); i++ {
 		assert.GreaterOrEqual(t, result[i-1].SizeBytes, result[i].SizeBytes,
 			"indexes should be sorted by size descending")
 	}
 
-	// Verify fields are populated
 	for _, idx := range result {
 		assert.NotEmpty(t, idx.Table)
 		assert.NotEmpty(t, idx.Index)
@@ -49,25 +47,21 @@ func TestGetIndexesBloat(t *testing.T) {
 	vNum, err := p.getServerVersionNum(ctx, pool)
 	require.NoError(t, err)
 
-	// Query with large limit to get all results
 	result, err := p.getIndexesBloat(ctx, vNum, pool, 100, 0, defaultPgStatsView)
 	require.NoError(t, err)
-	// Bloat may be empty on fresh data — just verify SQL executes and mapping works
+	// May be empty on fresh data
 
-	// Test pagination
 	page1, err := p.getIndexesBloat(ctx, vNum, pool, 2, 0, defaultPgStatsView)
 	require.NoError(t, err)
 
 	page2, err := p.getIndexesBloat(ctx, vNum, pool, 2, 2, defaultPgStatsView)
 	require.NoError(t, err)
 
-	// Pages should not overlap (if enough data)
 	if len(page1) == 2 && len(page2) > 0 {
 		assert.NotEqual(t, page1[0].Index, page2[0].Index,
 			"pagination should return different indexes")
 	}
 
-	// Verify field mapping
 	for _, idx := range result {
 		assert.NotEmpty(t, idx.Schema)
 		assert.NotEmpty(t, idx.Table)
@@ -113,7 +107,6 @@ func TestGetIndexesCaching(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, result, "should return index caching stats")
 
-	// Verify field mapping
 	for _, idx := range result {
 		assert.NotEmpty(t, idx.Schema)
 		assert.NotEmpty(t, idx.Table)
@@ -122,7 +115,6 @@ func TestGetIndexesCaching(t *testing.T) {
 		assert.LessOrEqual(t, idx.HitRate, 1.0, "hit rate should be <= 1")
 	}
 
-	// Test pagination
 	page1, err := p.getIndexesCaching(ctx, vNum, pool, 2, 0)
 	require.NoError(t, err)
 
@@ -148,7 +140,6 @@ func TestGetIndexesHitRate(t *testing.T) {
 	result, err := p.getIndexesHitRate(ctx, vNum, pool)
 	require.NoError(t, err)
 
-	// Result is 0 or 1 element (aggregate query)
 	assert.LessOrEqual(t, len(result), 1)
 
 	if len(result) == 1 {
@@ -169,13 +160,11 @@ func TestGetIndexesInvalidOrNotReady(t *testing.T) {
 	result, err := p.getIndexesInvalidOrNotReady(ctx, vNum, pool)
 	require.NoError(t, err)
 
-	// Fixture creates an invalid index (idx_orders_invalid)
-	// It may or may not be present depending on whether the CONCURRENTLY trick worked
+	// Fixture creates idx_orders_invalid; it may be absent if the CONCURRENTLY trick failed
 	if len(result) > 0 {
 		for _, idx := range result {
 			assert.NotEmpty(t, idx.Table)
 			assert.NotEmpty(t, idx.IndexName)
-			// At least one of these should be false for the index to appear
 			assert.True(t, !idx.IsValid || !idx.IsReady,
 				"index should be invalid or not ready")
 		}
@@ -195,7 +184,6 @@ func TestGetIndexesMissing(t *testing.T) {
 	require.NoError(t, err)
 	// May be empty — the query filters for tables with <95% index usage and >=10K rows
 
-	// Verify nullable PercentOfTimesIndexUsed mapping
 	for _, idx := range result {
 		assert.NotEmpty(t, idx.Table)
 		assert.Greater(t, idx.EstimatedRows, int64(0))
@@ -219,7 +207,6 @@ func TestGetIndexesUsage(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, result, "should return index usage stats")
 
-	// Verify nullable PercentOfTimesIndexUsed mapping
 	for _, idx := range result {
 		assert.NotEmpty(t, idx.Table)
 		if idx.PercentOfTimesIndexUsed != nil {
@@ -228,7 +215,6 @@ func TestGetIndexesUsage(t *testing.T) {
 		}
 	}
 
-	// Test pagination
 	page1, err := p.getIndexesUsage(ctx, vNum, pool, 2, 0)
 	require.NoError(t, err)
 
@@ -311,7 +297,6 @@ func TestSortIndexesUnusedBySize(t *testing.T) {
 
 	sortIndexesUnusedBySize(items)
 
-	// Sorted by size DESC, then by name ASC for equal sizes
 	assert.Equal(t, int64(300), items[0].SizeBytes)
 	assert.Equal(t, "b", items[1].Index)
 	assert.Equal(t, "d", items[2].Index)

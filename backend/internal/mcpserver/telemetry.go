@@ -90,8 +90,7 @@ func recordToolCall(rec *callRecord, res *mcp.CallToolResult, err error) {
 	}
 }
 
-// instrumentedTransport counts the requests to the Dasha API. A redirect is a
-// request of its own.
+// A redirect is a request of its own.
 type instrumentedTransport struct {
 	inner http.RoundTripper
 }

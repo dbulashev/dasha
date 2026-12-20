@@ -8,59 +8,45 @@ import (
 
 // RawMetrics contains raw metrics collected from PostgreSQL for health score calculation.
 type RawMetrics struct {
-	// InRecovery is true when the instance is a standby (pg_is_in_recovery()).
 	// Standbys cannot run autovacuum/ANALYZE, so the maintenance category is
-	// dropped from the score and its rules are hidden from recommendations —
-	// same treatment as the replication category on instances without replicas.
+	// dropped from the score and its rules are hidden from recommendations.
 	InRecovery bool
 
-	// Database the snapshot was taken in. The per-database signals below
-	// (cache hit, dead tuples, vacuum queue, HOT) describe it, so their
-	// recommendations name it instead of the whole instance.
+	// The per-database signals below (cache hit, dead tuples, vacuum queue, HOT)
+	// describe it, so their recommendations name it instead of the instance.
 	Database string
 
-	// MetricsInstanceWide marks a metrics-backed snapshot, where the
-	// time-series signals are datasource aggregates over the whole instance
-	// (sum/max across every database) rather than facts about Database.
-	// See metricsInstanceWideRules — the rules they feed drop the attribution.
+	// Time-series signals are datasource aggregates over the whole instance, not
+	// facts about Database; metricsInstanceWideRules drop the attribution.
 	// Catalog facts overlaid from the SQL snapshot keep theirs.
 	MetricsInstanceWide bool
 
-	// SnapshotBackedRules names the metricsInstanceWideRules whose input the
-	// datasource did not carry, so it was filled from the per-database SQL
-	// snapshot instead. Those values describe Database after all and keep their
-	// attribution even under MetricsInstanceWide. Fill via MarkSnapshotBacked.
+	// metricsInstanceWideRules whose input came from the per-database SQL snapshot,
+	// so they keep Database attribution. Fill via MarkSnapshotBacked.
 	SnapshotBackedRules map[string]bool
 
-	// Connections
 	TotalConnections  int
 	ActiveConnections int
 	IdleInTransaction int
-	// IdleInTransactionDatabase / LongestTransactionDatabase name the database
-	// the offending session runs in — pg_stat_activity is instance-wide, so it
-	// is usually not Database above.
+	// pg_stat_activity is instance-wide, so these are usually not Database.
 	IdleInTransactionDatabase  string
 	LongestTransactionSeconds  float64
 	LongestTransactionDatabase string
 	MaxConnections             int
 
-	// Performance
 	CacheHitRatio        float64
 	CacheSampleBlocks    int64
 	TrackIoTimingEnabled bool
 
-	// Storage
 	MaxDeadRatio    float64
 	AvgDeadRatio    float64
 	TablesHighBloat int
 
-	// Replication
 	ReplicaCount         int
 	MaxReplayLagSeconds  float64
 	MaxLagBytes          int64
 	DisconnectedReplicas int
 
-	// Maintenance
 	MaxXidAge                int64
 	VacuumBacklogTables      int     // tables currently eligible for autovacuum (queue depth)
 	MaxOverdueVacuumAgeHours float64 // oldest vacuum among queued tables
@@ -74,16 +60,12 @@ type RawMetrics struct {
 	// Cold is read only for recommendations; nil when unavailable.
 	Cold *ColdFacts
 
-	// Horizon
-	HorizonLagXids int64
-	// HorizonDatabase is where the session holding the oldest backend_xmin runs.
+	HorizonLagXids  int64
 	HorizonDatabase string
 
-	// WAL & Checkpoint
 	TimedCheckpoints     int64
 	RequestedCheckpoints int64
 
-	// Locks
 	ActiveLockWaiters      int
 	LongestLockWaitSeconds float64
 	UngrantedLocks         int
@@ -91,20 +73,17 @@ type RawMetrics struct {
 	HeavyweightLocksTotal  int
 	MaxLocksPerTransaction int
 
-	// HOT updates / planner stats / WAL level (P3 minor rules)
 	HotUpdateRatio          float64
 	NewpageUpdateRatio      float64
 	StalePlannerStatsTables int
 	WalLevel                string
 	LogicalSlotsActive      int
-	// WalLevelManaged marks providers where wal_level is fixed by the platform
-	// (e.g. Yandex MDB forces logical) — the wasted-overhead rule would only
-	// nag about a setting the user cannot change.
+	// Platform-fixed wal_level (e.g. Yandex MDB forces logical): the wasted-overhead
+	// rule would nag about a setting the user cannot change.
 	WalLevelManaged bool
 
-	// SequenceThresholds overrides where a sequence becomes a problem, in percent
-	// of values still free. Nil means the defaults; it is the same configuration
-	// the Schema Checks page reads, so the two cannot disagree.
+	// Percent of values still free at which a sequence becomes a problem; nil means
+	// defaults. Shared with the Schema Checks page.
 	SequenceThresholds map[string]float64
 
 	// Metrics-backed only (host/pooler saturation, data integrity). The SQL
@@ -120,8 +99,6 @@ type RawMetrics struct {
 	DiskUsedRatio          float64 // host disk used/total (0..1; 0 = absent; >=0.90 = critical)
 }
 
-// MarkSnapshotBacked records that these rules read a per-database SQL-snapshot
-// value rather than a datasource aggregate, so they keep Database attribution.
 func (m *RawMetrics) MarkSnapshotBacked(ruleIDs ...string) {
 	if m.SnapshotBackedRules == nil {
 		m.SnapshotBackedRules = make(map[string]bool, len(ruleIDs))
@@ -132,7 +109,6 @@ func (m *RawMetrics) MarkSnapshotBacked(ruleIDs ...string) {
 	}
 }
 
-// CategoryResult holds the penalty calculation result for one category.
 type CategoryResult struct {
 	Name    Category           `json:"name"`
 	Score   float64            `json:"score"`
@@ -141,7 +117,6 @@ type CategoryResult struct {
 	Details map[string]float64 `json:"details"`
 }
 
-// Result holds the final health score and per-category breakdown.
 type Result struct {
 	Score          float64          `json:"score"`
 	Categories     []CategoryResult `json:"categories"`
@@ -161,17 +136,12 @@ const (
 	weightLocks         = 0.10
 )
 
-// Transaction-ID age thresholds, tied to PostgreSQL's freeze machinery. Shared
-// by the maintenance penalty curve, the xid wraparound rules, and the critical
-// score ceiling so all three stay calibrated to the same mechanics:
-//   - xidFreezeTableAge  vacuum_freeze_table_age default: regular VACUUM begins
-//     aggressively freezing whole tables.
-//   - xidFreezeMaxAge    autovacuum_freeze_max_age default: anti-wraparound
-//     (emergency) autovacuum is forced, even on tables it would otherwise skip.
-//   - xidFailsafeAge     vacuum_failsafe_age default: VACUUM enters failsafe and
-//     skips index cleanup to race the wraparound — PostgreSQL's own "emergency".
-//   - xidShutdownAge     ~ the point where the server refuses new XIDs (2^31 less
-//     a safety margin) and must be brought down for an offline VACUUM.
+// Transaction-ID age thresholds shared by the maintenance penalty curve, the xid
+// wraparound rules and the critical score ceiling:
+//   - xidFreezeTableAge  vacuum_freeze_table_age default: VACUUM starts freezing whole tables.
+//   - xidFreezeMaxAge    autovacuum_freeze_max_age default: forced anti-wraparound autovacuum.
+//   - xidFailsafeAge     vacuum_failsafe_age default: VACUUM skips index cleanup.
+//   - xidShutdownAge     ~2^31 less a safety margin: the server refuses new XIDs.
 const (
 	xidFreezeTableAge int64 = 150_000_000
 	xidFreezeMaxAge   int64 = 200_000_000
@@ -179,36 +149,23 @@ const (
 	xidShutdownAge    int64 = 2_100_000_000
 )
 
-// criticalScoreCeiling caps the overall score when a catastrophic, availability-
-// or data-integrity-threatening condition is present. 30 sits in the frontend's
-// red band (< 40), so a single silent-killer issue forces the instance into the
-// red regardless of how healthy the other categories look. A plain weighted
-// average would otherwise dilute it away — e.g. imminent wraparound moves the
-// maintenance category by at most its weight (~15 points), leaving the headline
-// number green next to a HIGH wraparound recommendation. The ceiling keeps the
-// number consistent with the rules engine, which surfaces the same conditions.
+// Caps the overall score on a catastrophic condition. 30 is in the frontend's red
+// band (< 40); a weighted average would dilute it (wraparound moves maintenance by
+// ~15 points at most).
 const criticalScoreCeiling = 30.0
 
-// diskUsedCritical is the host disk usage ratio at which free space is
-// dangerously low: a full data volume stops writes and can corrupt/crash the
-// instance, so it clamps the score into the red on any role (primary or standby).
+// A full data volume stops writes, so it clamps the score on any role.
 const diskUsedCritical = 0.90
 
-// Calculate computes the health score from raw metrics using default weights.
 func Calculate(m RawMetrics) Result {
 	return CalculateWithWeights(m, DefaultWeights())
 }
 
-// CalculateWithWeights computes the health score using the provided per-category
-// weights. Weights are validated, then normalized; invalid input (NaN, Inf,
-// negative, or zero sum) falls back to DefaultWeights so a downstream caller
-// passing garbage cannot corrupt the score.
+// Invalid weights (NaN, Inf, negative, zero sum) fall back to DefaultWeights.
 //
-// Categories with no signal on this instance are dropped and their weight is
-// redistributed proportionally across the remaining ones:
-//   - replication: dropped when there are no replicas
-//   - maintenance: dropped when pg_is_in_recovery() (standby) — autovacuum/ANALYZE
-//     cannot run on a standby, so the metrics would always look stale.
+// Categories with no signal are dropped and their weight is redistributed proportionally:
+//   - replication: no replicas
+//   - maintenance: standby, where autovacuum/ANALYZE cannot run
 func CalculateWithWeights(m RawMetrics, w Weights) Result {
 	hasReplication := m.ReplicaCount > 0
 
@@ -229,9 +186,7 @@ func CalculateWithWeights(m RawMetrics, w Weights) Result {
 		penaltyLocks(m),
 	}
 
-	// Fold in instance-only signals (enabled GUCs, HOT ratio, wal_level) so the
-	// score moves on every condition the rules engine reports — applied before
-	// the weight drop so a standby's maintenance bumps still get zeroed out.
+	// Applied before the weight drop so a standby's maintenance bumps get zeroed.
 	applyInstanceAdjustments(categories, m)
 
 	for i := range categories {
@@ -259,8 +214,6 @@ func CalculateWithWeights(m RawMetrics, w Weights) Result {
 
 	score := math.Max(0, math.Min(100, 100-totalPenalty))
 
-	// Catastrophic conditions clamp the aggregate into the red regardless of how
-	// the weighted average came out — see criticalScoreCeiling.
 	if ceiling := criticalCeiling(m); ceiling < score {
 		score = ceiling
 	}
@@ -273,27 +226,19 @@ func CalculateWithWeights(m RawMetrics, w Weights) Result {
 	}
 }
 
-// Floored reports whether a catastrophic condition clamps the score into the red.
 func Floored(m RawMetrics) bool {
 	return criticalCeiling(m) < 100
 }
 
-// criticalCeiling returns the maximum score allowed in the presence of a
-// catastrophic condition, or 100 when none applies.
-//
-// Maintenance-class conditions are gated on !InRecovery: a standby cannot run
-// autovacuum/ANALYZE and inherits its frozen-xid horizon from the primary, so
-// any action belongs there — mirroring the maintenance-category drop in
-// CalculateWithWeights.
+// Maintenance-class conditions are gated on !InRecovery: a standby inherits its
+// frozen-xid horizon from the primary, so any action belongs there.
 func criticalCeiling(m RawMetrics) float64 {
-	// Data-page checksum failures are a role-agnostic data-integrity catastrophe —
-	// floor on any instance, including standbys (checked before the recovery gate).
+	// Data integrity catastrophe on any role, so checked before the recovery gate.
 	if m.ChecksumFailuresRate > 0 {
 		return criticalScoreCeiling
 	}
 
-	// Host disk almost full — a role-agnostic availability catastrophe (a full
-	// data volume stops writes), so it also floors before the recovery gate.
+	// A full data volume stops writes; also floors before the recovery gate.
 	if m.DiskUsedRatio >= diskUsedCritical {
 		return criticalScoreCeiling
 	}
@@ -302,23 +247,21 @@ func criticalCeiling(m RawMetrics) float64 {
 		return 100
 	}
 
-	// Imminent transaction-ID wraparound. Use the larger of the database
-	// datfrozenxid age and the per-table relfrozenxid age; the latter also
-	// covers a database whose datfrozenxid metric came back empty.
+	// The larger of datfrozenxid and relfrozenxid age; the latter also covers an
+	// empty datfrozenxid metric.
 	xidAge := max(m.MaxRelfrozenxidAge, m.MaxXidAge)
 
 	if c := criticalXidCeiling(xidAge); c < 100 {
 		return c
 	}
 
-	// Autovacuum globally off — dead tuples and frozen-xid age grow unbounded.
-	// track_counts off — autovacuum is blind and never triggers, even if enabled.
+	// Autovacuum off, or track_counts off (autovacuum is blind), lets dead tuples and
+	// xid age grow unbounded.
 	if !m.AutovacuumEnabled || !m.TrackCountsEnabled {
 		return criticalScoreCeiling
 	}
 
-	// Sequence / ID-space exhaustion near the limit — writes stop on overflow.
-	// The floor applies exactly where the schema checks call it an error.
+	// Writes stop on overflow; floors exactly where the schema checks call it an error.
 	if level, found := schemalint.LevelForFreePct(freePctOf(m.SequenceExhaustionMax), m.SequenceThresholds); found &&
 		level == schemalint.LevelError {
 		return criticalScoreCeiling
@@ -327,12 +270,9 @@ func criticalCeiling(m RawMetrics) float64 {
 	return 100
 }
 
-// hotUpdatePenalty grades the share of UPDATEs that stayed on their page,
-// mirroring low_hot_update_ratio's thresholds. Kept out of penaltyStorage
-// because that function is also fed zero-value metrics, where a 0.0 ratio means
-// "not collected", not "no HOT at all"; every caller that does measure the
-// ratio adds this on top. The SQL returns 1.0 when no table has enough UPDATEs
-// to judge, so quiet databases stay unpenalised.
+// Mirrors low_hot_update_ratio's thresholds. Not in penaltyStorage: that is also fed
+// zero-value metrics, where 0.0 means "not collected". The SQL returns 1.0 when no
+// table has enough UPDATEs, so quiet databases stay unpenalised.
 func hotUpdatePenalty(ratio float64) float64 {
 	switch {
 	case ratio < 0.50:
@@ -346,10 +286,7 @@ func hotUpdatePenalty(ratio float64) float64 {
 	}
 }
 
-// criticalXidCeiling clamps the score to the red band once the transaction-ID
-// age reaches the wraparound failsafe zone, where PostgreSQL itself enters
-// emergency VACUUM. Returns 100 (no clamp) below that. Shared with the per-DB
-// path, where the instance-level GUC conditions do not apply.
+// Shared with the per-DB path, where the instance-level GUC conditions do not apply.
 func criticalXidCeiling(xidAge int64) float64 {
 	if xidAge >= xidFailsafeAge {
 		return criticalScoreCeiling
@@ -358,17 +295,12 @@ func criticalXidCeiling(xidAge int64) float64 {
 	return 100
 }
 
-// applyInstanceAdjustments folds instance-only signals into the per-category
-// penalties so the aggregate moves on every condition the rules engine reports
-// (low_cache_hit_ratio's siblings: track_io_timing, HOT ratio, wal_level, and
-// the autovacuum/track_counts GUCs). These live here, not in the shared penalty
-// functions, because those are reused for per-DB scoring with a zero-value
-// RawMetrics where a false bool or a 0.0 HOT ratio would read as "broken".
+// Kept out of the shared penalty functions: those are reused for per-DB scoring with
+// a zero-value RawMetrics, where a false bool or 0.0 HOT ratio would read as "broken".
 // Magnitudes mirror the corresponding rule's severity (LOW ≈ 5, HIGH ≈ 80+).
 func applyInstanceAdjustments(categories []CategoryResult, m RawMetrics) {
 	// Maintenance: autovacuum / track_counts off are silent killers — the same
-	// HIGH rules that drive criticalCeiling. Saturate the category so the
-	// breakdown turns red to match the floored aggregate.
+	// Saturated so the breakdown turns red to match the floored aggregate.
 	if !m.AutovacuumEnabled {
 		addPenalty(categories, CategoryMaintenance, 100)
 	}
@@ -377,20 +309,17 @@ func applyInstanceAdjustments(categories []CategoryResult, m RawMetrics) {
 		addPenalty(categories, CategoryMaintenance, 100)
 	}
 
-	// Surface the GUC state in the maintenance tooltip, so a saturated (red) bar
-	// reads as "autovacuum off" rather than the benign vacuum/xid numbers next to it.
+	// So a saturated bar reads as "autovacuum off" rather than the benign numbers next to it.
 	setDetail(categories, CategoryMaintenance, "autovacuum_enabled", b2f(m.AutovacuumEnabled))
 	setDetail(categories, CategoryMaintenance, "track_counts_enabled", b2f(m.TrackCountsEnabled))
 
-	// Performance: track_io_timing off (LOW) — recommended on, negligible cost.
 	if !m.TrackIoTimingEnabled {
 		addPenalty(categories, CategoryPerformance, 5)
 	}
 
 	setDetail(categories, CategoryPerformance, "track_io_timing_enabled", b2f(m.TrackIoTimingEnabled))
 
-	// Performance: query-latency regression vs the seasonal baseline (metrics-only;
-	// 0 = absent ⇒ neutral, e.g. on the SQL snapshot or before enough history).
+	// Metrics-only; 0 = absent, neutral.
 	switch {
 	case m.LatencyRegressionRatio >= 6:
 		addPenalty(categories, CategoryPerformance, 50)
@@ -404,8 +333,7 @@ func applyInstanceAdjustments(categories []CategoryResult, m RawMetrics) {
 		setDetail(categories, CategoryPerformance, "latency_regression", math.Round(m.LatencyRegressionRatio*100)/100)
 	}
 
-	// Performance: sequential-scan regression vs the seasonal baseline — indexes
-	// going unused or stale planner stats (ANALYZE). Same shape as latency.
+	// Sequential-scan regression vs the seasonal baseline, same shape as latency.
 	switch {
 	case m.SeqScanRegressionRatio >= 6:
 		addPenalty(categories, CategoryPerformance, 40)
@@ -419,12 +347,10 @@ func applyInstanceAdjustments(categories []CategoryResult, m RawMetrics) {
 		setDetail(categories, CategoryPerformance, "seq_scan_regression", math.Round(m.SeqScanRegressionRatio*100)/100)
 	}
 
-	// Storage: low HOT-update ratio (inverted — lower is worse).
 	addPenalty(categories, CategoryStorage, hotUpdatePenalty(m.HotUpdateRatio))
 	setDetail(categories, CategoryStorage, "hot_update_ratio", m.HotUpdateRatio)
 
-	// Storage: host disk usage (used/total). Free space running low hurts well
-	// before it is critical (the floor handles >=90%). Metrics-only ⇒ neutral at 0.
+	// Below the critical floor (>=90%) but already hurting; metrics-only, neutral at 0.
 	switch {
 	case m.DiskUsedRatio >= diskUsedCritical:
 		addPenalty(categories, CategoryStorage, 80)
@@ -438,10 +364,8 @@ func applyInstanceAdjustments(categories []CategoryResult, m RawMetrics) {
 		setDetail(categories, CategoryStorage, "disk_used_ratio", math.Round(m.DiskUsedRatio*1000)/1000)
 	}
 
-	// WAL & checkpoint: wal_level misconfiguration. wal_level is a string and the
-	// Details map is float64-only, so we flag the offending condition by presence
-	// (value 1) and let the frontend render it to text — this keeps a penalised
-	// wal_checkpoint bar self-explanatory in the tooltip without a schema change.
+	// Details is float64-only, so the condition is flagged by presence (1) and the
+	// frontend renders the text.
 	if m.WalLevel == "minimal" && m.ReplicaCount > 0 {
 		addPenalty(categories, CategoryWalCheckpoint, 80) // HIGH: replicas can't stream
 		setDetail(categories, CategoryWalCheckpoint, "wal_level_minimal_with_replicas", 1)
@@ -452,9 +376,8 @@ func applyInstanceAdjustments(categories []CategoryResult, m RawMetrics) {
 		setDetail(categories, CategoryWalCheckpoint, "wal_level_logical_without_slots", 1)
 	}
 
-	// Connections: host CPU saturation (load / vCPU) and pooler saturation —
-	// metrics-only signals (zero/absent under the SQL snapshot ⇒ neutral there).
-	// Better signals of real pressure than total/max_connections on pooled setups.
+	// Metrics-only; neutral when absent. Better pressure signals than
+	// total/max_connections on pooled setups.
 	if m.NumVCPU > 0 {
 		sat := m.LoadAvg15 / m.NumVCPU
 
@@ -485,16 +408,12 @@ func applyInstanceAdjustments(categories []CategoryResult, m RawMetrics) {
 		setDetail(categories, CategoryConnections, "pooler_saturation", math.Round(sat*1000)/1000)
 	}
 
-	// Round once, after every addition, to keep penalties at one decimal place
-	// without per-call rounding drift.
+	// Rounded once after every addition so per-call rounding does not accumulate.
 	for i := range categories {
 		categories[i].Penalty = math.Round(categories[i].Penalty*10) / 10
 	}
 }
 
-// addPenalty adds delta to the named category's penalty, capping at 100.
-// Rounding is deferred to a single pass at the end of applyInstanceAdjustments
-// so repeated additions cannot accumulate per-call rounding error.
 func addPenalty(categories []CategoryResult, name Category, delta float64) {
 	for i := range categories {
 		if categories[i].Name == name {
@@ -504,7 +423,6 @@ func addPenalty(categories []CategoryResult, name Category, delta float64) {
 	}
 }
 
-// b2f maps a bool to 1.0 / 0.0 for the float64 Details map.
 func b2f(b bool) float64 {
 	if b {
 		return 1
@@ -513,7 +431,6 @@ func b2f(b bool) float64 {
 	return 0
 }
 
-// setDetail records an extra metric in the named category's Details tooltip.
 func setDetail(categories []CategoryResult, name Category, key string, value float64) {
 	for i := range categories {
 		if categories[i].Name == name {
@@ -528,10 +445,6 @@ func setDetail(categories []CategoryResult, name Category, key string, value flo
 	}
 }
 
-// redistributeWeights zeroes the weight (and penalty) of categories whose names
-// appear in `drop`, and adds their combined weight to the remaining categories
-// proportionally to their current weight. No-op when the dropped set is empty
-// or when there is nothing left to receive the redistributed weight.
 func redistributeWeights(categories []CategoryResult, drop []Category) {
 	dropped := make(map[Category]bool, len(drop))
 	for _, n := range drop {
@@ -552,10 +465,8 @@ func redistributeWeights(categories []CategoryResult, drop []Category) {
 		return
 	}
 
-	// Always zero out dropped categories so they cannot contribute to the
-	// score, even when otherSum == 0 (pathological case: every non-dropped
-	// category has zero weight). Without this step, an early return would
-	// leave the dropped weights intact and they'd still drive the aggregate.
+	// Zero the dropped categories even when otherSum == 0, or the early return below
+	// would leave their weight driving the score.
 	for i := range categories {
 		if dropped[categories[i].Name] {
 			categories[i].Weight = 0
@@ -591,11 +502,9 @@ func penaltyConnections(m RawMetrics) CategoryResult {
 		penalty = (ratio - 0.60) / 0.20 * 30
 	}
 
-	// idle in transaction penalty
 	idlePenalty := math.Min(float64(m.IdleInTransaction)*5, 30)
 	penalty += idlePenalty
 
-	// longest transaction penalty
 	if m.LongestTransactionSeconds > 300 {
 		txPenalty := math.Min((m.LongestTransactionSeconds-300)/60*5, 20)
 		penalty += txPenalty
@@ -615,15 +524,13 @@ func penaltyConnections(m RawMetrics) CategoryResult {
 	}
 }
 
-// minCacheSampleBlocks is the block traffic below which the cache hit ratio is
-// noise: a database of a few tiny tables serves a handful of blocks, and their
-// first (cold) reads alone push the ratio far below any threshold.
+// Below this block traffic the ratio is noise: first (cold) reads of a few tiny
+// tables dominate it.
 const minCacheSampleBlocks = 50_000
 
-// cacheHitRatioMeaningful reports whether the ratio rests on enough traffic to
-// grade. Only a non-zero sample below the floor is skipped: zero means no
-// sample was taken (metrics mode, where the datasource carries the ratio
-// alone), and an idle database reads no blocks but reports a ratio of 100.
+// Zero means no sample was taken (metrics mode carries the ratio alone), and an
+// idle database reads no blocks but reports 100, so only a non-zero sample below
+// the floor is skipped.
 func cacheHitRatioMeaningful(m RawMetrics) bool {
 	return m.CacheSampleBlocks == 0 || m.CacheSampleBlocks >= minCacheSampleBlocks
 }
@@ -631,9 +538,8 @@ func cacheHitRatioMeaningful(m RawMetrics) bool {
 func penaltyPerformance(m RawMetrics) CategoryResult {
 	penalty := 0.0
 
-	// Relaxed gradient (was 99/95/90): aligned with low_cache_hit_ratio rule
-	// thresholds — OLAP workloads with cold cache shouldn't be penalised
-	// indiscriminately.
+	// Aligned with low_cache_hit_ratio rule thresholds; OLAP workloads with cold cache
+	// should not be penalised indiscriminately.
 	switch {
 	case !cacheHitRatioMeaningful(m):
 		penalty = 0
@@ -650,8 +556,7 @@ func penaltyPerformance(m RawMetrics) CategoryResult {
 	penalty = math.Min(penalty, 100)
 
 	details := map[string]float64{"cache_hit_ratio": m.CacheHitRatio}
-	// Shown only when the sample is what kept the ratio ungraded, so a low ratio
-	// next to a clean score has its explanation on screen.
+	// Explains a low ratio next to a clean score.
 	if !cacheHitRatioMeaningful(m) {
 		details["cache_sample_blocks"] = float64(m.CacheSampleBlocks)
 	}
@@ -667,8 +572,7 @@ func penaltyPerformance(m RawMetrics) CategoryResult {
 func penaltyStorage(m RawMetrics) CategoryResult {
 	penalty := 0.0
 
-	// Aligned with high_max_dead_ratio thresholds (30/20/10) and
-	// high_avg_dead_ratio (25/15/5).
+	// Aligned with high_max_dead_ratio (30/20/10) and high_avg_dead_ratio (25/15/5).
 	switch {
 	case m.MaxDeadRatio > 30:
 		penalty = 40
@@ -686,9 +590,7 @@ func penaltyStorage(m RawMetrics) CategoryResult {
 		penalty += math.Min(float64(m.TablesHighBloat)*3, 30)
 	}
 
-	// HOT-chain ruptures (high_newpage_update_ratio rule): a new-page UPDATE
-	// could not stay on the same page and had to touch every index. 0 on PG < 16
-	// (column absent → stays silent).
+	// high_newpage_update_ratio rule. 0 on PG < 16 (column absent), so it stays silent.
 	switch {
 	case m.NewpageUpdateRatio > 0.20:
 		penalty += 20
@@ -763,14 +665,9 @@ func penaltyReplication(m RawMetrics) CategoryResult {
 func penaltyMaintenance(m RawMetrics) CategoryResult {
 	penalty := 0.0
 
-	// Transaction-ID age — covers both the database datfrozenxid age and the
-	// per-table relfrozenxid age (relfrozenxid_age_outlier rule); the worse of
-	// the two drives the curve. Calibrated to PostgreSQL freeze mechanics and
-	// escalating steeply through the danger zone toward the ~2.1B shutdown wall.
-	// The previous curve flat-lined at 60 above 1.5B, so a DB minutes from a
-	// forced shutdown scored the same as one merely at failsafe. Continuous and
-	// monotonic:
-	//   200M (emergency autovacuum) → 0, 1.6B (failsafe) → 80, 2.1B (shutdown) → 100.
+	// Worse of datfrozenxid and relfrozenxid age (relfrozenxid_age_outlier rule).
+	// Continuous and monotonic: 200M (emergency autovacuum) → 0, 1.6B (failsafe) → 80,
+	// 2.1B (shutdown) → 100.
 	xidAge := max(m.MaxRelfrozenxidAge, m.MaxXidAge)
 
 	switch {
@@ -780,11 +677,9 @@ func penaltyMaintenance(m RawMetrics) CategoryResult {
 		penalty = float64(xidAge-xidFreezeMaxAge) / float64(xidFailsafeAge-xidFreezeMaxAge) * 80
 	}
 
-	// Oldest vacuum among tables actually due for it (the queue). Aligned with
-	// stale_vacuum thresholds (7/21/60 days = 168/504/1440 h). Middle-tier
-	// addition capped at 30 so the function stays monotonic at the 1440 h
-	// boundary — without the cap, 1440 h = 15 + 19.5 = 34.5 would dip back to 30
-	// right after the boundary.
+	// Oldest vacuum among queued tables, aligned with stale_vacuum (7/21/60 days =
+	// 168/504/1440 h). Middle tier capped at 30 to stay monotonic at 1440 h
+	// (15 + 19.5 = 34.5 would dip back to 30).
 	if m.MaxOverdueVacuumAgeHours > 1440 { // 60 days
 		penalty += 30
 	} else if m.MaxOverdueVacuumAgeHours > 504 { // 21 days
@@ -793,9 +688,8 @@ func penaltyMaintenance(m RawMetrics) CategoryResult {
 		penalty += (m.MaxOverdueVacuumAgeHours - 168) / 24 * 1
 	}
 
-	// Vacuum queue depth: a few tables in flight is normal (autovacuum picks them
-	// up within a naptime cycle), so tolerate a handful, then a gentle per-table
-	// penalty for a backlog autovacuum is not draining.
+	// Tolerate a handful of queued tables (autovacuum picks them up within a naptime
+	// cycle), then penalise per table.
 	if m.VacuumBacklogTables > 5 {
 		penalty += math.Min(float64(m.VacuumBacklogTables-5)*1.5, 15)
 	}
@@ -804,10 +698,7 @@ func penaltyMaintenance(m RawMetrics) CategoryResult {
 		penalty += math.Min(float64(m.TablesNeverVacuumed)*5, 20)
 	}
 
-	// Per-table hygiene rules: autovacuum_enabled=false on individual tables
-	// (tables_with_autovacuum_off) and planner stats drifted past their
-	// auto-analyze point (stale_planner_stats). Both 0 = healthy, so they stay
-	// neutral under per-DB scoring, which does not collect them.
+	// Both are 0 under per-DB scoring, which does not collect them, so they stay neutral.
 	if m.TablesWithAutovacuumOff > 0 {
 		penalty += math.Min(float64(m.TablesWithAutovacuumOff)*3, 15)
 	}
@@ -834,7 +725,6 @@ func penaltyMaintenance(m RawMetrics) CategoryResult {
 	}
 }
 
-// penaltyHorizon scores the DB transaction horizon lag.
 // Thresholds mirror the horizon_lag_xids rule: 1M / 10M / 100M xids.
 func penaltyHorizon(m RawMetrics) CategoryResult {
 	lag := float64(m.HorizonLagXids)
@@ -861,8 +751,7 @@ func penaltyHorizon(m RawMetrics) CategoryResult {
 	}
 }
 
-// penaltyWalCheckpoint scores the share of unplanned (requested) checkpoints.
-// Needs a minimum sample of 10 checkpoints to avoid false positives on fresh servers.
+// Needs at least 10 checkpoints to avoid false positives on fresh servers.
 func penaltyWalCheckpoint(m RawMetrics) CategoryResult {
 	total := m.TimedCheckpoints + m.RequestedCheckpoints
 	ratio := 0.0
@@ -896,14 +785,11 @@ func penaltyWalCheckpoint(m RawMetrics) CategoryResult {
 	}
 }
 
-// penaltyLocks scores heavy-lock contention from a snapshot of pg_stat_activity
-// (`wait_event_type = 'Lock'`) and pg_locks (ungranted, total vs capacity), plus
-// cumulative deadlocks from pg_stat_database. Thresholds mirror the locks rules.
+// Thresholds mirror the locks rules.
 func penaltyLocks(m RawMetrics) CategoryResult {
 	penalty := 0.0
 
-	// Active lock waiters — aligned with rule thresholds 1 / 3 / 10
-	// (LOW / MED / HIGH) → roughly 10 / 30 / 60 penalty points.
+	// Rule thresholds 1 / 3 / 10 (LOW / MED / HIGH) → ~10 / 30 / 60 points.
 	switch {
 	case m.ActiveLockWaiters >= 10:
 		penalty += 60
@@ -913,7 +799,7 @@ func penaltyLocks(m RawMetrics) CategoryResult {
 		penalty += 10
 	}
 
-	// Longest lock wait seconds: 10 / 30 / 60 → up to 40 penalty points.
+	// Seconds: 10 / 30 / 60 → up to 40 points.
 	switch {
 	case m.LongestLockWaitSeconds > 60:
 		penalty += 40
@@ -923,8 +809,7 @@ func penaltyLocks(m RawMetrics) CategoryResult {
 		penalty += 5
 	}
 
-	// Ungranted locks queue length — aligned with rule thresholds 2 / 5 / 15
-	// (LOW / MED / HIGH) → up to 30 points.
+	// Rule thresholds 2 / 5 / 15 (LOW / MED / HIGH) → up to 30 points.
 	switch {
 	case m.UngrantedLocks >= 15:
 		penalty += 30
@@ -934,7 +819,7 @@ func penaltyLocks(m RawMetrics) CategoryResult {
 		penalty += 5
 	}
 
-	// Pool saturation: ratio of pg_locks rows to capacity.
+	// pg_locks rows / (max_locks_per_transaction * max_connections).
 	saturation := 0.0
 
 	if m.MaxLocksPerTransaction > 0 && m.MaxConnections > 0 {
@@ -953,8 +838,8 @@ func penaltyLocks(m RawMetrics) CategoryResult {
 		}
 	}
 
-	// Deadlocks: absolute count since stats_reset. Caps at 20 points so a base
-	// cluster with 1-2 historical deadlocks doesn't dominate the locks score.
+	// Absolute count since stats_reset; capped at 20 so a few historical deadlocks
+	// do not dominate.
 	switch {
 	case m.DeadlocksTotal >= 100:
 		penalty += 20

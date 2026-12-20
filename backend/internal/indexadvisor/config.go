@@ -2,11 +2,8 @@ package indexadvisor
 
 import "time"
 
-// Defaults for the global index_advisor section.
-//
-// MinTableRows deliberately equals the threshold of the indexes/missing signal:
-// two signals about the same table must not disagree on whether it is big enough
-// to care about.
+// MinTableRows equals the threshold of the indexes/missing signal, so the two
+// agree on whether a table is big enough.
 const (
 	DefaultMaxQueries      = 500
 	DefaultMaxQueryBytes   = 100 * 1024
@@ -17,24 +14,17 @@ const (
 	DefaultTimeout         = 60 * time.Second
 )
 
-// DefaultEvidenceWindow is how far back the log scan backing a candidate
-// reaches. An hour, because the scan is bounded in records rather than in time:
-// a wider window on a busy cluster spends the budget before it reaches the
-// present and answers with a partial count the user cannot compare.
+// An hour: the log scan is bounded in records, not time, so a wider window on a
+// busy cluster spends the budget before reaching the present and returns a partial count.
 const DefaultEvidenceWindow = time.Hour
 
-// MaxIndexColumnsCeiling caps what an operator may configure. Past four columns a
-// btree candidate is guesswork: the normalized text of pg_stat_statements carries
-// no constants, so nothing in this step knows the selectivity that would justify
-// the tail of the key.
+// Past four columns a btree candidate is guesswork: the normalized text of
+// pg_stat_statements has no constants, so the selectivity of the key tail is unknown.
 const MaxIndexColumnsCeiling = 4
 
-// Config is the global index_advisor section — global rather than per-cluster,
-// like the other analysis settings.
 type Config struct {
-	// Enabled defaults to true. The switch exists to turn off the WASM parser if
-	// it turns out to be expensive on a given host, not for safety: the whole
-	// feature is read-only and never emits DDL.
+	// Defaults to true. Exists to turn off the WASM parser if it is expensive on a
+	// host, not for safety: the feature is read-only.
 	Enabled         *bool         `mapstructure:"enabled"`
 	MaxQueries      int           `mapstructure:"max_queries"`
 	MaxQueryBytes   int           `mapstructure:"max_query_bytes"`
@@ -43,15 +33,12 @@ type Config struct {
 	MinTableRows    int64         `mapstructure:"min_table_rows"`
 	ParseCacheSize  int           `mapstructure:"parse_cache_size"`
 	Timeout         time.Duration `mapstructure:"timeout"`
-	// EvidenceWindow is the log window the plans of a candidate are read over.
-	// Whether they are read at all is log_insights.index_advisor_evidence.
+	// Whether plans are read at all is log_insights.index_advisor_evidence.
 	EvidenceWindow time.Duration `mapstructure:"evidence_window"`
 }
 
-// IsEnabled reports the flag with its default applied: an absent key means on.
 func (c Config) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
 
-// WithDefaults fills the unset fields, so a zero Config is a working one.
 func (c Config) WithDefaults() Config {
 	if c.MaxQueries <= 0 {
 		c.MaxQueries = DefaultMaxQueries

@@ -168,9 +168,8 @@ func createSlowTable(t *testing.T, pool *pgxpool.Pool, name string) {
 	require.NoError(t, err)
 }
 
-// runThrottled starts stmt on its own connection with the cost-based delay
-// maxed out, so the command sleeps on every page and stays visible in the
-// progress views; it is cancelled when the test ends.
+// Cost-based delay is maxed out so the command sleeps on every page and stays
+// visible in the progress views; cancelled when the test ends.
 func runThrottled(t *testing.T, pool *pgxpool.Pool, stmt string) int32 {
 	t.Helper()
 	ctx := t.Context()

@@ -83,8 +83,6 @@ func TestAttachEvidenceFound(t *testing.T) {
 	}
 }
 
-// A plan of the right statement that scans another table is not evidence for
-// this candidate.
 func TestAttachEvidenceOtherTable(t *testing.T) {
 	rep := reportOf(candidateOn("orders", 11))
 	window := insights.PlanWindow{
@@ -99,8 +97,7 @@ func TestAttachEvidenceOtherTable(t *testing.T) {
 	}
 }
 
-// The window was read, holds plans, and none of them belongs to this statement:
-// an argument against the index, and not the same answer as never having looked.
+// Plans exist and none belongs to this statement: unlike never having looked.
 func TestAttachEvidenceNotFoundIsNotNotSearched(t *testing.T) {
 	rep := reportOf(candidateOn("orders", 11))
 
@@ -113,8 +110,7 @@ func TestAttachEvidenceNotFoundIsNotNotSearched(t *testing.T) {
 	}
 }
 
-// auto_explain wrote nothing over the window: a log source that answered with no
-// plan at all is not an argument against any candidate.
+// An empty log source is not an argument against any candidate.
 func TestAttachEvidenceWindowWithoutPlans(t *testing.T) {
 	rep := reportOf(candidateOn("orders", 11))
 
@@ -127,8 +123,6 @@ func TestAttachEvidenceWindowWithoutPlans(t *testing.T) {
 	}
 }
 
-// Build leaves every candidate unsearched, and a report nothing attached to
-// keeps saying so.
 func TestBuildLeavesEvidenceUnsearched(t *testing.T) {
 	rep := Build(
 		workloadOf(entry(t, 1, `SELECT * FROM orders WHERE tenant_id = $1`, 1000)),
@@ -156,7 +150,6 @@ func TestAttachEvidenceWithoutActual(t *testing.T) {
 	}
 }
 
-// A plan logged without VERBOSE carries no schema, and the bare name has to match.
 func TestAttachEvidenceWithoutSchema(t *testing.T) {
 	rep := reportOf(candidateOn("orders", 11))
 	AttachEvidence(&rep,
@@ -185,7 +178,6 @@ func TestAttachEvidencePartial(t *testing.T) {
 	}
 }
 
-// Shapes of two statements, both covered: the counts add up over both.
 func TestAttachEvidenceSeveralShapes(t *testing.T) {
 	c := candidateOn("orders", 11)
 	c.Covered = append(c.Covered, CoveredQuery{QueryIDs: []int64{12}}) //nolint:exhaustruct
@@ -245,8 +237,7 @@ func TestAttachEvidenceStaleStatistics(t *testing.T) {
 	}
 }
 
-// A misestimate somewhere else in the plan says nothing about the statistics of
-// the table this index would sit on.
+// A misestimate elsewhere in the plan says nothing about this table's statistics.
 func TestAttachEvidenceStaleStatisticsOtherTable(t *testing.T) {
 	rep := reportOf(candidateOn("orders", 11))
 	AttachEvidence(&rep, insights.PlanWindow{
@@ -272,8 +263,7 @@ func TestAttachEvidenceIgnoresPlansWithoutQueryID(t *testing.T) {
 	}
 }
 
-// A window the scan stopped short of holds no argument against the index: the
-// plans that would have carried one may be the ones it never read.
+// A partial window holds no argument against the index: the unread plans may carry one.
 func TestAttachEvidencePartialWithoutAMatchIsNotSearched(t *testing.T) {
 	rep := reportOf(candidateOn("orders", 11))
 	AttachEvidence(&rep, insights.PlanWindow{
@@ -286,8 +276,7 @@ func TestAttachEvidencePartialWithoutAMatchIsNotSearched(t *testing.T) {
 	}
 }
 
-// Two schemas holding a table of the same name, and a plan logged without
-// VERBOSE naming neither: the scan belongs to one of the candidates, and
+// A schemaless node with the name in two schemas belongs to one candidate;
 // crediting both would invent evidence for the other.
 func TestAttachEvidenceSchemalessNodeWithTheNameInTwoSchemas(t *testing.T) {
 	other := candidateOn("orders", 11)
@@ -306,8 +295,7 @@ func TestAttachEvidenceSchemalessNodeWithTheNameInTwoSchemas(t *testing.T) {
 	}
 }
 
-// The same two candidates, and a plan that does name the schema: it is evidence
-// for that one alone.
+// A plan that names the schema is evidence for that candidate alone.
 func TestAttachEvidenceSchemaQualifiedNodeWithTheNameInTwoSchemas(t *testing.T) {
 	other := candidateOn("orders", 11)
 	other.Schema = "archive"

@@ -69,8 +69,7 @@ func TestComputePerDB_BadStorageDrops(t *testing.T) {
 }
 
 func TestComputePerDB_XidWraparoundFloor(t *testing.T) {
-	// A single database in the wraparound failsafe zone must show red, even with
-	// every other per-DB signal healthy.
+	// Failsafe-zone xid age must show red even with every other signal healthy.
 	m := PerDBMetrics{
 		Database: "danger", SizeBytes: 1 << 30,
 		CacheHitRatio: 99.9, MaxDeadRatio: 1, AvgDeadRatio: 0.5,
@@ -83,8 +82,7 @@ func TestComputePerDB_XidWraparoundFloor(t *testing.T) {
 		t.Errorf("per-DB at failsafe xid age should be clamped to <= %v, got %v", criticalScoreCeiling, primary.Score)
 	}
 
-	// On a standby the maintenance signal (incl. xid) is dropped, so no floor —
-	// the inherited horizon is the primary's to fix.
+	// No floor on a standby: the inherited horizon is the primary's to fix.
 	standby := ComputePerDB([]PerDBMetrics{m}, DefaultWeights(), true)[0]
 	if standby.Score <= criticalScoreCeiling {
 		t.Errorf("standby per-DB must not be floored on inherited xid age, got %v", standby.Score)
@@ -134,10 +132,7 @@ func TestPerDBWeights_DropsInapplicable(t *testing.T) {
 }
 
 func TestPerDBWeights_FallbackKeepsApplicableOnly(t *testing.T) {
-	// User zeroed all per-DB-applicable categories — we must fall back to
-	// defaults projected on the same applicable set, NOT to the full default
-	// vector (which would silently leak instance-only categories into the
-	// per-DB score).
+	// Fallback projects defaults onto the applicable set, not the full vector.
 	in := Weights{
 		Connections:   0.50,
 		Performance:   0,
@@ -161,17 +156,14 @@ func TestPerDBWeights_FallbackKeepsApplicableOnly(t *testing.T) {
 		t.Errorf("fallback weights must be normalized to 1.0, got sum=%v", w.Sum())
 	}
 
-	// All three applicable categories should be > 0 (defaults are non-zero).
 	if w.Performance <= 0 || w.Storage <= 0 || w.Maintenance <= 0 {
 		t.Errorf("fallback must populate all applicable categories, got %+v", w)
 	}
 }
 
 func TestComputePerDB_InRecoveryDropsMaintenance(t *testing.T) {
-	// Catastrophic maintenance metrics on a standby must not pull the score
-	// down — autovacuum can't act on a replica, so we mirror the instance-level
-	// drop behaviour. Maintenance weight is redistributed onto performance +
-	// storage by perDBWeights().
+	// Autovacuum cannot act on a replica, so bad maintenance metrics must not
+	// lower the score.
 	m := PerDBMetrics{
 		Database:                 "replica-db",
 		SizeBytes:                1 << 30,
@@ -208,9 +200,8 @@ func TestComputePerDB_InRecoveryDropsMaintenance(t *testing.T) {
 }
 
 func TestComputePerDB_LowHotUpdateRatioDrops(t *testing.T) {
-	// The per-DB drill-down evaluates the HOT rules against the database's own
-	// metrics, so the per-DB score has to see them too — otherwise a database
-	// with two HOT findings still shows 100.
+	// The per-DB score must see the HOT rules, otherwise a database with two
+	// HOT findings shows 100.
 	scores := ComputePerDB([]PerDBMetrics{
 		{
 			Database:           "hot",

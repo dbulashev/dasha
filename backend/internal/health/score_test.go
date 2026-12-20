@@ -14,7 +14,6 @@ func TestCalculateWithWeights_InvalidFallsBackToDefaults(t *testing.T) {
 		TimedCheckpoints: 5,
 	}
 
-	// Compare against known-good baseline (defaults).
 	want := CalculateWithWeights(m, DefaultWeights()).Score
 
 	cases := []struct {
@@ -74,11 +73,6 @@ func TestCalculate_HealthyDatabase(t *testing.T) {
 }
 
 func TestCalculate_CriticalDatabase(t *testing.T) {
-	// With 8 categories, a "critical" snapshot must trip enough of them to
-	// pull the score below 40. Beyond the original five (connections /
-	// performance / storage / replication / maintenance) we engage horizon,
-	// wal_checkpoint and locks too — otherwise their zero-penalty weights
-	// dilute the average.
 	m := RawMetrics{
 		TotalConnections:          95,
 		ActiveConnections:         80,
@@ -128,7 +122,6 @@ func TestCalculate_NoReplication(t *testing.T) {
 		t.Error("expected HasReplication = false")
 	}
 
-	// replication weight should be redistributed
 	var replWeight float64
 	for _, c := range r.Categories {
 		if c.Name == "replication" {
@@ -139,7 +132,6 @@ func TestCalculate_NoReplication(t *testing.T) {
 		t.Errorf("replication weight should be 0 when no replicas, got %v", replWeight)
 	}
 
-	// other weights should sum to 1.0
 	var totalWeight float64
 	for _, c := range r.Categories {
 		totalWeight += c.Weight
@@ -261,9 +253,7 @@ func TestPenaltyMaintenance_XidDanger(t *testing.T) {
 }
 
 func TestPenaltyMaintenance_XidEscalatesToShutdown(t *testing.T) {
-	// The xid penalty must keep climbing through the danger zone instead of
-	// flat-lining: emergency-autovacuum threshold → 0, failsafe ≈ 80, shutdown
-	// wall → 100, strictly monotonic in between.
+	// Strictly monotonic: emergency-autovacuum threshold → 0, failsafe ≈ 80, shutdown wall → 100.
 	at := func(age int64) float64 { return penaltyMaintenance(RawMetrics{MaxXidAge: age}).Penalty }
 
 	if p := at(xidFreezeMaxAge); p != 0 {
@@ -327,8 +317,6 @@ func TestCriticalCeiling_FloorsCatastrophicConditions(t *testing.T) {
 }
 
 func TestInstanceAdjustments_CoverRuleConditions(t *testing.T) {
-	// Every instance-only condition that produces a rule must also move the
-	// score: the category it belongs to should drop below its clean baseline.
 	base := RawMetrics{
 		TotalConnections: 10, MaxConnections: 100, CacheHitRatio: 99.5,
 		ReplicaCount: 1, MaxReplayLagSeconds: 0.1,
@@ -382,9 +370,8 @@ func TestInstanceAdjustments_CoverRuleConditions(t *testing.T) {
 }
 
 func TestInstanceAdjustments_WalLevelTooltipFlag(t *testing.T) {
-	// wal_level can't go in the float64 Details map, so the offending condition
-	// is surfaced as a presence flag for the tooltip. Present only when the
-	// misconfiguration actually holds.
+	// wal_level is a string, so it is flagged by presence in the float64 Details map,
+	// only when the misconfiguration holds.
 	walDetail := func(m RawMetrics, key string) bool {
 		for _, c := range Calculate(m).Categories {
 			if c.Name == "wal_checkpoint" {
@@ -425,10 +412,7 @@ func TestInstanceAdjustments_WalLevelTooltipFlag(t *testing.T) {
 }
 
 func TestPenaltyMaintenance_StaleVacuum(t *testing.T) {
-	// Relaxed thresholds (7/21/60 days): 10-day age is no longer treated as a
-	// strong signal — read-mostly tables legitimately go weeks without vacuum.
-	// 30 days lands in the second tier (21–60d) and still triggers a meaningful
-	// penalty.
+	// 30 days lands in the second tier (21–60d).
 	m := RawMetrics{MaxOverdueVacuumAgeHours: 720} // 30 days
 	r := penaltyMaintenance(m)
 	if r.Penalty < 10 {
@@ -445,16 +429,13 @@ func TestPenaltyConnections_ZeroMaxConnections(t *testing.T) {
 }
 
 func TestCalculate_InRecovery_DropsMaintenance(t *testing.T) {
-	// On a standby maintenance has no signal — autovacuum/ANALYZE can't run —
-	// so its weight must be redistributed and its penalty zeroed regardless of
-	// any maintenance metric values fed in.
 	m := RawMetrics{
 		InRecovery:       true,
 		TotalConnections: 5,
 		MaxConnections:   100,
 		CacheHitRatio:    99.5,
 		ReplicaCount:     1, // replication is active (cascading standby chain ignored)
-		// Catastrophic maintenance metrics that MUST be ignored on a standby:
+		// Must be ignored on a standby:
 		MaxXidAge:                1_900_000_000,
 		MaxOverdueVacuumAgeHours: 10_000,
 		AutovacuumEnabled:        false,
@@ -486,7 +467,6 @@ func TestCalculate_InRecovery_DropsMaintenance(t *testing.T) {
 		t.Errorf("maintenance penalty must be zeroed on a standby, got %v", maintPenalty)
 	}
 
-	// Surviving weights still sum to 1.0.
 	var total float64
 	for _, c := range r.Categories {
 		total += c.Weight
@@ -496,15 +476,12 @@ func TestCalculate_InRecovery_DropsMaintenance(t *testing.T) {
 		t.Errorf("remaining weights should sum to ~1.0, got %v", total)
 	}
 
-	// A standby with otherwise healthy metrics scores essentially 100.
 	if r.Score < 95 {
 		t.Errorf("healthy standby should keep a high score, got %v", r.Score)
 	}
 }
 
 func TestCalculate_InRecovery_NoReplicas_DropsBoth(t *testing.T) {
-	// Standby with no downstream cascaded standbys: both replication and
-	// maintenance are dropped, weight redistributed across the remaining six.
 	m := RawMetrics{
 		InRecovery:       true,
 		TotalConnections: 5,
@@ -532,7 +509,6 @@ func TestCalculate_InRecovery_NoReplicas_DropsBoth(t *testing.T) {
 }
 
 func TestEvaluate_InRecovery_HidesMaintenanceRules(t *testing.T) {
-	// Catastrophic maintenance metrics must not surface on a standby.
 	m := RawMetrics{
 		InRecovery:               true,
 		MaxXidAge:                1_900_000_000,
@@ -549,7 +525,6 @@ func TestEvaluate_InRecovery_HidesMaintenanceRules(t *testing.T) {
 }
 
 func TestRedistributeWeights(t *testing.T) {
-	// Use the 8-category default arrangement (sum = 1.00).
 	categories := []CategoryResult{
 		{Name: "connections", Weight: 0.15},
 		{Name: "performance", Weight: 0.15},
@@ -575,8 +550,6 @@ func TestRedistributeWeights(t *testing.T) {
 		t.Errorf("total weights should sum to ~1.0 after redistribution, got %v", total)
 	}
 
-	// Replication's 0.15 is split across the 7 remaining categories in proportion
-	// to their pre-redistribution weights (sum 0.85).
 	// Categories at 0.15 → 0.15 + 0.15*(0.15/0.85) ≈ 0.1765
 	// Categories at 0.10 → 0.10 + 0.15*(0.10/0.85) ≈ 0.1176
 	for _, c := range categories {
@@ -594,9 +567,8 @@ func TestRedistributeWeights(t *testing.T) {
 }
 
 func TestRedistributeWeights_OtherSumZero(t *testing.T) {
-	// Pathological input: the only non-zero weight sits on the category we
-	// are dropping. Without the guard, an early return would leave that
-	// weight and penalty intact and they'd still drive the aggregate score.
+	// The only non-zero weight sits on the dropped category; the guard keeps it from
+	// driving the score.
 	categories := []CategoryResult{
 		{Name: "connections", Weight: 0},
 		{Name: "performance", Weight: 0},
@@ -626,8 +598,6 @@ func TestRedistributeWeights_OtherSumZero(t *testing.T) {
 		}
 	}
 
-	// No surviving weight to absorb the dropped share — sum stays 0,
-	// but the dropped contribution is gone.
 	if total != 0 {
 		t.Errorf("with no surviving categories, total weight must be 0, got %v", total)
 	}
@@ -653,8 +623,7 @@ func TestHotUpdatePenalty_MatchesRuleThresholds(t *testing.T) {
 }
 
 func TestCalculate_HotPenaltyAppliedOnce(t *testing.T) {
-	// The HOT grade lives in applyInstanceAdjustments, not in penaltyStorage:
-	// adding it to both would charge a low ratio twice.
+	// Adding it to penaltyStorage as well would charge a low ratio twice.
 	m := RawMetrics{
 		MaxConnections:       100,
 		TotalConnections:     5,
@@ -681,8 +650,7 @@ func TestCalculate_HotPenaltyAppliedOnce(t *testing.T) {
 }
 
 func TestScoreAndRulesAgreeOnHot(t *testing.T) {
-	// Any HOT ratio the rule fires on must move the score, in both paths:
-	// the per-DB drill-down used to show HOT findings on databases scored 100.
+	// Any HOT ratio the rule fires on must move the score, in both paths.
 	for _, ratio := range []float64{0.79, 0.64, 0.49} {
 		fired := false
 

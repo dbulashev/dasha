@@ -13,8 +13,7 @@ import (
 	"github.com/dbulashev/dasha/internal/statlock"
 )
 
-// GetLockSample reads pg_stat_lock of one host as a raw cumulative slice. The
-// view is instance-wide, so the host's default pool is used.
+// pg_stat_lock is instance-wide, so the default pool is used.
 func (p *PgxPool) GetLockSample(ctx context.Context, clusterName, instanceName string) (*statlock.Snapshot, error) {
 	pool, err := p.getPoolByClusterNameAndInstance(ctx, clusterName, instanceName, "")
 	if err != nil {
@@ -76,7 +75,6 @@ func (p *PgxPool) getLockSample(ctx context.Context, vNum int, pool *pgxpool.Poo
 	return &snap, nil
 }
 
-// GetServerVersionNum returns server_version_num of one host, cached per pool.
 func (p *PgxPool) GetServerVersionNum(ctx context.Context, clusterName, instanceName string) (int, error) {
 	pool, err := p.getPoolByClusterNameAndInstance(ctx, clusterName, instanceName, "")
 	if err != nil {

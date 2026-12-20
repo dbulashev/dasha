@@ -17,10 +17,8 @@ import (
 	"github.com/dbulashev/dasha/internal/testinfra"
 )
 
-// TestStatioSnapshotTemplate runs the pg_stat_io template against the live
-// server: it is the only check that the per-version column sets (op_bytes
-// before PG 18, byte counters from 18 on) actually exist where the override
-// boundary says they do.
+// The only check that the per-version column sets (op_bytes before PG 18, byte
+// counters from 18 on) exist where the override boundary says they do.
 func TestStatioSnapshotTemplate(t *testing.T) {
 	t.Parallel()
 	pool := testinfra.IsolatePool(t)

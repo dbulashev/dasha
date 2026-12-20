@@ -49,8 +49,7 @@ func TestGetFksPossibleSimilar(t *testing.T) {
 
 	result, err := p.getFksPossibleSimilar(ctx, vNum, pool)
 	require.NoError(t, err)
-	// May or may not detect similar FKs depending on SQL logic
-	// Just verify SQL executes and mapping works
+	// Similar FKs may or may not be found; only the SQL and mapping are checked.
 	for _, fk := range result {
 		assert.NotEmpty(t, fk.Table)
 		assert.NotEmpty(t, fk.FkName)

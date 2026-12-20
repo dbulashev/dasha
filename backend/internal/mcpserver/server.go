@@ -8,21 +8,15 @@ import (
 	"go.uber.org/zap"
 )
 
-// NewMCPServer builds the MCP server with the read-only Dasha tools registered.
-// Output type 'any' is used for every tool so the handler fully controls the
-// (compact) text content; the input schema is still auto-derived from the typed
-// args via json/jsonschema struct tags. lang selects the knowledge-base
-// language ("en"/"ru"; unknown values fall back to "en").
+// Output type is 'any' so each handler fully controls the text content.
+// Unknown lang falls back to "en".
 func NewMCPServer(client *DashaClient, version, lang string) *mcp.Server {
 	return newServer(client, version, lang, nil)
 }
 
-// newServer builds the server with shared options. cache is nil for stdio (one
-// server for the process) or a shared *mcp.SchemaCache for HTTP (a server per
-// token), where it avoids re-deriving every tool's schema by reflection. The
-// instructions, prompt playbooks and knowledge-base resources come in lang
-// ("en"/"ru"; unknown falls back to "en"). Tool stats are per server: tool-stats
-// is read without a Dasha call, so it must not span tokens.
+// cache is nil for stdio, a shared one for HTTP (a server per token).
+// Tool stats are per server: tool-stats is read without a Dasha call,
+// so it must not span tokens.
 func newServer(client *DashaClient, version, lang string, cache *mcp.SchemaCache) *mcp.Server {
 	if !validLang(lang) {
 		lang = kbDefaultLang
@@ -44,8 +38,7 @@ func newServer(client *DashaClient, version, lang string, cache *mcp.SchemaCache
 	stats := newToolStats()
 	registerStatsResource(s, stats, client.maxResultBytes)
 
-	// Each call wraps the previous chain: logging ends up outermost and sees the
-	// final result size.
+	// Each call wraps the previous chain, so logging is outermost and sees the final result size.
 	s.AddReceivingMiddleware(forwardedProtoMiddleware())
 	s.AddReceivingMiddleware(budgetMiddleware(client, stats))
 
@@ -56,11 +49,8 @@ func newServer(client *DashaClient, version, lang string, cache *mcp.SchemaCache
 	return s
 }
 
-// forwardedProtoMiddleware carries the caller's scheme, as the proxy in front of
-// this server reported it, into the outbound Dasha call. Without it every call
-// would arrive at Dasha as the scheme of this hop, which is plain HTTP, and
-// auth.require_https would refuse it. Stdio carries no such header: nothing is
-// bound and the outbound call goes without one.
+// Without it every call reaches Dasha as plain HTTP from this hop and
+// auth.require_https refuses it. Stdio has no such header.
 func forwardedProtoMiddleware() mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -75,9 +65,7 @@ func forwardedProtoMiddleware() mcp.Middleware {
 	}
 }
 
-// loggingMiddleware logs every incoming MCP call — method, target (tool,
-// prompt or resource), duration, outcome. Arguments are never logged: they may
-// embed user-written filters or query text, and tokens must stay out of logs.
+// Arguments are never logged: they may embed user filters or query text.
 func loggingMiddleware(logger *zap.Logger) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -127,8 +115,6 @@ func loggingMiddleware(logger *zap.Logger) mcp.Middleware {
 	}
 }
 
-// resultErrText returns the first text block of a failed tool result, clipped to
-// the shared log-field cap.
 func resultErrText(r *mcp.CallToolResult) string {
 	for _, c := range r.Content {
 		if t, ok := c.(*mcp.TextContent); ok {

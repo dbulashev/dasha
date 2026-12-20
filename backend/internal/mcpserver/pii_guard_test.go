@@ -12,9 +12,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The MCP server forwards the caller's token. A client configured with a token
-// from pii_catalog.allowed_tokens would hand the PII catalog to the LLM through
-// any tool that reaches /api/pii-catalog/*, so none may exist.
+// The MCP server forwards the caller's token, so a pii_catalog.allowed_tokens token
+// would hand the PII catalog to the LLM through any tool reaching /api/pii-catalog/*.
 func TestNoPIICatalogAccess(t *testing.T) {
 	t.Parallel()
 

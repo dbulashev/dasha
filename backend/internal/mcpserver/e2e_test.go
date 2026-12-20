@@ -12,15 +12,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// TestE2E_ListAndCallTool drives the real MCP server over an in-memory transport
-// against a fake Dasha API, exercising the full path: client CallTool -> server
-// tool handler -> DashaClient -> X-API-Key passthrough -> JSON result.
 func TestE2E_ListAndCallTool(t *testing.T) {
 	t.Parallel()
 
 	const token = "dasha_pat_e2e"
 
-	// Fake Dasha API: requires the passthrough token, serves one cluster.
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-API-Key") != token {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -63,7 +59,6 @@ func TestE2E_ListAndCallTool(t *testing.T) {
 	}
 	defer cs.Close()
 
-	// The read-only tools are advertised.
 	lt, err := cs.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
@@ -79,7 +74,6 @@ func TestE2E_ListAndCallTool(t *testing.T) {
 		}
 	}
 
-	// CallTool list_clusters: token passes through and the cluster comes back.
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_clusters"}) //nolint:exhaustruct
 	if err != nil {
 		t.Fatalf("CallTool: %v", err)
@@ -94,8 +88,6 @@ func TestE2E_ListAndCallTool(t *testing.T) {
 	}
 }
 
-// TestE2E_RejectsBadToken confirms an unauthorized Dasha response surfaces as a
-// readable isError tool result, not a protocol failure.
 func TestE2E_RejectsBadToken(t *testing.T) {
 	t.Parallel()
 
@@ -135,16 +127,13 @@ func TestE2E_RejectsBadToken(t *testing.T) {
 		t.Errorf("expected IsError on 401, got success")
 	}
 
-	// Asserted on the status, not the wording: 401 and 403 are worded differently
-	// on purpose.
+	// Asserted on the status, not the wording: 401 and 403 are worded differently.
 	if got := firstText(res); !strings.Contains(got, "401") {
 		t.Errorf("result = %q, want a message naming the 401", got)
 	}
 }
 
-// TestE2E_ResourcesAndPrompts drives the knowledge-base resources and playbook
-// prompts over a real client session (lang=ru): neither touches the Dasha API,
-// so no fake backend is needed.
+// Neither touches the Dasha API, so no fake backend is needed.
 func TestE2E_ResourcesAndPrompts(t *testing.T) {
 	t.Parallel()
 
@@ -170,7 +159,6 @@ func TestE2E_ResourcesAndPrompts(t *testing.T) {
 	}
 	defer cs.Close()
 
-	// Every knowledge-base resource is advertised.
 	lr, err := cs.ListResources(ctx, nil)
 	if err != nil {
 		t.Fatalf("ListResources: %v", err)
@@ -186,7 +174,6 @@ func TestE2E_ResourcesAndPrompts(t *testing.T) {
 		}
 	}
 
-	// Reading a resource returns the language-selected markdown.
 	rr, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: "dasha://kb/workflow"}) //nolint:exhaustruct
 	if err != nil {
 		t.Fatalf("ReadResource: %v", err)
@@ -200,7 +187,6 @@ func TestE2E_ResourcesAndPrompts(t *testing.T) {
 		t.Errorf("lang=ru workflow resource is not Russian: %q…", rr.Contents[0].Text[:40])
 	}
 
-	// The playbook prompt is numbered, localized and points at the kb.
 	gp, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{ //nolint:exhaustruct
 		Name:      "diagnose_cluster",
 		Arguments: map[string]string{"cluster": "demo", "instance": "h1"},
@@ -221,9 +207,7 @@ func TestE2E_ResourcesAndPrompts(t *testing.T) {
 	}
 }
 
-// TestE2E_IndexAdvisor drives the index_advisor tool end to end: the trimming of
-// the endpoint's report is what the model actually sees, so it is asserted over
-// the wire rather than on the DTO alone.
+// Asserted over the wire: the trimmed report is what the model sees.
 func TestE2E_IndexAdvisor(t *testing.T) {
 	t.Parallel()
 
@@ -346,9 +330,6 @@ func firstText(res *mcp.CallToolResult) string {
 	return ""
 }
 
-// TestE2E_IOTools drives both pg_stat_io tools over a real client session: the
-// tools are advertised, arguments reach the history endpoint, and the shaped
-// result comes back as readable JSON.
 func TestE2E_IOTools(t *testing.T) {
 	t.Parallel()
 
@@ -450,8 +431,6 @@ func TestE2E_IOTools(t *testing.T) {
 	}
 }
 
-// TestE2E_IOToolsRejectBadArgs confirms local validation answers as a readable
-// isError result without ever reaching Dasha.
 func TestE2E_IOToolsRejectBadArgs(t *testing.T) {
 	t.Parallel()
 

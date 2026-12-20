@@ -2,9 +2,6 @@ package health
 
 import "math"
 
-// PerDBMetrics is a per-database raw metric input for health score computation.
-// Only Performance / Storage / Maintenance categories make sense at the database
-// level; Connections and Replication remain instance-wide.
 type PerDBMetrics struct {
 	Database  string
 	SizeBytes int64
@@ -24,7 +21,6 @@ type PerDBMetrics struct {
 	TablesNeverVacuumed      int
 }
 
-// DatabaseScore is the computed score for a single database.
 type DatabaseScore struct {
 	Database   string           `json:"database"`
 	SizeBytes  int64            `json:"size_bytes"`
@@ -32,19 +28,10 @@ type DatabaseScore struct {
 	Categories []CategoryResult `json:"categories"`
 }
 
-// PerDBApplicableCategories lists categories computed at the per-database level.
-// Connections and Replication are excluded.
 var PerDBApplicableCategories = []Category{CategoryPerformance, CategoryStorage, CategoryMaintenance}
 
-// ComputePerDB calculates per-database scores for the supplied metrics.
-// Weights are restricted to applicable categories and renormalized so that
-// each per-DB score remains in 0–100 regardless of the absolute weight values.
-//
-// When inRecovery is true, maintenance is dropped from each per-DB score the
-// same way it is dropped at the instance level (CalculateWithWeights): on a
-// standby autovacuum / ANALYZE do not run, so the per-DB maintenance
-// metrics would only mislead. Its weight is redistributed across the
-// remaining applicable categories.
+// Weights are renormalized to the applicable categories. With inRecovery, maintenance
+// is dropped as in CalculateWithWeights: autovacuum and ANALYZE do not run on a standby.
 func ComputePerDB(metrics []PerDBMetrics, w Weights, inRecovery bool) []DatabaseScore {
 	w = perDBWeights(w, inRecovery)
 
@@ -72,15 +59,13 @@ func ComputePerDB(metrics []PerDBMetrics, w Weights, inRecovery bool) []Database
 			penaltyMaintenance(raw),
 		}
 
-		// HOT efficiency is collected per database, so it is graded here the same
-		// way the instance aggregate grades it — otherwise a database showing the
-		// HOT recommendations still scores a clean 100.
+		// Graded as in the instance aggregate, otherwise a database with HOT
+		// recommendations still scores 100.
 		addPenalty(cats, CategoryStorage, hotUpdatePenalty(m.HotUpdateRatio))
 		setDetail(cats, CategoryStorage, "hot_update_ratio", m.HotUpdateRatio)
 
 		if inRecovery {
-			// Zero maintenance penalty so the standby never gets dinged
-			// for primary-side work it cannot perform.
+			// A standby cannot perform primary-side work.
 			for i := range cats {
 				if cats[i].Name == CategoryMaintenance {
 					cats[i].Penalty = 0
@@ -98,10 +83,8 @@ func ComputePerDB(metrics []PerDBMetrics, w Weights, inRecovery bool) []Database
 
 		score := math.Max(0, math.Min(100, 100-totalPenalty))
 
-		// Imminent per-database wraparound clamps the score into the red, the same
-		// way the instance aggregate does. Skipped on a standby, where maintenance
-		// (and with it the xid signal) is dropped — the inherited horizon is the
-		// primary's to fix.
+		// Imminent wraparound clamps the score into the red, as at instance level.
+		// Skipped on a standby: the inherited horizon is the primary's to fix.
 		if !inRecovery {
 			if c := criticalXidCeiling(m.MaxXidAge); c < score {
 				score = c
@@ -119,8 +102,6 @@ func ComputePerDB(metrics []PerDBMetrics, w Weights, inRecovery bool) []Database
 	return result
 }
 
-// WorstDatabase returns the database with the lowest overall score, or
-// (nil) if no databases were evaluated.
 func WorstDatabase(scores []DatabaseScore) *DatabaseScore {
 	if len(scores) == 0 {
 		return nil
@@ -137,16 +118,9 @@ func WorstDatabase(scores []DatabaseScore) *DatabaseScore {
 	return &worst
 }
 
-// perDBWeights extracts and renormalizes only the per-DB-applicable categories
-// (Performance, Storage, Maintenance) so they sum to 1.0 within the per-DB
-// score computation. Instance-only weights (Connections, Replication, Horizon,
-// WalCheckpoint, Locks) from the input Weights are dropped — they have no
-// per-DB meaning.
-//
-// When the caller zeroed all applicable categories, we fall back to the
-// defaults projected onto the same applicable set, not to the full default
-// vector — otherwise the per-DB score would silently start counting
-// instance-only categories.
+// Instance-only weights are dropped. If all applicable weights are zero, falls back
+// to defaults projected onto the applicable set, not the full default vector, which
+// would count instance-only categories.
 func perDBWeights(w Weights, inRecovery bool) Weights {
 	out := Weights{
 		Performance: w.Performance,
@@ -155,16 +129,11 @@ func perDBWeights(w Weights, inRecovery bool) Weights {
 	}
 
 	if inRecovery {
-		// Drop maintenance so its share gets redistributed by Normalize
-		// across performance + storage only.
 		out.Maintenance = 0
 	}
 
-	// Fallback runs AFTER the recovery drop so a caller whose only non-zero
-	// applicable weight was maintenance does not collapse to an all-zero
-	// vector (Normalize would then return the receiver unchanged and every
-	// per-DB score would silently become 100). On a standby we project
-	// defaults only onto performance + storage; maintenance stays zero.
+	// After the recovery drop: otherwise an all-zero vector makes Normalize return
+	// it unchanged and every score becomes 100. On a standby maintenance stays zero.
 	if out.Sum() <= 0 {
 		def := DefaultWeights()
 		out.Performance = def.Performance

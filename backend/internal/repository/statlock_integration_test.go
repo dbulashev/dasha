@@ -31,9 +31,8 @@ func TestGetLockSample_UnsupportedVersion(t *testing.T) {
 	require.ErrorIs(t, err, statlock.ErrUnsupportedVersion)
 }
 
-// The FR-1 acceptance scenario: a lock wait between two captures shows up as a
-// delta, and pg_stat_reset_shared('lock') breaks the series. Not parallel: the
-// reset is cluster-wide.
+// A lock wait between two captures shows up as a delta, and
+// pg_stat_reset_shared('lock') breaks the series. Not parallel: the reset is cluster-wide.
 func TestGetLockSample_DeltaAndReset(t *testing.T) {
 	pool := testinfra.IsolatePool(t)
 	p := NewTestPgxPool(pool, zap.NewNop())

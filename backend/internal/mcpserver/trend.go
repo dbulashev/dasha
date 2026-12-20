@@ -16,10 +16,8 @@ const (
 	healthTrendFloorPoints = 12
 	healthTrendMaxDips     = 10
 
-	// categoryDipPoints is how far a category must sit below its reference to
-	// count as having dragged the score down.
 	categoryDipPoints = 5.0
-	// categoryRefPercentile of a category over the window is its reference.
+	// Percentile of a category over the window that serves as its reference.
 	categoryRefPercentile = 0.9
 
 	healthTrendNext = "get_health_recommendations for the dip window, then health_details(rule_id); " +
@@ -41,7 +39,6 @@ type healthTrendScore struct {
 	Last float64 `json:"last"`
 }
 
-// healthTrendDip is a run of consecutive dip points, reported at its deepest one.
 type healthTrendDip struct {
 	Start                   time.Time `json:"start"`
 	End                     time.Time `json:"end"`
@@ -216,8 +213,6 @@ func categoryReferences(
 	return out
 }
 
-// categoriesBelow lists the categories of p more than categoryDipPoints under
-// their reference, deepest first.
 func categoriesBelow(p apiclient.HealthScoreHistoryPoint, refs map[string]float64) []string {
 	type drop struct {
 		name string
@@ -286,8 +281,7 @@ func trendPeriods(
 	return out
 }
 
-// dipRuns folds the per-point dips of consecutive points into runs and keeps
-// the healthTrendMaxDips deepest, in time order. It returns the run count.
+// Keeps the healthTrendMaxDips deepest runs, in time order; returns the run count.
 func dipRuns(
 	series []apiclient.HealthScoreHistoryPoint, dips []apiclient.HealthScoreHistoryDip, refs map[string]float64,
 ) ([]healthTrendDip, int) {
@@ -348,8 +342,7 @@ func dipRuns(
 	return runs, total
 }
 
-// decimate splits the series into n buckets and keeps the lowest-score point of
-// each.
+// Keeps the lowest-score point of each bucket.
 func (r *healthTrendResult) decimate(n int) []healthTrendPoint {
 	total := len(r.series)
 	n = min(n, total)

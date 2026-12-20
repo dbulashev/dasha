@@ -105,8 +105,7 @@ func TestResolveTarget_CandidatesCapped(t *testing.T) {
 	}
 }
 
-// TestE2E_NotFoundNamesTheMiss drives a 404 through the full middleware chain:
-// the answer names the scope, stays IsError, and the cluster list is fetched
+// Drives a 404 through the full middleware chain; the cluster list is fetched
 // only on the error path.
 func TestE2E_NotFoundNamesTheMiss(t *testing.T) {
 	t.Parallel()

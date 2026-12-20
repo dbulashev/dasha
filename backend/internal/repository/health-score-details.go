@@ -9,8 +9,6 @@ import (
 	"github.com/dbulashev/dasha/internal/query"
 )
 
-// GetHealthScoreXidWraparoundDatabases returns per-database transaction-ID
-// age, used as inline detail for the xid_wraparound_risk recommendation.
 func (p *PgxPool) GetHealthScoreXidWraparoundDatabases(
 	ctx context.Context,
 	clusterName, instanceName string,
@@ -54,8 +52,6 @@ func (p *PgxPool) GetHealthScoreXidWraparoundDatabases(
 	return out, rows.Err()
 }
 
-// GetHealthScoreTablesAutovacuumOff lists tables with
-// autovacuum_enabled=false in reloptions.
 func (p *PgxPool) GetHealthScoreTablesAutovacuumOff(
 	ctx context.Context,
 	clusterName, instanceName, databaseName string,
@@ -65,8 +61,6 @@ func (p *PgxPool) GetHealthScoreTablesAutovacuumOff(
 		enums.QueryCommonHealthScoreTablesAutovacuumOff, limit, offset)
 }
 
-// GetHealthScoreLowHotUpdateTables lists tables with the lowest HOT-update
-// ratio (most UPDATEs that rewrite every index).
 func (p *PgxPool) GetHealthScoreLowHotUpdateTables(
 	ctx context.Context,
 	clusterName, instanceName, databaseName string,
@@ -110,9 +104,6 @@ func (p *PgxPool) GetHealthScoreLowHotUpdateTables(
 	return out, rows.Err()
 }
 
-// GetHealthScoreHighDeadRatioTables lists tables with the highest dead-tuple
-// ratio — direct VACUUM ANALYZE targets for the high_max_dead_ratio
-// recommendation.
 func (p *PgxPool) GetHealthScoreHighDeadRatioTables(
 	ctx context.Context,
 	clusterName, instanceName, databaseName string,
@@ -157,8 +148,6 @@ func (p *PgxPool) GetHealthScoreHighDeadRatioTables(
 	return out, rows.Err()
 }
 
-// GetHealthScoreHorizonBlockingSessions lists sessions whose backend_xmin
-// is oldest, pinning the MVCC horizon.
 func (p *PgxPool) GetHealthScoreHorizonBlockingSessions(
 	ctx context.Context,
 	clusterName, instanceName string,
@@ -213,8 +202,6 @@ func (p *PgxPool) GetHealthScoreHorizonBlockingSessions(
 	return out, rows.Err()
 }
 
-// scanTableReloptions runs a per-database detail query that returns
-// (schema, table, reloptions string) and collects the rows.
 func (p *PgxPool) scanTableReloptions(
 	ctx context.Context,
 	clusterName, instanceName, databaseName string,

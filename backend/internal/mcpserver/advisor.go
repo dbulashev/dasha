@@ -12,20 +12,17 @@ const (
 	defaultAdvisorLimit = 10
 	maxAdvisorLimit     = 30
 
-	// maxCoveredPerCandidate caps the statements shown per candidate: the top few
-	// identify the workload, the tail only costs context.
+	// The top few statements identify the workload; the tail only costs context.
 	maxCoveredPerCandidate = 3
 
-	// maxAdvisorQueryBytes caps one statement's text, and applies only when the
-	// caller asked for text at all.
+	// Applies only when the caller asked for query text.
 	maxAdvisorQueryBytes = 1000
 
-	// advisorUnparsedGapPct is the share of analyzed statements that must be left
-	// unresolved before the candidate list counts as built on a partial workload.
+	// Share of analyzed statements left unresolved above which candidates count as
+	// built on a partial workload.
 	advisorUnparsedGapPct = 20.0
 )
 
-// Gap codes: what part of the workload or catalog never reached the analysis.
 const (
 	gapPgssUnavailable  = "pgss_unavailable"
 	gapNoWorkload       = "no_workload"
@@ -35,10 +32,9 @@ const (
 	gapCatalogTruncated = "catalog_truncated"
 )
 
-// advisorReasonGap classifies every not_parsed code: true when the statement was
-// never resolved (its share of the workload is invisible to the analysis), false
-// when it was read to the end and simply yielded no candidate. An unrecognized
-// code counts as a gap — over-warning is cheaper than a false all-clear.
+// true: the statement was never resolved, so its workload share is invisible;
+// false: it was read to the end and yielded no candidate. An unrecognized code
+// counts as a gap: over-warning is cheaper than a false all-clear.
 var advisorReasonGap = map[string]bool{
 	"truncated":              true,
 	"too_long":               true,
@@ -60,10 +56,9 @@ var advisorReasonGap = map[string]bool{
 	"expression_predicate":   false,
 }
 
-// advisorRowReasons are the codes the collector tallies once per
-// pg_stat_statements row. Every other code is counted once per collapsed group,
-// and a group holds a row per host it ran on, so the two shares are measured
-// against different totals.
+// Codes tallied once per pg_stat_statements row; every other code is counted
+// once per collapsed group, which holds a row per host, so the shares have
+// different totals.
 var advisorRowReasons = map[string]bool{
 	"truncated":              true,
 	"too_long":               true,
@@ -121,8 +116,7 @@ func indexAdvisor(ctx context.Context, c *DashaClient, a indexAdvisorArgs) (any,
 	return advisorReport(a.Database, rep, a.IncludeQueries), nil
 }
 
-// advisorLimit clamps silently: what was cut is visible in candidates_total, and
-// an error over a number the caller is free to guess helps nobody.
+// Clamps silently: what was cut is visible in candidates_total.
 func advisorLimit(limit int) int {
 	switch {
 	case limit <= 0:
@@ -155,9 +149,8 @@ func advisorReport(database string, rep *apiclient.IndexAdvisorReport, includeQu
 	return out
 }
 
-// advisorPlannerChecked lifts the per-candidate flag to the report: it is false
-// throughout this step, and repeating one constant on every candidate spends
-// context on nothing.
+// Lifted to the report: it is false throughout this step, and repeating it on
+// every candidate spends context.
 func advisorPlannerChecked(candidates []apiclient.IndexAdvisorCandidate) bool {
 	for _, c := range candidates {
 		if !c.PlannerChecked {
@@ -185,9 +178,8 @@ func advisorCandidateOf(c apiclient.IndexAdvisorCandidate, includeQueries bool) 
 	}
 }
 
-// advisorCovered keeps the heaviest statements of a candidate. query_ids is
-// dropped: a drill-down needs the queryid of a named host, which query_id_by_host
-// carries and the flat list cannot.
+// query_ids is dropped: a drill-down needs the queryid of a named host, which
+// query_id_by_host carries.
 func advisorCovered(qs []apiclient.IndexAdvisorCoveredQuery, includeQueries bool) []advisorCoveredQuery {
 	ranked := slices.Clone(qs)
 	slices.SortStableFunc(ranked, func(a, b apiclient.IndexAdvisorCoveredQuery) int {
@@ -220,8 +212,7 @@ func advisorCovered(qs []apiclient.IndexAdvisorCoveredQuery, includeQueries bool
 	return out
 }
 
-// advisorNotParsed travels whole — an empty candidate list is unreadable without
-// it — worst first.
+// Travels whole, worst first: an empty candidate list is unreadable without it.
 func advisorNotParsed(rows []apiclient.IndexAdvisorNotParsed) []apiclient.IndexAdvisorNotParsed {
 	out := make([]apiclient.IndexAdvisorNotParsed, len(rows))
 	copy(out, rows)
@@ -233,8 +224,7 @@ func advisorNotParsed(rows []apiclient.IndexAdvisorNotParsed) []apiclient.IndexA
 	return out
 }
 
-// advisorGaps states machine-readably what the analysis did not see. Empty gaps
-// is the only condition under which an empty candidate list means there is
+// Empty gaps is the only case where an empty candidate list means there is
 // nothing to propose.
 func advisorGaps(rep *apiclient.IndexAdvisorReport) []string {
 	gaps := []string{}

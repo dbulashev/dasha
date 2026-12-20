@@ -14,8 +14,6 @@ import (
 	"github.com/dbulashev/dasha/internal/query"
 )
 
-// GetHotSampleTables returns the raw cumulative activity counters of user
-// tables on one host, plus the host's stats epoch and recovery role.
 // schema/object narrow the sample to a single table when non-nil (the
 // live-percentile path); the daemon's full sweep passes nils.
 func (p *PgxPool) GetHotSampleTables(
@@ -26,7 +24,6 @@ func (p *PgxPool) GetHotSampleTables(
 	return p.getHotSample(ctx, clusterName, instanceName, databaseName, schema, object, hotobjects.KindTable, enums.QueryHotSampleTables)
 }
 
-// GetHotSampleIndexes is GetHotSampleTables for indexes.
 func (p *PgxPool) GetHotSampleIndexes(
 	ctx context.Context,
 	clusterName, instanceName, databaseName string,

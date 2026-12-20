@@ -26,7 +26,6 @@ func TestGetReplicationStatus_Standalone(t *testing.T) {
 	vNum, err := p.getServerVersionNum(ctx, pool)
 	require.NoError(t, err)
 
-	// On a standalone primary with no replicas, SQL should execute without error
 	result, err := p.getReplicationStatus(ctx, vNum, pool)
 	require.NoError(t, err)
 	assert.NotNil(t, result)
@@ -92,9 +91,7 @@ func TestGetReplicationRecovery_Primary(t *testing.T) {
 	assert.Equal(t, dto.ReplicationRecovery{State: want}, *got)
 }
 
-// TestReplication_WithReplica groups all tests that require a streaming replica.
-// A single replica is created and shared across subtests to avoid
-// "replication slot already exists" errors and reduce test time.
+// One replica is shared across subtests to avoid "replication slot already exists" errors.
 func TestReplication_WithReplica(t *testing.T) {
 	// Not parallel — creates a replica container from the shared primary
 	ctx := t.Context()

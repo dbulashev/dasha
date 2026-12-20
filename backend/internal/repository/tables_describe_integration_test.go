@@ -46,14 +46,12 @@ func TestGetTablesDescribeMetadataPartition(t *testing.T) {
 	vNum, err := p.getServerVersionNum(ctx, pool)
 	require.NoError(t, err)
 
-	// Partitioned parent
 	result, err := p.getTablesDescribeMetadata(ctx, vNum, pool, "public", "events")
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	assert.Equal(t, "partitioned_table", result.TableType)
 	assert.Empty(t, result.PartitionOf)
 
-	// Child partition
 	result, err = p.getTablesDescribeMetadata(ctx, vNum, pool, "public", "events_2025")
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -97,18 +95,14 @@ func TestGetTablesDescribeColumns(t *testing.T) {
 		assert.NotEmpty(t, col.Storage)
 	}
 
-	// Check known columns exist
 	assert.Contains(t, colMap, "id")
 	assert.Contains(t, colMap, "user_id")
 	assert.Contains(t, colMap, "status")
 
-	// id (PK, NOT NULL) should not be nullable
 	assert.False(t, result[colMap["id"]].Nullable)
 
-	// amount is nullable
 	assert.True(t, result[colMap["amount"]].Nullable)
 
-	// pg_stats columns should be populated after ANALYZE
 	statusCol := result[colMap["status"]]
 	assert.NotNil(t, statusCol.NDistinct, "status should have n_distinct after ANALYZE")
 	assert.NotNil(t, statusCol.AvgWidth, "status should have avg_width after ANALYZE")
@@ -225,7 +219,6 @@ func TestGetTablesDescribeReferencedBy(t *testing.T) {
 		assert.NotEmpty(t, ref.Definition)
 	}
 
-	// Find reference from orders (SourceTable is schema-qualified)
 	found := false
 	for _, ref := range result {
 		if ref.SourceTable == "public.orders" {
@@ -371,7 +364,6 @@ func TestGetTablesSchemas(t *testing.T) {
 
 	assert.Contains(t, result, "public", "should contain public schema")
 
-	// public should be first (sorted by CASE priority)
 	assert.Equal(t, "public", result[0], "public should be first schema")
 
 	// Should not contain pg_toast/pg_temp (filtered in SQL)
@@ -390,7 +382,6 @@ func TestGetTablesSearch(t *testing.T) {
 	vNum, err := p.getServerVersionNum(ctx, pool)
 	require.NoError(t, err)
 
-	// Search for "ord" should find "orders"
 	result, err := p.getTablesSearch(ctx, vNum, pool, "public", "ord", 50)
 	require.NoError(t, err)
 	require.NotEmpty(t, result)
@@ -406,7 +397,6 @@ func TestGetTablesSearchEmpty(t *testing.T) {
 	vNum, err := p.getServerVersionNum(ctx, pool)
 	require.NoError(t, err)
 
-	// Empty query should return all tables
 	result, err := p.getTablesSearch(ctx, vNum, pool, "public", "", 50)
 	require.NoError(t, err)
 	require.NotEmpty(t, result)
@@ -441,9 +431,8 @@ func TestGetTablesSearchLimit(t *testing.T) {
 	assert.LessOrEqual(t, len(result), 2, "should respect limit")
 }
 
-// TestGetTablesDescribeLockTimeout holds the table the way ALTER TABLE or
-// VACUUM FULL would: the description must come back as a lock, quickly, instead
-// of waiting out the query deadline and surfacing as an opaque failure.
+// Under a lock like ALTER TABLE or VACUUM FULL holds, the description must come
+// back as a lock, quickly, not wait out the query deadline.
 func TestGetTablesDescribeLockTimeout(t *testing.T) {
 	t.Parallel()
 	pool := testinfra.IsolatePool(t)
@@ -466,10 +455,8 @@ func TestGetTablesDescribeLockTimeout(t *testing.T) {
 	_, err = tx.Exec(ctx, "LOCK TABLE orders IN ACCESS EXCLUSIVE MODE")
 	require.NoError(t, err)
 
-	// The table lock does not extend to its indexes: pg_relation_size() opens
-	// the index on its own, so reading index sizes would sail past a lock held
-	// on the table alone. REINDEX takes the indexes too, and holds them until
-	// this transaction ends — the state a maintenance window really leaves.
+	// The table lock does not extend to its indexes: pg_relation_size() opens the
+	// index on its own. REINDEX locks the indexes too until the transaction ends.
 	_, err = tx.Exec(ctx, "REINDEX TABLE orders")
 	require.NoError(t, err)
 
@@ -500,8 +487,7 @@ func TestGetTablesDescribeLockTimeout(t *testing.T) {
 			require.Error(t, err)
 			assert.True(t, IsLockTimeout(err), "expected SQLSTATE 55P03, got %v", err)
 			assert.False(t, IsTimeout(err), "a lock must not be reported as a deadline")
-			// Not just below queryTimeout: the answer is only useful if it beats
-			// the timeouts API consumers allow, which start at 5s.
+			// Not just below queryTimeout: must beat the timeouts API consumers allow, from 5s.
 			assert.Less(t, time.Since(start), 5*time.Second,
 				"must give up on the lock before a consumer gives up on us")
 		})

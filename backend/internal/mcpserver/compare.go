@@ -17,8 +17,8 @@ const (
 	compareFloorLimit   = 5
 	compareQueryBytes   = 200
 
-	// verdictChangePct is the growth of calls, or of the interval's mean time per
-	// call over A's, that names it as the cause.
+	// Growth of calls, or of the interval's mean time per call over A's, that names
+	// it as the cause.
 	verdictChangePct = 20.0
 
 	compareNext = "query_report(queryid) for the full text and both sides' metrics"
@@ -216,7 +216,6 @@ func sideOf(m *apiclient.QueryReportMetrics) compareSide {
 	}
 }
 
-// intervalMean is the mean time per call of the calls made between A and B.
 func intervalMean(left, right compareSide) float64 {
 	calls, exec := right.calls-left.calls, right.exec-left.exec
 	if calls <= 0 || exec < 0 {

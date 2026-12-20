@@ -49,13 +49,10 @@ func (p *PgxPool) getPoolByClusterNameAndInstance(
 	return nil, fmt.Errorf("%w | %s/%s", ErrNotFound, clusterName, instanceName)
 }
 
-// pgssPool picks the pool to read pg_stat_statements through. The view is
-// per-database — the extension may be created in one database only, and in a
-// schema of its own there — while its contents are instance-wide. A named
-// database is therefore a preference, not a constraint: reading the same
-// instance-wide numbers through a database that lacks the extension would only
-// fail, so any database that has it serves just as well. The named pool is kept
-// as the last resort, to let the query report the real error.
+// The view is per-database (the extension may exist in one database only, in a
+// schema of its own) but its contents are instance-wide, so a named database is
+// a preference: one lacking the extension would only fail. The named pool stays
+// the last resort so the query reports the real error.
 func (p *PgxPool) pgssPool(
 	ctx context.Context,
 	clusterName,
@@ -70,9 +67,8 @@ func (p *PgxPool) pgssPool(
 	return item.pool, nil
 }
 
-// PgssDatabase reports which database the statistics are actually read through —
-// the provenance an auto-snapshot has to record, since the requested database is
-// only a preference (see pgssPool).
+// Provenance for auto-snapshots: the requested database is only a preference
+// (see pgssPool).
 func (p *PgxPool) PgssDatabase(
 	ctx context.Context,
 	clusterName,
@@ -87,8 +83,7 @@ func (p *PgxPool) PgssDatabase(
 	return string(item.Database), nil
 }
 
-// PgssSource reports the extension the statistics are read through. Stored as
-// snapshot provenance: the two extensions compute queryid differently. Empty
+// Snapshot provenance: the two extensions compute queryid differently. Empty
 // when no source is resolved, so the snapshot records nothing rather than a guess.
 func (p *PgxPool) PgssSource(
 	ctx context.Context,
@@ -109,10 +104,9 @@ func (p *PgxPool) PgssSource(
 	return src.Name(), nil
 }
 
-// pgssPoolItem implements the choice behind pgssPool: the first database
-// carrying either query-statistics extension. Neither the extension version nor
-// its readability is weighed in — an instance whose databases disagree is the
-// DBA's to fix, and probing every database would cost a query each.
+// The first database carrying either extension. Version and readability are not
+// weighed: databases that disagree are the DBA's to fix, and probing every one
+// would cost a query each.
 func (p *PgxPool) pgssPoolItem(
 	ctx context.Context,
 	clusterName,
@@ -135,9 +129,8 @@ func (p *PgxPool) pgssPoolItem(
 			}
 		}
 
-		// A database that was asked for but does not exist stays an error, as it
-		// was before the choice moved here — silently answering from another one
-		// would hide a typo in the request.
+		// A requested database that does not exist stays an error: answering from
+		// another one would hide a typo.
 		if named == nil {
 			return pgxPoolItem{}, fmt.Errorf("%w | %s/%s/%s", ErrNotFound, clusterName, instanceName, databaseName)
 		}
@@ -174,9 +167,8 @@ func (p *PgxPool) pgssPoolItem(
 	return items[0], nil
 }
 
-// getPoolItemsByClusterAndInstance returns every per-database pool of one
-// instance, ordered by database name so that a fallback pick — and the error a
-// broken instance reports — stays the same between calls.
+// Ordered by database name so the fallback pick, and the error a broken instance
+// reports, stay the same between calls.
 func (p *PgxPool) getPoolItemsByClusterAndInstance(
 	ctx context.Context,
 	clusterName,
