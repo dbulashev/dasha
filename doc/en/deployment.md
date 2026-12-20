@@ -250,8 +250,9 @@ or `metrics.port`, otherwise the chart does not render. Metric catalog and dashb
 ### Probes
 
 The backend answers `/livez` and `/readyz` on its main port without authentication, over plain HTTP even with
-`require_https`, with and without the `base_path` prefix. They are not reachable from outside the cluster and
-are not counted in `dasha_http_*`.
+`require_https`, with and without the `base_path` prefix. They are not counted in `dasha_http_*`. The chart's
+Ingress and HTTPRoute do not route to them, but with `service.type: LoadBalancer` or another direct exposure of
+the backend Service they are reachable from outside, and `/readyz` shows pending discovery entry names.
 
 | Endpoint | Code | Body |
 | --- | --- | --- |
@@ -265,7 +266,8 @@ are not counted in `dasha_http_*`.
   browser login works once the IdP answers.
 - When a source fails, the pod is ready but the entry has no clusters until a pass succeeds: see the alert in
   [Discovery](monitoring.md#discovery).
-- If the Deployment sets `progressDeadlineSeconds`, keep it at 4 minutes or more.
+- If the Deployment sets `progressDeadlineSeconds`, keep it at 5 minutes or more: the first pass may take 4
+  minutes on top of backend startup.
 
 Probe timings, `preStopSleepSeconds` and `terminationGracePeriodSeconds` are under `backend` in `values.yaml`.
 

@@ -5,7 +5,7 @@
 ### Фичи
 - **Метрики самой Dasha для Prometheus.** Дашборд Grafana лежит в `deploy/monitoring/grafana/dasha.json`.  Подробнее — в [Метриках самой Dasha](doc/ru/monitoring.md).
 
-- **При редеплое Dasha ждёт первого прохода service discovery и только потом принимает запросы**, так что пользователи не видят пустой список кластеров. Для этого у backend есть эндпоинты `/readyz` и `/livez`. В Helm-чарте параметры проб, `backend.preStopSleepSeconds` и `backend.terminationGracePeriodSeconds` (по умолчанию 35 с) настраиваются в `values.yaml`. Если в Deployment задан `progressDeadlineSeconds`, он должен быть не меньше 4 минут. Подробнее — в [Пробах](doc/ru/deployment.md#пробы).
+- **При редеплое Dasha ждёт первого прохода service discovery и только потом принимает запросы.** Если источник на этом проходе вернул ошибку, его кластеры появятся после первого удачного. Для этого у backend есть эндпоинты `/readyz` и `/livez`. В Helm-чарте параметры проб, `backend.preStopSleepSeconds` и `backend.terminationGracePeriodSeconds` (по умолчанию 35 с) настраиваются в `values.yaml`. Если в Deployment задан `progressDeadlineSeconds`, он должен быть не меньше 5 минут. Подробнее — в [Пробах](doc/ru/deployment.md#пробы).
 - **Зависший источник discovery больше не замораживает список кластеров.** Если проход discovery длится дольше 4 минут, он обрывается, а следующий запускается в обычное время.
 
 ### UX

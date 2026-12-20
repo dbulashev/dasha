@@ -5,7 +5,7 @@
 ### Features
 - **Dasha's own Prometheus metrics.** A Grafana dashboard ships in `deploy/monitoring/grafana/dasha.json`. See [Dasha's own metrics](doc/en/monitoring.md).
 
-- **Dasha no longer shows an empty cluster list during a rollout.** The backend serves `/readyz` and `/livez`; the pod gets traffic once every discovery entry has finished its first pass. In the Helm chart the probe timings, `backend.preStopSleepSeconds` and `backend.terminationGracePeriodSeconds` (now 35 s) are set in `values.yaml`. If the Deployment sets `progressDeadlineSeconds`, keep it at 4 minutes or more. See [Probes](doc/en/deployment.md#probes).
+- **During a rollout the new pod waits for service discovery.** The backend serves `/readyz` and `/livez`; the pod gets traffic once every discovery entry has finished its first pass. If a source fails on that pass, its clusters appear after the first successful one. In the Helm chart the probe timings, `backend.preStopSleepSeconds` and `backend.terminationGracePeriodSeconds` (now 35 s) are set in `values.yaml`. If the Deployment sets `progressDeadlineSeconds`, keep it at 5 minutes or more. See [Probes](doc/en/deployment.md#probes).
 - **A hung discovery source no longer freezes the cluster list.** A discovery pass that runs longer than 4 minutes is cancelled, and the next one starts on schedule.
 
 ### UX

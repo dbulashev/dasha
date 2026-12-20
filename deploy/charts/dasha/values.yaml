@@ -411,8 +411,8 @@ backend:
   # -- Pause before SIGTERM so ingress and kube-proxy stop sending requests before
   # the port closes. 0 disables it.
   preStopSleepSeconds: 5
-  # -- Waits for the first discovery pass, up to 4 minutes: progressDeadlineSeconds
-  # must not be lower.
+  # -- Waits for the first discovery pass, up to 4 minutes after startup: keep
+  # progressDeadlineSeconds at 300 or more.
   readinessProbe:
     initialDelaySeconds: 2
     periodSeconds: 5
