@@ -2,9 +2,8 @@ import { defineStore } from 'pinia'
 
 export type QueryScope = 'database' | 'instance'
 
-// Which slice of pg_stat_statements the query pages show. The view is
-// per-database while its contents are instance-wide, so both readings are
-// legitimate; kept per cluster, like the other page settings.
+// pg_stat_statements is per-database while its contents are instance-wide, so both
+// readings are legitimate.
 export const useQueryScopeStore = defineStore('queryScope', {
   state: () => ({
     byCluster: {} as Record<string, QueryScope>,

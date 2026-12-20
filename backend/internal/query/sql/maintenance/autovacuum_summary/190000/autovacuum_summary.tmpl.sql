@@ -1,8 +1,5 @@
--- Tables currently eligible for autovacuum / autoanalyze, mirroring PostgreSQL's
--- own trigger formula (threshold + scale_factor * reltuples) with per-table
--- reloptions overriding the global GUCs — same approach as health_score's
--- table_autovac. Running maintenance processes come from the progress views,
--- current database only (the page's scope).
+-- Mirrors PostgreSQL's trigger formula (threshold + scale_factor * reltuples), with
+-- per-table reloptions overriding the global GUCs, as in health_score's table_autovac.
 WITH table_autovac AS (
     SELECT
         s.n_dead_tup,
@@ -13,12 +10,9 @@ WITH table_autovac AS (
         COALESCE(ro.ana_base, g.ana_base) + COALESCE(ro.ana_sf, g.ana_sf) * est.row_estimate AS analyze_threshold
     FROM pg_stat_user_tables s
     JOIN pg_class c ON c.oid = s.relid
-    -- Row estimate for the trigger formula: autovacuum itself uses
-    -- pg_class.reltuples, but that goes stale when ANALYZE never runs (e.g.
-    -- autovacuum_enabled=false) — a table can sit at 100% dead rows while the
-    -- formula still counts rows long deleted. Taking the lower of reltuples
-    -- and current live tuples lets either estimate trip the trigger, so such
-    -- tables still surface as due.
+    -- Autovacuum uses pg_class.reltuples, which goes stale when ANALYZE never runs
+    -- (e.g. autovacuum_enabled=false). The lower of reltuples and live tuples lets
+    -- either estimate trip the trigger.
     CROSS JOIN LATERAL (
         SELECT LEAST(GREATEST(c.reltuples, 0), s.n_live_tup) AS row_estimate
     ) est

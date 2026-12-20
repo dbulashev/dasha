@@ -69,9 +69,8 @@ export function useIoHistory() {
           backend_type: query.backendType ?? undefined,
           context: query.context ?? undefined,
         }),
-        // The matrix is the same endpoint collapsed to one interval; it stays
-        // unfiltered so every dimension keeps its full set of values — the
-        // filters narrow it on the client.
+        // The same endpoint collapsed to one interval; unfiltered so every dimension
+        // keeps its full set of values, the client narrows it.
         getIOHistory({ ...common, group_by: 'full', points: 1 }),
       ])
 

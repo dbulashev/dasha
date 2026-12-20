@@ -6,7 +6,7 @@ export function triggerI18nKey(triggerType: string): string {
   return `autosnapshot.trigger.${triggerType}`
 }
 
-// Maps a snapshot reason ("manual" or "auto:<trigger_type>") to a trigger label key.
+// reason is "manual" or "auto:<trigger_type>".
 export function snapshotReasonI18nKey(reason: string | null | undefined): string {
   if (!reason || reason === 'manual') return 'autosnapshot.trigger.manual'
   const trig = reason.startsWith('auto:') ? reason.slice(5) : reason
@@ -23,14 +23,16 @@ export function snapshotCoverage(databases: string[] | null | undefined): string
 
 // An empty list means a pre-attribution snapshot, read instance-wide — nothing
 // is missing from it.
-export function snapshotCovers(databases: string[] | null | undefined, database: string | null | undefined): boolean {
+export function snapshotCovers(
+  databases: string[] | null | undefined,
+  database: string | null | undefined,
+): boolean {
   if (!database || !databases || databases.length === 0) return true
   return databases.includes(database)
 }
 
-// Names the extension a snapshot was read through, only when it is not the
-// current one. An unknown current source names nothing: it is not evidence of
-// a mismatch.
+// Only when it differs from the current one; an unknown current source is not
+// evidence of a mismatch.
 export function foreignStatsSource(
   snapshotSource: string | null | undefined,
   current: string | null | undefined,

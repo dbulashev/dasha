@@ -1,7 +1,6 @@
 import type { GetLogsServiceType } from '@/api/models'
 
-// LogFilters holds the current state of the log search form. from/to are ISO
-// 8601 strings (UTC) ready to be sent as query parameters.
+// from/to are ISO 8601 strings (UTC).
 export interface LogFilters {
   serviceType: GetLogsServiceType
   from: string
@@ -30,10 +29,18 @@ export type LogOrder = 'asc' | 'desc'
 
 export type LogTextMode = 'substring' | 'words'
 
-// Fallback severity options, used for a cluster whose source declares no
-// vocabulary of its own (log_severities): PostgreSQL upper case, the pooler in
-// the lower-case spelling of Odyssey.
-export const SEVERITIES_POSTGRESQL = ['DEBUG', 'LOG', 'INFO', 'NOTICE', 'WARNING', 'ERROR', 'FATAL', 'PANIC']
+// Fallback for a cluster whose source declares no log_severities: PostgreSQL upper
+// case, the pooler in the lower case of Odyssey.
+export const SEVERITIES_POSTGRESQL = [
+  'DEBUG',
+  'LOG',
+  'INFO',
+  'NOTICE',
+  'WARNING',
+  'ERROR',
+  'FATAL',
+  'PANIC',
+]
 export const SEVERITIES_POOLER = ['debug', 'info', 'warning', 'error', 'fatal']
 
 export function severityOptions(
@@ -46,10 +53,9 @@ export function severityOptions(
   return serviceType === 'pooler' ? SEVERITIES_POOLER : SEVERITIES_POSTGRESQL
 }
 
-// Search presets prefill message/severity for common investigations. The
-// message filter is a plain case-insensitive substring, so each preset picks
-// the most selective stable fragment of the PostgreSQL log message; they are
-// PG-log oriented (applying one switches service type to postgresql).
+// The message filter is a case-insensitive substring, so each preset picks the most
+// selective stable fragment of the PostgreSQL log message; applying one switches
+// service type to postgresql.
 export interface LogPreset {
   id: string
   message: string
@@ -75,7 +81,6 @@ export const LOG_PRESETS: LogPreset[] = [
   { id: 'errors', message: '', severities: ['ERROR', 'FATAL', 'PANIC'] },
 ]
 
-// severityColor maps a severity (either case) to a Vuetify chip color.
 export function severityColor(severity: string | undefined): string {
   switch ((severity ?? '').toLowerCase()) {
     case 'panic':

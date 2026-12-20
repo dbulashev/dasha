@@ -35,8 +35,6 @@ async function load() {
   }
 }
 
-// Load when the dialog opens, when mounted already open, and when the snapshot
-// id changes while open.
 watch(
   [open, () => props.snapshotId],
   ([isOpen]) => {
@@ -51,7 +49,6 @@ function fmtMsLocal(ms?: number | null): string {
   if (ms == null) return '—'
   return ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : Math.round(ms) + ' ms'
 }
-
 </script>
 
 <template>
@@ -67,7 +64,9 @@ function fmtMsLocal(ms?: number | null): string {
 
       <v-card-text>
         <v-progress-linear v-if="loading" indeterminate />
-        <v-alert v-else-if="error" type="error" variant="tonal" density="compact">{{ error }}</v-alert>
+        <v-alert v-else-if="error" type="error" variant="tonal" density="compact">{{
+          error
+        }}</v-alert>
 
         <template v-else-if="data">
           <div class="d-flex align-center flex-wrap ga-2 mb-3">
@@ -81,7 +80,12 @@ function fmtMsLocal(ms?: number | null): string {
               v-if="data.background_peak && data.background_peak.blocked_count > data.blocked_count"
               class="text-caption text-medium-emphasis"
             >
-              {{ t('autosnapshot.locks.peakWas', { count: data.background_peak.blocked_count, at: fmtDateTime(data.background_peak.at, '') }) }}
+              {{
+                t('autosnapshot.locks.peakWas', {
+                  count: data.background_peak.blocked_count,
+                  at: fmtDateTime(data.background_peak.at, ''),
+                })
+              }}
             </span>
           </div>
 

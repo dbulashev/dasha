@@ -1,5 +1,4 @@
--- Tables with the lowest HOT-update ratio (most UPDATEs that rewrite every
--- index). Inline detail for the low_hot_update_ratio recommendation.
+-- Lowest HOT-update ratio first: most UPDATEs rewrite every index.
 SELECT
     schemaname AS schema_name,
     relname AS table_name,

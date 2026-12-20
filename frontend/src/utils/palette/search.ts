@@ -64,7 +64,10 @@ export interface PreparedHost {
 }
 
 export function prepareHost(host: HostItem): PreparedHost {
-  return { host, terms: [prepareField(host.title), ...(host.address ? [prepareField(host.address)] : [])] }
+  return {
+    host,
+    terms: [prepareField(host.title), ...(host.address ? [prepareField(host.address)] : [])],
+  }
 }
 
 export interface PreparedClusterHost extends PreparedHost {
@@ -85,7 +88,8 @@ export function matchField(token: string, field: PreparedField): FieldMatch | nu
   if (word) return { level: LEVEL_EXACT, ranges: [[word[0], word[1]]] }
 
   const prefix = norm.startsWith(token) ? 0 : words.find(([s]) => norm.startsWith(token, s))?.[0]
-  if (prefix !== undefined) return { level: LEVEL_PREFIX, ranges: [[prefix, prefix + token.length]] }
+  if (prefix !== undefined)
+    return { level: LEVEL_PREFIX, ranges: [[prefix, prefix + token.length]] }
 
   const at = norm.indexOf(token)
   if (at >= 0) return { level: LEVEL_SUBSTRING, ranges: [[at, at + token.length]] }
@@ -94,10 +98,9 @@ export function matchField(token: string, field: PreparedField): FieldMatch | nu
   return fuzzy ? { level: LEVEL_FUZZY, ranges: fuzzy } : null
 }
 
-// Characters of the token in order, at most FUZZY_MAX_GAP characters skipped
-// between neighbours. A greedy scan can miss a match (taking the earliest
-// occurrence may push the next character out of reach), so this keeps, for
-// every position, the previous position it was reached from.
+// Token characters in order, at most FUZZY_MAX_GAP skipped between neighbours.
+// A greedy scan can miss (the earliest occurrence may push the next character
+// out of reach), so each position keeps the one it was reached from.
 function fuzzyRanges(token: string, norm: string): Range[] | null {
   if (token.length < FUZZY_MIN_LENGTH) return null
   let reached: number[] = []
@@ -122,7 +125,7 @@ function fuzzyRanges(token: string, norm: string): Range[] | null {
 
   const positions = [reached[0]!]
   for (let k = from.length - 1; k >= 0; k--) positions.unshift(from[k]!.get(positions[0]!)!)
-  return mergeRanges(positions.map(p => [p, p + 1]))
+  return mergeRanges(positions.map((p) => [p, p + 1]))
 }
 
 export function mergeRanges(ranges: Range[]): Range[] {
@@ -226,8 +229,12 @@ export function search(input: SearchInput): SearchResult[] {
 
   const out: Ranked[] = []
 
-  const sectionMatches = input.sections.map(entry => tokens.map(tok => matchTerms(tok, entry.terms)))
-  const clusterMatches = input.clusters.map(field => tokens.map(tok => matchTerms(tok, [field])))
+  const sectionMatches = input.sections.map((entry) =>
+    tokens.map((tok) => matchTerms(tok, entry.terms)),
+  )
+  const clusterMatches = input.clusters.map((field) =>
+    tokens.map((tok) => matchTerms(tok, [field])),
+  )
 
   const { currentCluster, currentSection } = input
   const visibles = new Map<string, (section: SectionDef) => boolean>()
@@ -237,7 +244,7 @@ export function search(input: SearchInput): SearchResult[] {
     return v
   }
   const visibleHere = currentCluster ? visibleIn(currentCluster) : null
-  const currentDef = input.sections.find(e => e.section.slug === currentSection)?.section ?? null
+  const currentDef = input.sections.find((e) => e.section.slug === currentSection)?.section ?? null
   // A cluster result opens the current section, or the summary where that is
   // hidden or there is none (Fleet): the recent entry is weighed by where it lands.
   const landsOn = (cluster: string) =>
@@ -271,7 +278,9 @@ export function search(input: SearchInput): SearchResult[] {
   })
 
   if (tokens.length >= 2) {
-    const someSections = input.sections.map((_, si) => si).filter(si => sectionMatches[si]!.some(Boolean))
+    const someSections = input.sections
+      .map((_, si) => si)
+      .filter((si) => sectionMatches[si]!.some(Boolean))
     input.clusters.forEach((field, ci) => {
       const mc = clusterMatches[ci]!
       if (!mc.some(Boolean)) return
@@ -307,9 +316,9 @@ export function search(input: SearchInput): SearchResult[] {
   }
 
   for (const { host, terms } of input.hosts) {
-    const mh = tokens.map(tok => matchTerms(tok, terms))
+    const mh = tokens.map((tok) => matchTerms(tok, terms))
     if (!all(mh)) continue
-    const synonymTerm = mh.find(m => m.term !== 0)
+    const synonymTerm = mh.find((m) => m.term !== 0)
     out.push({
       kind: 'host',
       host,
@@ -326,9 +335,9 @@ export function search(input: SearchInput): SearchResult[] {
 
   // Fuzzy matching over the hosts of the whole fleet finds half of it.
   for (const { cluster, host, terms } of input.foreignHosts) {
-    const mh = tokens.map(tok => matchTerms(tok, terms))
-    if (!all(mh) || mh.some(m => m.level === LEVEL_FUZZY)) continue
-    const synonymTerm = mh.find(m => m.term !== 0)
+    const mh = tokens.map((tok) => matchTerms(tok, terms))
+    if (!all(mh) || mh.some((m) => m.level === LEVEL_FUZZY)) continue
+    const synonymTerm = mh.find((m) => m.term !== 0)
     out.push({
       kind: 'cluster-host',
       cluster,
@@ -346,7 +355,7 @@ export function search(input: SearchInput): SearchResult[] {
 
   for (const field of input.dbs) {
     const db = field.text
-    const md = tokens.map(tok => matchTerms(tok, [field]))
+    const md = tokens.map((tok) => matchTerms(tok, [field]))
     if (!all(md)) continue
     out.push({
       kind: 'db',
@@ -381,11 +390,11 @@ function score(ms: TermsMatch[] | TokenMatches): { level: MatchLevel; levelSum: 
 
 // Highlights come from term 0 only: it is the text that is shown.
 function marksOf(ms: TokenMatches): Range[] {
-  return mergeRanges(ms.flatMap(m => (m && m.term === 0 ? m.ranges : [])))
+  return mergeRanges(ms.flatMap((m) => (m && m.term === 0 ? m.ranges : [])))
 }
 
 function describeSection(entry: SectionIndexEntry, ms: TokenMatches) {
-  const synonymTerm = ms.find(m => m && m.term !== 0)
+  const synonymTerm = ms.find((m) => m && m.term !== 0)
   return {
     titleMarks: marksOf(ms),
     ...(synonymTerm ? { synonym: entry.terms[synonymTerm.term]!.text } : {}),
@@ -397,10 +406,8 @@ interface Split {
   section: TokenMatches
 }
 
-// Assigns every token to the cluster or to the section so that each side gets
-// at least one token (D5), keeping the weakest token as strong as possible.
-// Each token goes to its better side; if that leaves one side empty, the one
-// token that costs least is moved over.
+// Each token goes to its better side; each side needs at least one token (D5),
+// so an empty side takes the token that costs least.
 function splitTokens(mc: TokenMatches, ms: TokenMatches): Split | null {
   const n = mc.length
   const toCluster: boolean[] = []
@@ -492,6 +499,6 @@ function finish({ recentWeight: _w, levelSum: _s, describe, ...result }: Ranked)
 /** The row selected when results appear: the first one that leads somewhere new. */
 export function initialIndex(items: readonly { current: boolean }[]): number {
   if (!items.length) return -1
-  const i = items.findIndex(item => !item.current)
+  const i = items.findIndex((item) => !item.current)
   return i >= 0 ? i : 0
 }

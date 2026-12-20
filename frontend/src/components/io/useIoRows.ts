@@ -3,7 +3,6 @@ import { computed, type Ref } from 'vue'
 import type { IOHistory } from '@/api/models/index'
 import { BUFFER_OBJECTS, VISIBLE_OBJECTS, type MatrixRow } from './types'
 
-// The matrix and everything read off it, from whichever mode is on screen.
 export function useIoRows(source: {
   live: Ref<boolean>
   liveRows: Ref<MatrixRow[]>

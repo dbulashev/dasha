@@ -3,11 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useViewError } from '@/composables/useViewError'
 import { getIndexesUnusedReport } from '@/api/gen/default/default'
-import type {
-  IndexUnusedReport,
-  IndexVerdict,
-  IndexVerdictReasonParams,
-} from '@/api/models/index'
+import type { IndexUnusedReport, IndexVerdict, IndexVerdictReasonParams } from '@/api/models/index'
 import { GetIndexesUnusedReportVerdict } from '@/api/models/index'
 import { useClusterInfo } from '@/composables/useClusterInfo'
 import { useDebouncedRef } from '@/composables/useDebouncedRef'
@@ -27,7 +23,7 @@ const { onError } = useViewError()
 
 type VerdictFilter = GetIndexesUnusedReportVerdict
 
-// Taken from the generated enum so a verdict added to the contract shows up here.
+// From the generated enum, so a new verdict shows up here.
 const VERDICTS = Object.values(GetIndexesUnusedReportVerdict)
 
 // Nullable because `clearable` writes null, not '', when the field is cleared.
@@ -45,12 +41,9 @@ const loading = ref(false)
 const page = ref(1)
 const hasMore = ref(true)
 
-// The endpoint deliberately takes no instance: idx_scan is per-instance and not
-// replicated, so only the cluster-wide picture can justify a DROP. The response
-// is an object (indexes + unreachable_hosts), hence no usePaginatedApiLoader.
-// Guards against out-of-order responses: switching cluster/db or typing into a filter
-// can leave an older request in flight whose late reply would clobber the newer one.
-// Only the latest generation applies state or clears loading.
+// No instance: idx_scan is per-instance and not replicated, so only the cluster-wide picture can justify a DROP.
+// The response is an object (indexes + unreachable_hosts), hence no usePaginatedApiLoader.
+// Drops out-of-order replies: filter typing or a cluster/db switch can leave an older request in flight.
 let reqId = 0
 
 async function load(p = 1) {
@@ -69,7 +62,7 @@ async function load(p = 1) {
       offset: (p - 1) * pageSize,
     })
     const body = assertOk<IndexUnusedReport>(res)
-    if (myId !== reqId) return // superseded — leave state to the newer load
+    if (myId !== reqId) return
     items.value = body?.indexes ?? []
     unreachableHosts.value = body?.unreachable_hosts ?? []
     page.value = p
@@ -84,9 +77,7 @@ async function load(p = 1) {
   }
 }
 
-// Row key must be schema-qualified: an index name is unique only within its
-// schema, so a bare `index` key would collide and make show-expand toggle every
-// row with that name at once.
+// Schema-qualified: an index name is unique only within its schema, and a bare key would make show-expand toggle every row with that name.
 function rowKey(item: IndexVerdict) {
   return `${item.schema}.${item.table}.${item.index}`
 }
@@ -107,7 +98,10 @@ const headers = computed(() => [
 
 const verdictOptions = computed(() => [
   { value: null, title: t('indexes.report.allVerdicts') },
-  ...VERDICTS.map(v => ({ value: v as VerdictFilter | null, title: t(`indexes.report.verdicts.${v}`) })),
+  ...VERDICTS.map((v) => ({
+    value: v as VerdictFilter | null,
+    title: t(`indexes.report.verdicts.${v}`),
+  })),
 ])
 
 const VERDICT_COLOR: Record<string, string> = {
@@ -126,11 +120,13 @@ const VERDICT_ICON: Record<string, string> = {
   unknown: 'mdi-help-circle-outline',
 }
 
-const fmtWindow = (days: number) => days >= 1 ? `${days.toFixed(1)} ${t('indexes.report.days')}` : `${(days * 24).toFixed(1)} ${t('time.h')}`
+const fmtWindow = (days: number) =>
+  days >= 1
+    ? `${days.toFixed(1)} ${t('indexes.report.days')}`
+    : `${(days * 24).toFixed(1)} ${t('time.h')}`
 
-// The API ships the same explanation twice: `reason` as English prose and
-// reason_code + reason_params as its localizable form. Build the sentence here, and
-// fall back to the prose only if the backend grows a code this build does not know.
+// The API ships `reason` as English prose plus reason_code + reason_params; build the sentence here,
+// falling back to the prose for a code this build does not know.
 function reasonText(item: IndexVerdict): string {
   const key = `indexes.report.reasons.${item.reason_code}`
   if (!te(key)) return item.reason
@@ -140,17 +136,18 @@ function reasonText(item: IndexVerdict): string {
     .map((h) => `${h.instance} (${t('indexes.report.rate', { n: h.scans_per_day.toFixed(1) })})`)
     .join(', ')
 
-  // Every code gets every parameter — vue-i18n drops the ones its phrasing omits, and
-  // which fields the backend fills is the code's business, not the renderer's.
-  const parts = [t(key, {
-    hosts: (p.hosts ?? []).join(', '),
-    usedOn,
-    window: (p.window_days ?? 0).toFixed(1),
-    minWindow: Math.round(p.min_window_days ?? 0),
-    scans: p.total_scans ?? 0,
-    days: Math.round(p.window_days ?? 0),
-    hostCount: p.host_count ?? 0,
-  })]
+  // Every code gets every parameter; vue-i18n drops the ones a phrasing omits.
+  const parts = [
+    t(key, {
+      hosts: (p.hosts ?? []).join(', '),
+      usedOn,
+      window: (p.window_days ?? 0).toFixed(1),
+      minWindow: Math.round(p.min_window_days ?? 0),
+      scans: p.total_scans ?? 0,
+      days: Math.round(p.window_days ?? 0),
+      hostCount: p.host_count ?? 0,
+    }),
+  ]
 
   for (const note of item.reason_notes ?? []) {
     const noteKey = `indexes.report.notes.${note}`
@@ -167,7 +164,9 @@ function reasonText(item: IndexVerdict): string {
       <v-icon start icon="mdi-scale-balance" /><span>{{ t('indexes.report.title') }}</span>
       <v-tooltip :text="t('indexes.report.hint')" location="bottom" max-width="480">
         <template #activator="{ props }">
-          <v-icon v-bind="props" size="small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
+          <v-icon v-bind="props" size="small" color="medium-emphasis"
+            >mdi-help-circle-outline</v-icon
+          >
         </template>
       </v-tooltip>
       <v-spacer />
@@ -202,11 +201,23 @@ function reasonText(item: IndexVerdict): string {
       />
     </v-card-title>
     <v-card-text>
-      <v-alert type="info" variant="tonal" density="compact" class="mb-3" icon="mdi-information-outline">
+      <v-alert
+        type="info"
+        variant="tonal"
+        density="compact"
+        class="mb-3"
+        icon="mdi-information-outline"
+      >
         {{ t('indexes.report.disclaimer') }}
       </v-alert>
 
-      <v-alert v-if="unreachableHosts.length" type="warning" variant="tonal" density="compact" class="mb-3">
+      <v-alert
+        v-if="unreachableHosts.length"
+        type="warning"
+        variant="tonal"
+        density="compact"
+        class="mb-3"
+      >
         {{ t('indexes.report.unreachable', { hosts: unreachableHosts.join(', ') }) }}
       </v-alert>
 
@@ -218,7 +229,9 @@ function reasonText(item: IndexVerdict): string {
         show-expand
       >
         <template #item.table="{ item }">
-          <router-link :to="describeLink(item.schema, item.table)" class="text-decoration-none">{{ item.table }}</router-link>
+          <router-link :to="describeLink(item.schema, item.table)" class="text-decoration-none">{{
+            item.table
+          }}</router-link>
         </template>
         <template #item.index="{ item }">
           <span class="text-mono">{{ item.index }}</span>
@@ -228,7 +241,12 @@ function reasonText(item: IndexVerdict): string {
         </template>
         <template #item.size_bytes="{ value }">{{ fmtBytes(value) }}</template>
         <template #item.verdict="{ item }">
-          <v-chip size="small" variant="tonal" :color="VERDICT_COLOR[item.verdict]" :prepend-icon="VERDICT_ICON[item.verdict]">
+          <v-chip
+            size="small"
+            variant="tonal"
+            :color="VERDICT_COLOR[item.verdict]"
+            :prepend-icon="VERDICT_ICON[item.verdict]"
+          >
             {{ t(`indexes.report.verdicts.${item.verdict}`) }}
           </v-chip>
         </template>
@@ -252,9 +270,22 @@ function reasonText(item: IndexVerdict): string {
                   <tr v-for="h in item.per_instance" :key="h.instance">
                     <td>
                       <span class="d-inline-flex align-center ga-1">
-                        <v-tooltip :text="t(h.in_recovery ? 'indexes.report.roleReplica' : 'indexes.report.rolePrimary')" location="bottom">
+                        <v-tooltip
+                          :text="
+                            t(
+                              h.in_recovery
+                                ? 'indexes.report.roleReplica'
+                                : 'indexes.report.rolePrimary',
+                            )
+                          "
+                          location="bottom"
+                        >
                           <template #activator="{ props }">
-                            <v-icon v-bind="props" size="small" :color="h.in_recovery ? undefined : 'primary'">
+                            <v-icon
+                              v-bind="props"
+                              size="small"
+                              :color="h.in_recovery ? undefined : 'primary'"
+                            >
                               {{ h.in_recovery ? 'mdi-database-sync-outline' : 'mdi-database' }}
                             </v-icon>
                           </template>
@@ -265,9 +296,16 @@ function reasonText(item: IndexVerdict): string {
                     <td>{{ h.index_scans }}</td>
                     <td>
                       {{ fmtWindow(h.window_days) }}
-                      <v-tooltip v-if="!h.stats_reset_known" :text="t('indexes.report.statsResetUnknown')" location="bottom" max-width="380">
+                      <v-tooltip
+                        v-if="!h.stats_reset_known"
+                        :text="t('indexes.report.statsResetUnknown')"
+                        location="bottom"
+                        max-width="380"
+                      >
                         <template #activator="{ props }">
-                          <v-icon v-bind="props" size="x-small" color="warning">mdi-alert-outline</v-icon>
+                          <v-icon v-bind="props" size="x-small" color="warning"
+                            >mdi-alert-outline</v-icon
+                          >
                         </template>
                       </v-tooltip>
                     </td>

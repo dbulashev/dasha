@@ -1,6 +1,5 @@
--- PG 19: autovacuum's own verdict per table from pg_stat_autovacuum_scores
--- (system catalogs included, unlike the formula in 190000/), and the running
--- processes split by who started them. Current database only.
+-- PG 19: autovacuum's own verdict from pg_stat_autovacuum_scores (system catalogs
+-- included, unlike the formula in 190000/); running processes split by started_by.
 WITH q AS (SELECT do_vacuum, do_analyze FROM pg_stat_autovacuum_scores),
      pv AS (SELECT started_by FROM pg_stat_progress_vacuum  WHERE datname = current_database()),
      pa AS (SELECT started_by FROM pg_stat_progress_analyze WHERE datname = current_database())

@@ -15,10 +15,7 @@ export function highlightJson(text: string): string {
   return hljs.highlight(text, { language: 'json' }).value
 }
 
-/**
- * Lay out a JSON document over several lines; anything that does not parse is
- * returned untouched, which is what a plan in the text format is.
- */
+// Unparseable input (a plan in the text format) is returned as is.
 export function prettyJson(text: string): string {
   try {
     return JSON.stringify(JSON.parse(text), null, 2)

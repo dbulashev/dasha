@@ -88,7 +88,6 @@ function num(v: unknown): number {
 type TFunc = (key: string, named?: Record<string, unknown>) => string
 
 // Every code gets every parameter — vue-i18n drops the ones its phrasing omits.
-// An unknown code falls back to the bare code so the finding still renders.
 export function findingText(f: PlanFinding, t: TFunc, te: (key: string) => boolean): string {
   const key = `planFinding.${f.code}`
   if (!te(key)) return f.code
@@ -126,4 +125,3 @@ export function findingText(f: PlanFinding, t: TFunc, te: (key: string) => boole
     timeShare: fmtPct(num(p.time_share) * 100),
   })
 }
-

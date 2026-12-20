@@ -20,13 +20,11 @@ const items = ref<SchemaLintDatabaseSummary[]>([])
 const loading = ref(false)
 const expanded = ref(false)
 
-// Guards against out-of-order responses: the sweep walks every database and may
-// take minutes, so a reply for the instance the user has already left must not
-// land on the one now on screen.
+// Drops out-of-order responses: the sweep may take minutes, and a reply for an instance the user left
+// must not land on the current one.
 let reqId = 0
 
-// The sweep visits every database of the instance, so it is only run when the
-// user asks for the overview — not on every visit to the page.
+// The sweep visits every database, so it runs only when the overview is requested.
 async function load() {
   if (!clusterName.value || !hostName.value) return
 
@@ -37,7 +35,7 @@ async function load() {
       cluster_name: clusterName.value,
       instance: hostName.value,
     })
-    if (myId !== reqId) return // superseded — leave state to the newer load
+    if (myId !== reqId) return
 
     items.value = assertOk<SchemaLintDatabaseSummary[]>(res) ?? []
   } catch (err) {
@@ -111,13 +109,24 @@ function openDatabase(db: string) {
                 class="text-decoration-none"
                 :class="{ 'font-weight-bold': item.database === databaseName }"
                 @click.prevent="openDatabase(item.database)"
-              >{{ item.database }}</a>
-              <v-chip v-if="item.failed" size="x-small" color="warning" variant="tonal" class="ml-2">
+                >{{ item.database }}</a
+              >
+              <v-chip
+                v-if="item.failed"
+                size="x-small"
+                color="warning"
+                variant="tonal"
+                class="ml-2"
+              >
                 {{ t('schemaLint.databases.failed') }}
               </v-chip>
             </template>
 
-            <template v-for="level in ['error', 'warning', 'notice']" :key="level" #[`item.${level}`]="{ item }">
+            <template
+              v-for="level in ['error', 'warning', 'notice']"
+              :key="level"
+              #[`item.${level}`]="{ item }"
+            >
               <span v-if="item.failed" class="text-medium-emphasis">—</span>
               <v-chip
                 v-else-if="item[level as 'error' | 'warning' | 'notice']"
@@ -130,13 +139,22 @@ function openDatabase(db: string) {
               <span v-else class="text-medium-emphasis">0</span>
             </template>
 
-            <!-- Without this column zero findings would read as a clean database
-                 even when nothing could be checked there. -->
+            <!-- Without this column zero findings would read as a clean database even when nothing could be checked. -->
             <template #item.skipped="{ item }">
               <span v-if="item.failed" class="text-medium-emphasis">—</span>
-              <v-tooltip v-else-if="item.skipped" :text="t('schemaLint.databases.skippedHint')" location="bottom">
+              <v-tooltip
+                v-else-if="item.skipped"
+                :text="t('schemaLint.databases.skippedHint')"
+                location="bottom"
+              >
                 <template #activator="{ props }">
-                  <v-chip v-bind="props" size="small" variant="tonal" color="warning" prepend-icon="mdi-help-rhombus-outline">
+                  <v-chip
+                    v-bind="props"
+                    size="small"
+                    variant="tonal"
+                    color="warning"
+                    prepend-icon="mdi-help-rhombus-outline"
+                  >
                     {{ item.skipped }}
                   </v-chip>
                 </template>

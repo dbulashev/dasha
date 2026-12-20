@@ -11,7 +11,11 @@ export interface Place {
   query: LocationQuery
 }
 
-export function placeOf(route: { name?: unknown; params: Record<string, unknown>; query: LocationQuery }): Place {
+export function placeOf(route: {
+  name?: unknown
+  params: Record<string, unknown>
+  query: LocationQuery
+}): Place {
   const cluster = route.params.clustername
   return {
     section: sectionByRouteName(route.name),
@@ -20,7 +24,11 @@ export function placeOf(route: { name?: unknown; params: Record<string, unknown>
   }
 }
 
-function to(section: SectionDef, cluster: string | null, query: LocationQueryRaw): RouteLocationNamedRaw {
+function to(
+  section: SectionDef,
+  cluster: string | null,
+  query: LocationQueryRaw,
+): RouteLocationNamedRaw {
   return {
     name: section.routeName,
     params: cluster ? { clustername: cluster } : {},
@@ -28,10 +36,7 @@ function to(section: SectionDef, cluster: string | null, query: LocationQueryRaw
   }
 }
 
-/**
- * The section a target actually opens: an unavailable one falls back to the
- * summary right away (D10), and Fleet, having no section, lands on it too.
- */
+/** An unavailable section falls back to the summary (D10), as does Fleet. */
 export function resolveSection(
   section: SectionDef | null,
   visible: (section: SectionDef) => boolean,
@@ -63,11 +68,14 @@ export function sectionLocation(place: Place, section: SectionDef): RouteLocatio
 }
 
 /**
- * A section of a given cluster. In the current cluster this is sectionLocation;
- * in another one the host and database are its defaults and nothing else of the
- * current URL is carried over, as on a cluster switch in the selector.
+ * In another cluster the host and database are its defaults and nothing else of
+ * the current URL is carried over, as on a cluster switch in the selector.
  */
-export function clusterSectionLocation(place: Place, cluster: Cluster, section: SectionDef): RouteLocationNamedRaw {
+export function clusterSectionLocation(
+  place: Place,
+  cluster: Cluster,
+  section: SectionDef,
+): RouteLocationNamedRaw {
   const name = cluster.name ?? ''
   if (name === place.cluster) return sectionLocation(place, section)
   const host = defaultHost(cluster)
@@ -79,7 +87,11 @@ export function clusterSectionLocation(place: Place, cluster: Cluster, section: 
 }
 
 /** A given host of another cluster: its default database, nothing else of the current URL. */
-export function clusterHostLocation(cluster: Cluster, host: string, section: SectionDef): RouteLocationNamedRaw {
+export function clusterHostLocation(
+  cluster: Cluster,
+  host: string,
+  section: SectionDef,
+): RouteLocationNamedRaw {
   const db = defaultDb(cluster)
   return to(section, cluster.name ?? '', { host, ...(db ? { db } : {}) })
 }

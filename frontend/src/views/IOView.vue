@@ -16,7 +16,7 @@ import { useClusterInfo } from '@/composables/useClusterInfo'
 import { useInstanceInfoStore } from '@/stores/instanceInfo'
 import { useSnapshotsStatusStore } from '@/stores/snapshotsStatus'
 
-// Poll intervals for live mode, in seconds; 0 means "only on demand".
+// Seconds; 0 means "only on demand".
 const LIVE_INTERVAL_OPTIONS = [3, 5, 10, 30, 0]
 
 const { t } = useI18n()
@@ -97,8 +97,7 @@ const versionSupported = computed(
   () => versionNum.value === null || versionNum.value >= IO_MIN_VERSION_NUM,
 )
 
-// The historical mode needs the snapshot store; without it the page opens live
-// and the switch is hidden.
+// Without the snapshot store the page opens live and the switch is hidden.
 const historyAvailable = computed(() => snapshotsStatus.available && !historyUnavailable.value)
 
 function loadHistory() {
@@ -115,8 +114,6 @@ function loadHistory() {
   })
 }
 
-// The toolbar sits above a long table; the FAB repeats its refresh so reading
-// the matrix does not mean scrolling back up.
 function refreshView() {
   if (live.value) loadCurrent()
   else loadHistory()
@@ -137,17 +134,15 @@ watch(
   { immediate: true },
 )
 
-// The store's `available` starts false and only becomes meaningful once the
-// status has actually been fetched — switching to live before that would strand
-// the user in live mode on every reload.
+// `available` starts false and is meaningful only after the status is fetched;
+// switching to live earlier would strand the user in live mode on every reload.
 function applySnapshotsStatus(available: boolean) {
   if (!available && snapshotsStatus.cachedAt !== null) mode.value = 'live'
 }
 
 applySnapshotsStatus(snapshotsStatus.available)
 
-// Not immediate: the mode watcher below owns the initial load, this one only
-// reacts to a status that lands after it.
+// Not immediate: the mode watcher below owns the initial load.
 watch(
   () => snapshotsStatus.available,
   (available) => {
@@ -219,12 +214,7 @@ watch(availableObjects, (objects) => {
       {{ t('io.requiresVersion') }}
     </v-alert>
 
-    <v-alert
-      v-else-if="mode === 'live' && liveWaiting"
-      type="info"
-      variant="tonal"
-      class="mb-4"
-    >
+    <v-alert v-else-if="mode === 'live' && liveWaiting" type="info" variant="tonal" class="mb-4">
       {{ t('io.waitingSecondTick') }}
     </v-alert>
 
@@ -248,10 +238,18 @@ watch(availableObjects, (objects) => {
           <IOCacheCard :rows="bufferRows" />
         </v-col>
         <v-col cols="12" md="4">
-          <IOVacuumCard :rows="bufferRows" :window-seconds="windowSeconds" :metric-mode="metricMode" />
+          <IOVacuumCard
+            :rows="bufferRows"
+            :window-seconds="windowSeconds"
+            :metric-mode="metricMode"
+          />
         </v-col>
         <v-col cols="12" md="4">
-          <IOBulkCard :rows="bufferRows" :window-seconds="windowSeconds" :metric-mode="metricMode" />
+          <IOBulkCard
+            :rows="bufferRows"
+            :window-seconds="windowSeconds"
+            :metric-mode="metricMode"
+          />
         </v-col>
       </v-row>
 
@@ -263,7 +261,13 @@ watch(availableObjects, (objects) => {
         :loading="historyLoading"
       />
 
-      <v-alert v-if="noData && !historyLoading" type="info" variant="tonal" density="compact" class="mt-4">
+      <v-alert
+        v-if="noData && !historyLoading"
+        type="info"
+        variant="tonal"
+        density="compact"
+        class="mt-4"
+      >
         {{ t('io.noData') }}
       </v-alert>
 

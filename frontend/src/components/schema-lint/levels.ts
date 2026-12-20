@@ -1,6 +1,4 @@
-// Shared severity styling. Deliberately the same scale as the HIGH/MEDIUM/LOW
-// of health-score recommendations — a second colour system would make two
-// unrelated vocabularies out of one idea.
+// Same scale as the HIGH/MEDIUM/LOW of health-score recommendations.
 export const LEVEL_COLOR: Record<string, string> = {
   error: 'error',
   warning: 'warning',

@@ -49,9 +49,8 @@ const metric = ref<LockMetric>('waits')
 
 const { history, totals, loading, unavailable, error, load, clear } = useLockStatsHistory()
 
-// The live version decides first; the 501 reason covers a host upgraded or
-// downgraded since the instance info was cached, and a version that could not
-// be fetched at all.
+// The live version decides first; the 501 reason covers a host re-versioned since
+// the instance info was cached, or a version that could not be fetched.
 const reason = computed(() => {
   if (serverVersion.below(PG19_VERSION_NUM)) return 'unsupported_version'
   if (snapshotsStatus.cachedAt !== null && !snapshotsStatus.available) return 'no_storage'
@@ -170,7 +169,9 @@ const chartOptions = computed(() => ({
       </span>
       <v-tooltip location="bottom" max-width="420">
         <template #activator="{ props }">
-          <v-icon v-bind="props" size="small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
+          <v-icon v-bind="props" size="small" color="medium-emphasis"
+            >mdi-help-circle-outline</v-icon
+          >
         </template>
         <p class="mb-2">{{ t('locks.stats.deadlockTimeoutHint', { value: deadlockTimeout }) }}</p>
         <p>{{ t('locks.stats.hostWideHint') }}</p>
@@ -197,7 +198,9 @@ const chartOptions = computed(() => ({
         {{ t('common.noPrivilege', { feature: 'pg_stat_lock' }) }}
       </v-alert>
       <v-skeleton-loader v-else-if="!ready" type="image" height="120" />
-      <v-alert v-else-if="error" type="error" variant="tonal" density="compact">{{ error }}</v-alert>
+      <v-alert v-else-if="error" type="error" variant="tonal" density="compact">{{
+        error
+      }}</v-alert>
 
       <template v-else>
         <v-alert
@@ -236,9 +239,15 @@ const chartOptions = computed(() => ({
                 <th class="text-end">
                   <span class="d-inline-flex align-center ga-1">
                     fastpath_exceeded
-                    <v-tooltip :text="t('locks.stats.fastpathHint')" location="bottom" max-width="420">
+                    <v-tooltip
+                      :text="t('locks.stats.fastpathHint')"
+                      location="bottom"
+                      max-width="420"
+                    >
                       <template #activator="{ props }">
-                        <v-icon v-bind="props" size="x-small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
+                        <v-icon v-bind="props" size="x-small" color="medium-emphasis"
+                          >mdi-help-circle-outline</v-icon
+                        >
                       </template>
                     </v-tooltip>
                   </span>
@@ -252,11 +261,21 @@ const chartOptions = computed(() => ({
               <tr v-for="r in rows" :key="r.locktype">
                 <td>
                   <span class="d-inline-flex align-center ga-1">
-                    <span class="legend-dot me-1" :style="{ backgroundColor: lockTypeColor(r.locktype, isDark) }" />
+                    <span
+                      class="legend-dot me-1"
+                      :style="{ backgroundColor: lockTypeColor(r.locktype, isDark) }"
+                    />
                     <code>{{ r.locktype }}</code>
-                    <v-tooltip v-if="lockTypeHint(r.locktype)" :text="lockTypeHint(r.locktype)" location="bottom" max-width="420">
+                    <v-tooltip
+                      v-if="lockTypeHint(r.locktype)"
+                      :text="lockTypeHint(r.locktype)"
+                      location="bottom"
+                      max-width="420"
+                    >
                       <template #activator="{ props }">
-                        <v-icon v-bind="props" size="x-small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
+                        <v-icon v-bind="props" size="x-small" color="medium-emphasis"
+                          >mdi-help-circle-outline</v-icon
+                        >
                       </template>
                     </v-tooltip>
                   </span>
@@ -267,7 +286,10 @@ const chartOptions = computed(() => ({
                 <td class="text-end">{{ r.sharePct == null ? '—' : fmtPct(r.sharePct) }}</td>
                 <td class="text-end">
                   <span v-if="!hasFastpath(r.locktype) && !r.fastpathExceeded">—</span>
-                  <span v-else :class="{ 'text-warning font-weight-medium': r.fastpathExceeded > 0 }">
+                  <span
+                    v-else
+                    :class="{ 'text-warning font-weight-medium': r.fastpathExceeded > 0 }"
+                  >
                     {{ fmtInt(r.fastpathExceeded) }}
                   </span>
                 </td>
@@ -275,7 +297,13 @@ const chartOptions = computed(() => ({
             </tbody>
           </v-table>
 
-          <v-alert v-if="showFastpathAdvice" type="warning" variant="tonal" density="compact" class="mt-3">
+          <v-alert
+            v-if="showFastpathAdvice"
+            type="warning"
+            variant="tonal"
+            density="compact"
+            class="mt-3"
+          >
             {{
               t('locks.stats.fastpathAdvice', {
                 value: meta?.max_locks_per_transaction ?? '—',

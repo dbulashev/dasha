@@ -27,7 +27,6 @@ const isDark = computed(() => themeStore.currentTheme() === 'dark')
 
 const metrics = computed(() => metricsFor(props.metricMode))
 
-// Objects other than a plain relation ride as a badge on the merged column.
 const OBJECT_BADGES: Record<string, { icon: string; hint: string }> = {
   'temp relation': { icon: 'mdi-timer-sand', hint: 'io.matrix.tempObject' },
   wal: { icon: 'mdi-notebook-outline', hint: 'io.matrix.walObject' },
@@ -100,7 +99,6 @@ function heatProps(column: string) {
   }
 }
 
-// The three keys and share stay pinned while the metric columns scroll sideways.
 const headers = computed(() => [
   // Vuetify derives the sticky left offset from `width` alone, so a pinned
   // column without one lands on top of its neighbour.

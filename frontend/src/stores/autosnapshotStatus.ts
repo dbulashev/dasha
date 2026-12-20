@@ -28,10 +28,9 @@ export const useAutosnapshotStatusStore = defineStore('autosnapshotStatus', {
         this.enabled = !!body?.Enabled
         this.cachedAt = Date.now()
       } catch {
-        // Transient failure: keep the last-known state (don't flip the menu off)
-        // and invalidate the cache so the next ensureLoaded() retries. Flipping
-        // available=false here while a prior cachedAt is still valid would wedge
-        // the menu hidden until the cache expired.
+        // Keep the last-known state and drop the cache so the next ensureLoaded()
+        // retries: available=false under a still-valid cachedAt would keep the
+        // menu hidden until the cache expired.
         this.cachedAt = null
       } finally {
         this.loading = false
@@ -44,9 +43,7 @@ export const useAutosnapshotStatusStore = defineStore('autosnapshotStatus', {
   persist: {
     storage: localStorage,
     afterHydrate(ctx) {
-      // Always re-validate on load: drop the cache so ensureLoaded() refetches
-      // the real status. Persisted available/enabled still render instantly; the
-      // fetch corrects them. This also un-wedges any stale persisted state.
+      // Persisted available/enabled render instantly; the refetch corrects them.
       ctx.store.cachedAt = null
       ctx.store.loading = false
     },

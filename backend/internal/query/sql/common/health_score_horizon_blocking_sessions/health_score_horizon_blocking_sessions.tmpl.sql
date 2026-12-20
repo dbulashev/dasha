@@ -1,12 +1,9 @@
--- Sessions whose backend_xmin is oldest — they pin the MVCC horizon and
--- prevent VACUUM from removing dead tuples. Inline detail for the
--- horizon_lag_xids recommendation.
+-- Oldest backend_xmin first: these sessions pin the MVCC horizon.
 SELECT
     pid,
     COALESCE(datname, '') AS datname,
     COALESCE(usename, '') AS usename,
-    -- backend_type tells an autovacuum worker apart from a client session: the
-    -- worker legitimately holds a long-running snapshot and must not be killed.
+    -- An autovacuum worker legitimately holds a long snapshot and must not be killed.
     COALESCE(backend_type, '') AS backend_type,
     state,
     COALESCE(wait_event_type, '') AS wait_event_type,

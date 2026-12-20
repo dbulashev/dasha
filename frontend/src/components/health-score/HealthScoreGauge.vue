@@ -15,8 +15,7 @@ const props = withDefaults(
 
 const { t } = useI18n()
 
-// Coerce to a finite number so a malformed response never feeds NaN into the
-// SVG transform (which throws an "Invalid keyframe value" warning).
+// NaN in the SVG transform throws an "Invalid keyframe value" warning.
 const safeScore = computed(() => (Number.isFinite(props.score) ? props.score : 0))
 
 function scoreLabel(score: number): string {

@@ -15,15 +15,14 @@ import {
 
 export interface VisibilityTarget {
   cluster: Cluster
-  /** read only when current; another cluster is judged by its default host (§2.2) */
+  /** read only when current; another cluster is judged by its default host */
   host: string | null
-  /** the place the user is on now, as opposed to a cluster the palette offers */
   current: boolean
 }
 
 /**
- * Which sections exist for a cluster and host. The drawer menu and the command
- * palette read the same rules; `current` is the place in the URL, for the menu.
+ * The drawer menu and the command palette read the same rules; `current` is the
+ * place in the URL, for the menu.
  */
 export function useSectionVisibility(current: { cluster: Ref<string>; host: Ref<string> }) {
   const authStore = useAuthStore()
@@ -35,12 +34,15 @@ export function useSectionVisibility(current: { cluster: Ref<string>; host: Ref<
     () => authStore.mode === AuthInfoMode.none || authStore.user?.role === 'admin',
   )
   const autosnapshotVisible = computed(
-    () =>
-      autosnapshotStatusStore.available &&
-      (autosnapshotStatusStore.enabled || isAdmin.value),
+    () => autosnapshotStatusStore.available && (autosnapshotStatusStore.enabled || isAdmin.value),
   )
 
-  function facts(cluster: string, host: string, isCurrent: boolean, logs: boolean): VisibilityFacts {
+  function facts(
+    cluster: string,
+    host: string,
+    isCurrent: boolean,
+    logs: boolean,
+  ): VisibilityFacts {
     return {
       current: isCurrent,
       versionNum: instanceInfoStore.known(cluster, host)?.VersionNum ?? null,
@@ -55,7 +57,7 @@ export function useSectionVisibility(current: { cluster: Ref<string>; host: Ref<
   // the search asks about every section of every cluster on each keystroke.
   function visibilityFor(target: VisibilityTarget): (section: SectionDef) => boolean {
     let known: VisibilityFacts | null = null
-    return section => {
+    return (section) => {
       if (section.rule === 'always') return true
       known ??= facts(
         target.cluster.name ?? '',
@@ -71,10 +73,12 @@ export function useSectionVisibility(current: { cluster: Ref<string>; host: Ref<
     return visibilityFor(target)(section)
   }
 
-  /** The search's view of visibility: by cluster name, the current one judged by the URL host. */
-  function visibleByName(clusters: readonly Cluster[]): (cluster: string) => (section: SectionDef) => boolean {
-    const byName = new Map(clusters.map(c => [c.name ?? '', c]))
-    return name => {
+  /** The current cluster is judged by the URL host. */
+  function visibleByName(
+    clusters: readonly Cluster[],
+  ): (cluster: string) => (section: SectionDef) => boolean {
+    const byName = new Map(clusters.map((c) => [c.name ?? '', c]))
+    return (name) => {
       const isCurrent = name === current.cluster.value
       return visibilityFor({
         cluster: byName.get(name) ?? { name },
@@ -97,5 +101,13 @@ export function useSectionVisibility(current: { cluster: Ref<string>; host: Ref<
     instanceInfoStore.isReplica(current.cluster.value, current.host.value),
   )
 
-  return { isAdmin, autosnapshotVisible, isReplica, menuVisible, visible, visibilityFor, visibleByName }
+  return {
+    isAdmin,
+    autosnapshotVisible,
+    isReplica,
+    menuVisible,
+    visible,
+    visibilityFor,
+    visibleByName,
+  }
 }

@@ -52,27 +52,30 @@ function fetchSource(cluster: string, instance: string, database: string): Promi
   return request
 }
 
-// useStatsSource names the query-statistics extension of the connection the
-// current route points at. Empty until the answer is in: callers must not read
-// an unknown source as a foreign one.
+// Empty until the answer is in: callers must not read an unknown source as a
+// foreign one.
 export function useStatsSource() {
   const { clusterName, hostName, databaseName } = useClusterInfo()
   const source = ref('')
   let awaited = ''
 
-  watch([clusterName, hostName, databaseName], async ([cluster, instance, database]) => {
-    if (!cluster || !instance || !database) {
-      awaited = ''
-      source.value = ''
-      return
-    }
+  watch(
+    [clusterName, hostName, databaseName],
+    async ([cluster, instance, database]) => {
+      if (!cluster || !instance || !database) {
+        awaited = ''
+        source.value = ''
+        return
+      }
 
-    const key = sourceKey(cluster, instance, database)
-    awaited = key
+      const key = sourceKey(cluster, instance, database)
+      awaited = key
 
-    const resolved = await fetchSource(cluster, instance, database)
-    if (awaited === key) source.value = resolved
-  }, { immediate: true })
+      const resolved = await fetchSource(cluster, instance, database)
+      if (awaited === key) source.value = resolved
+    },
+    { immediate: true },
+  )
 
   return { statsSource: computed(() => source.value) }
 }

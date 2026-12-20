@@ -7,8 +7,7 @@ const props = defineProps<{ skipped: SchemaLintSkip[] }>()
 
 const { t, te } = useI18n()
 
-// A check switched off in the config is a decision, not a gap: keep it out of the
-// warning so the block stays about checks that should have run and did not.
+// A check disabled in the config is a decision, not a gap; keep it out of the warning.
 const notable = computed(() => props.skipped.filter((s) => s.reason !== 'disabled'))
 
 function checkTitle(code: string) {
@@ -16,9 +15,8 @@ function checkTitle(code: string) {
   return te(key) ? t(key) : code
 }
 
-// The backend sends a reason code, an object count and at most a technical
-// marker (a SQLSTATE, "timeout") — the sentence is built here so it follows the
-// interface language.
+// The backend sends a reason code, an object count and at most a technical marker (SQLSTATE, "timeout");
+// the sentence is built here to follow the interface language.
 function reasonText(skip: SchemaLintSkip) {
   const key = `schemaLint.skipReasons.${skip.reason}`
   const parts = [te(key) ? t(key) : skip.reason]

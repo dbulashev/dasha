@@ -33,11 +33,17 @@ interface LockTreeNode {
   duration: string
   mode: string
   state: string
-  blocked: { pid: number; user: string; query: string; duration: string; mode: string; lockedItem: string }[]
+  blocked: {
+    pid: number
+    user: string
+    query: string
+    duration: string
+    mode: string
+    lockedItem: string
+  }[]
 }
 
-// Group blocked/blocking pairs by blocking PID into a one-level tree. A pair is
-// always inside one database, so the node carries the name of the blocked side.
+// A pair is always inside one database, so the node carries the name of the blocked side.
 const lockTree = computed<LockTreeNode[]>(() => {
   const map = new Map<number, LockTreeNode>()
   for (const item of props.items) {
@@ -74,16 +80,16 @@ const lockTree = computed<LockTreeNode[]>(() => {
     {{ t('locks.noActiveLocks') }}
   </div>
   <div v-else>
-    <v-card
-      v-for="node in lockTree"
-      :key="node.pid"
-      variant="outlined"
-      class="mb-3"
-    >
+    <v-card v-for="node in lockTree" :key="node.pid" variant="outlined" class="mb-3">
       <v-card-title class="text-subtitle-1 d-flex align-center ga-2">
         <v-icon color="error" size="small">mdi-lock</v-icon>
         <span>PID {{ node.pid }} ({{ node.user }})</span>
-        <v-chip v-if="props.showDatabase && node.database" size="small" variant="tonal" prepend-icon="mdi-database">
+        <v-chip
+          v-if="props.showDatabase && node.database"
+          size="small"
+          variant="tonal"
+          prepend-icon="mdi-database"
+        >
           {{ node.database }}
         </v-chip>
         <v-chip size="small" color="warning" variant="tonal">{{ node.state }}</v-chip>
@@ -95,7 +101,13 @@ const lockTree = computed<LockTreeNode[]>(() => {
           class="sql-highlight text-mono text-body-2 text-medium-emphasis sql-truncate"
           v-html="highlightSql(truncateSql(node.query))"
         />
-        <v-btn icon="mdi-content-copy" variant="text" size="x-small" class="ml-1 flex-shrink-0" @click="copyToClipboard(node.query)" />
+        <v-btn
+          icon="mdi-content-copy"
+          variant="text"
+          size="x-small"
+          class="ml-1 flex-shrink-0"
+          @click="copyToClipboard(node.query)"
+        />
         <v-btn
           v-if="node.query.length > SQL_PREVIEW_MAX"
           size="small"
@@ -127,7 +139,13 @@ const lockTree = computed<LockTreeNode[]>(() => {
                 class="sql-highlight text-mono text-body-2 sql-truncate"
                 v-html="highlightSql(truncateSql(b.query))"
               />
-              <v-btn icon="mdi-content-copy" variant="text" size="x-small" class="ml-1 flex-shrink-0" @click="copyToClipboard(b.query)" />
+              <v-btn
+                icon="mdi-content-copy"
+                variant="text"
+                size="x-small"
+                class="ml-1 flex-shrink-0"
+                @click="copyToClipboard(b.query)"
+              />
               <v-btn
                 v-if="b.query.length > SQL_PREVIEW_MAX"
                 size="small"
@@ -144,7 +162,12 @@ const lockTree = computed<LockTreeNode[]>(() => {
     </v-card>
   </div>
 
-  <SqlDialog v-model="sqlDialogVisible" :query-id="sqlDialogPid" :sql="sqlDialogSql" :label="t('header.pid')" />
+  <SqlDialog
+    v-model="sqlDialogVisible"
+    :query-id="sqlDialogPid"
+    :sql="sqlDialogSql"
+    :label="t('header.pid')"
+  />
 </template>
 
 <style scoped>

@@ -15,19 +15,22 @@ import {
   type LogTextMode,
 } from './types'
 
-const props = withDefaults(defineProps<{
-  hosts: string[]
-  streams: string[]
-  sourceSeverities?: Record<string, string[]>
-  loading: boolean
-  // window mode keeps the period, the service type and the host: an Insights
-  // scan pushes nothing else down, and the record filters would be inert.
-  mode?: 'search' | 'window'
-  autoSubmit?: boolean
-  submitLabel?: string
-  // The source runs whole-word search itself (supports_word_search).
-  wordSearch?: boolean
-}>(), { mode: 'search', autoSubmit: true, wordSearch: false })
+const props = withDefaults(
+  defineProps<{
+    hosts: string[]
+    streams: string[]
+    sourceSeverities?: Record<string, string[]>
+    loading: boolean
+    // window mode keeps the period, the service type and the host: an Insights
+    // scan pushes nothing else down, and the record filters would be inert.
+    mode?: 'search' | 'window'
+    autoSubmit?: boolean
+    submitLabel?: string
+    // The source runs whole-word search itself (supports_word_search).
+    wordSearch?: boolean
+  }>(),
+  { mode: 'search', autoSubmit: true, wordSearch: false },
+)
 
 const windowOnly = computed(() => props.mode === 'window')
 
@@ -69,15 +72,14 @@ const allServiceTypes = [
 const serviceTypeItems = computed(() =>
   props.streams.length === 0
     ? allServiceTypes
-    : allServiceTypes.filter(st => props.streams.includes(st.value)),
+    : allServiceTypes.filter((st) => props.streams.includes(st.value)),
 )
 
-// Sync flush and immediate: applyPreset/applyState set the service type and
-// submit in the same tick, so an unavailable stream has to be corrected before
-// the search is emitted.
+// Sync: applyPreset/applyState set the service type and submit in the same tick,
+// so an unavailable stream must be corrected before the search is emitted.
 function normalizeServiceType() {
   const items = serviceTypeItems.value
-  if (items.length > 0 && !items.some(st => st.value === serviceType.value)) {
+  if (items.length > 0 && !items.some((st) => st.value === serviceType.value)) {
     serviceType.value = items[0].value as GetLogsServiceType
   }
 }
@@ -102,18 +104,21 @@ const orderItems = computed(() => [
   { value: 'asc', title: t('logs.orderAsc') },
 ])
 
-// PG and pooler logs use different severity vocabularies and message formats,
-// so drop what no longer applies to the newly selected service type. Sync flush
-// keeps this from wiping the values that applyPreset/applyState assign right
-// after they set serviceType.
-watch(serviceType, () => {
-  const allowed = new Set(severityItems.value)
-  severities.value = (severities.value ?? []).filter(s => allowed.has(s))
-  includes.value = []
-}, { flush: 'sync' })
+// PG and pooler logs differ in severities and message formats, so drop what no
+// longer applies. Sync keeps this from wiping the values that
+// applyPreset/applyState assign right after setting serviceType.
+watch(
+  serviceType,
+  () => {
+    const allowed = new Set(severityItems.value)
+    severities.value = (severities.value ?? []).filter((s) => allowed.has(s))
+    includes.value = []
+  },
+  { flush: 'sync' },
+)
 
 const presetItems = computed(() =>
-  LOG_PRESETS.map(p => ({ value: p.id, title: t(`logs.preset.${p.id}`) })),
+  LOG_PRESETS.map((p) => ({ value: p.id, title: t(`logs.preset.${p.id}`) })),
 )
 
 // A source may declare its own vocabulary, and the backend rejects a search
@@ -122,12 +127,12 @@ const presetItems = computed(() =>
 function presetSeverities(p: LogPreset): string[] {
   const allowed = severityOptions('postgresql', props.sourceSeverities)
   return p.severities
-    .map(s => allowed.find(a => a.toLowerCase() === s.toLowerCase()))
+    .map((s) => allowed.find((a) => a.toLowerCase() === s.toLowerCase()))
     .filter((s): s is string => s !== undefined)
 }
 
 function applyPreset(id: string | null) {
-  const p = LOG_PRESETS.find(x => x.id === id)
+  const p = LOG_PRESETS.find((x) => x.id === id)
   if (!p) return
   const picked = presetSeverities(p)
   if (picked.length === 0) {
@@ -141,21 +146,21 @@ function applyPreset(id: string | null) {
 
 watch(preset, applyPreset)
 
-// A selected preset stays selected only while the fields still match what it
-// filled in — otherwise the select would advertise a filter set that is no
-// longer active.
+// A preset stays selected only while the fields still match it.
 function sameArr(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i])
 }
 
 function presetMatches(p: LogPreset): boolean {
-  return serviceType.value === 'postgresql' &&
+  return (
+    serviceType.value === 'postgresql' &&
     sameArr(includes.value ?? [], p.message ? [p.message] : []) &&
     sameArr(severities.value ?? [], presetSeverities(p))
+  )
 }
 
 watch([serviceType, includes, severities], () => {
-  const p = LOG_PRESETS.find(x => x.id === preset.value)
+  const p = LOG_PRESETS.find((x) => x.id === preset.value)
   if (p && !presetMatches(p)) preset.value = null
 })
 
@@ -186,7 +191,6 @@ const rangeError = computed(() => range.value === 'custom' && computeRange() ===
 // {"from":"2026-07-08 00:00:00","to":"2026-07-08 23:59:59"} in the display zone.
 const rangeCopied = ref(false)
 
-// Wall clock of an instant in Grafana's absolute format, in the display zone.
 function fmtGrafanaAbs(d: Date): string {
   return toDateTimeInput(d).replace('T', ' ')
 }
@@ -223,7 +227,12 @@ function parseBound(value: string): Date | null {
   return fromDateTimeInput(v)
 }
 
-const REL_UNIT_MS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 7 * 86_400_000 }
+const REL_UNIT_MS: Record<string, number> = {
+  m: 60_000,
+  h: 3_600_000,
+  d: 86_400_000,
+  w: 7 * 86_400_000,
+}
 
 async function pasteGrafanaRange() {
   let parsed: { from?: unknown; to?: unknown }
@@ -257,14 +266,20 @@ async function pasteGrafanaRange() {
   customTo.value = toDateTimeInput(to)
 }
 
-// Host/database/user are rarely used — they live behind a spoiler that opens
-// automatically whenever any of them holds a value (restored state, drill-down).
+// Rarely used fields behind a spoiler; it opens when any of them holds a value
+// (restored state, drill-down).
 const moreOpen = ref(false)
-const hasMoreValues = computed(() => !!(host.value || database.value || user.value || queryId.value))
+const hasMoreValues = computed(
+  () => !!(host.value || database.value || user.value || queryId.value),
+)
 
-watch(hasMoreValues, v => {
-  if (v) moreOpen.value = true
-}, { immediate: true })
+watch(
+  hasMoreValues,
+  (v) => {
+    if (v) moreOpen.value = true
+  },
+  { immediate: true },
+)
 
 // Reset every filter field except the time range (and display prefs).
 function clearFilters() {
@@ -279,10 +294,7 @@ function clearFilters() {
   dedup.value = false
 }
 
-// ---------------------------------------------------------------------------
-// Form state (de)serialization — shared by the URL query string and the
-// localStorage snapshot. "host" is renamed to log_host in the state because
-// ?host= already belongs to the global host selector.
+// "host" is stored as log_host: ?host= belongs to the global host selector.
 
 type FilterState = Record<string, string | string[]>
 
@@ -293,8 +305,18 @@ const storageKey = computed(() => (windowOnly.value ? 'dasha:logs:window' : 'das
 const WINDOW_QUERY_KEYS = ['service', 'range', 'from', 'to', 'log_host']
 
 const SEARCH_QUERY_KEYS = [
-  ...WINDOW_QUERY_KEYS, 'severity',
-  'message', 'text_mode', 'exclude', 'database', 'user', 'query_id', 'dedup', 'page_size', 'order', 'preset',
+  ...WINDOW_QUERY_KEYS,
+  'severity',
+  'message',
+  'text_mode',
+  'exclude',
+  'database',
+  'user',
+  'query_id',
+  'dedup',
+  'page_size',
+  'order',
+  'preset',
 ]
 
 const queryKeys = computed(() => (windowOnly.value ? WINDOW_QUERY_KEYS : SEARCH_QUERY_KEYS))
@@ -367,7 +389,7 @@ function applyState(raw: FilterState) {
   const ps = Number(asStr(s.page_size))
   pageSize.value = pageSizeItems.includes(ps) ? ps : 100
   order.value = asStr(s.order) === 'asc' ? 'asc' : 'desc'
-  const p = LOG_PRESETS.find(x => x.id === asStr(s.preset))
+  const p = LOG_PRESETS.find((x) => x.id === asStr(s.preset))
   preset.value = p && presetMatches(p) ? p.id : null
 }
 
@@ -383,8 +405,8 @@ onMounted(() => {
   const presetId = asStr(q.preset)
   // A bare ?preset= link; a saved search also carries its preset, but beside
   // the fields it restores.
-  const bare = SEARCH_QUERY_KEYS.every(k => k === 'preset' || k === 'text_mode' || q[k] == null)
-  if (!windowOnly.value && bare && presetId && LOG_PRESETS.some(p => p.id === presetId)) {
+  const bare = SEARCH_QUERY_KEYS.every((k) => k === 'preset' || k === 'text_mode' || q[k] == null)
+  if (!windowOnly.value && bare && presetId && LOG_PRESETS.some((p) => p.id === presetId)) {
     preset.value = presetId
     // The preset watcher fires asynchronously; apply now so the deep link
     // searches with the preset already in place. Deep links investigate rare
@@ -396,7 +418,7 @@ onMounted(() => {
     return
   }
 
-  if (queryKeys.value.some(k => q[k] != null)) {
+  if (queryKeys.value.some((k) => q[k] != null)) {
     applyState(q as FilterState)
     if (props.autoSubmit) onSubmit()
     return
@@ -415,10 +437,6 @@ onMounted(() => {
   }
 })
 
-// ---------------------------------------------------------------------------
-// Stale indication: a dot on the search button while the form differs from the
-// filters of the last executed search.
-
 const appliedKey = ref('')
 
 const currentKey = computed(() => JSON.stringify(toState()))
@@ -435,10 +453,10 @@ function onSubmit() {
     to: r.to,
     severities: [...(severities.value ?? [])],
     host: host.value ?? '',
-    includes: (includes.value ?? []).map(s => s.trim()).filter(Boolean),
+    includes: (includes.value ?? []).map((s) => s.trim()).filter(Boolean),
     textMode: props.wordSearch ? textMode.value : 'substring',
     preset: preset.value ?? '',
-    excludes: (excludes.value ?? []).map(s => s.trim()).filter(Boolean),
+    excludes: (excludes.value ?? []).map((s) => s.trim()).filter(Boolean),
     database: (database.value ?? '').trim(),
     user: (user.value ?? '').trim(),
     queryId: (queryId.value ?? '').trim(),
@@ -451,10 +469,8 @@ function onSubmit() {
   appliedKey.value = currentKey.value
   syncQuery(state)
   try {
-    // The period is session context, not a preference: a restored day-wide
-    // window silently costs a full read on the next visit, and restored dates
-    // would search the wrong one outright. Shared links (the URL above) keep
-    // both; the snapshot drops them.
+    // The period is session context: a restored day-wide window silently costs a
+    // full read, and restored dates would search the wrong one. Links keep both.
     const { from: _from, to: _to, range: _range, ...persisted } = state
     localStorage.setItem(storageKey.value, JSON.stringify(persisted))
   } catch {
@@ -463,9 +479,6 @@ function onSubmit() {
 
   emit('search', filters)
 }
-
-// ---------------------------------------------------------------------------
-// Drill-down entry points used by the results table and the histogram.
 
 function applyDrill(field: 'severity' | 'user' | 'database' | 'host' | 'queryId', value: string) {
   if (!value) return
@@ -525,12 +538,7 @@ defineExpose({ applyDrill, addExclude, applyAbsoluteRange })
             color="primary"
             variant="outlined"
           >
-            <v-btn
-              v-for="st in serviceTypeItems"
-              :key="st.value"
-              :value="st.value"
-              size="small"
-            >
+            <v-btn v-for="st in serviceTypeItems" :key="st.value" :value="st.value" size="small">
               {{ st.title }}
             </v-btn>
           </v-btn-toggle>

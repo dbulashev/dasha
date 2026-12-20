@@ -38,9 +38,8 @@ const groupByOption = computed(() => [
   { key: props.groupBy === 'code' ? 'code' : 'qualified', order: 'asc' as const },
 ])
 
-// A finding is addressed by check plus object plus column: the same table can
-// fail several checks, and a column-level check can fire on several of its
-// columns — a key without the column would expand both rows at once.
+// Check + object + column: one table can fail several checks and a column-level check can fire on
+// several columns; a key without the column would expand both rows.
 function rowKey(item: SchemaLintFinding) {
   const p = item.params ?? {}
   const within = p.column ?? p.constraint ?? p.index ?? ''
@@ -52,8 +51,7 @@ function checkTitle(code: string) {
   return te(key) ? t(key) : code
 }
 
-// Every text gets every parameter — vue-i18n drops the ones a phrasing omits,
-// and which fields the backend fills is the check's business, not the renderer's.
+// Every text gets every parameter; vue-i18n drops the ones a phrasing omits.
 function textParams(f: SchemaLintFinding) {
   const p = f.params ?? {}
   return {
@@ -81,10 +79,8 @@ function checkText(f: SchemaLintFinding, part: 'description' | 'howToFix') {
   return te(key) ? t(key, textParams(f)) : ''
 }
 
-// Always quoted, never conditionally: the catalog gives the literal name, and
-// quoting it reproduces exactly that name whatever it contains. This very report
-// flags names that are keywords or need quoting, so the statement it offers for
-// those objects has to parse. Prose keeps the bare names; only the SQL is quoted.
+// Always quoted: the catalog gives the literal name, and the report flags keyword or quote-needing names,
+// so the offered SQL has to parse. Prose keeps bare names.
 function quoteIdent(name: string) {
   return `"${name.replace(/"/g, '""')}"`
 }
@@ -101,9 +97,8 @@ function sqlParams(f: SchemaLintFinding) {
   }
 }
 
-// Notes qualify a finding without changing it: an int4 owner column turns the
-// fix from ALTER SEQUENCE into a column type change, and a nullable unique index
-// means the table still has no replica identity.
+// An int4 owner column turns the fix from ALTER SEQUENCE into a column type change;
+// a nullable unique index means the table still has no replica identity.
 function notes(f: SchemaLintFinding): string[] {
   const out: string[] = []
   const p = f.params ?? {}
@@ -121,10 +116,8 @@ function isInt4(type: string) {
   return ['integer', 'int4', 'int'].includes(type.trim().toLowerCase())
 }
 
-// The copy button is for fixes that are complete as written. A sequence owned by
-// an int4 column is not one: ALTER SEQUENCE alone leaves the column as the real
-// ceiling, and a statement offered for copying reads as "run this and you are
-// done". The note and howToFix already say what the full fix costs.
+// No copyable fix for a sequence owned by an int4 column: ALTER SEQUENCE alone leaves the column as the
+// real ceiling. The note and howToFix cover the full fix.
 function fixSql(f: SchemaLintFinding): string {
   const p = f.params ?? {}
   if (p.owned_column_type && isInt4(p.owned_column_type)) return ''
@@ -139,9 +132,8 @@ function copyFix(f: SchemaLintFinding) {
   setTimeout(() => (copied.value = null), 2000)
 }
 
-// A relation is best explored on its describe page, and so is a column: the
-// finding is addressed by table plus column, and the table page is where the
-// column is. Anything else goes to the section the check declared, if any.
+// Relations and columns go to the describe page (a column is addressed by table plus column);
+// anything else to the section the check declared, if any.
 function relatedLink(f: SchemaLintFinding) {
   if (f.object_type === 'relation' || f.object_type === 'attribute') {
     return describeLink(f.schema, f.object)
@@ -178,7 +170,12 @@ function relatedLink(f: SchemaLintFinding) {
     </template>
 
     <template #item.level="{ item }">
-      <v-chip size="small" variant="tonal" :color="LEVEL_COLOR[item.level]" :prepend-icon="LEVEL_ICON[item.level]">
+      <v-chip
+        size="small"
+        variant="tonal"
+        :color="LEVEL_COLOR[item.level]"
+        :prepend-icon="LEVEL_ICON[item.level]"
+      >
         {{ t(`schemaLint.levels.${item.level}`) }}
       </v-chip>
     </template>
@@ -195,8 +192,13 @@ function relatedLink(f: SchemaLintFinding) {
       >
         {{ item.object }}
       </component>
-      <span v-if="item.params?.column" class="text-mono text-medium-emphasis">.{{ item.params.column }}</span>
-      <span v-else-if="item.params?.constraint || item.params?.index" class="text-mono text-medium-emphasis">
+      <span v-if="item.params?.column" class="text-mono text-medium-emphasis"
+        >.{{ item.params.column }}</span
+      >
+      <span
+        v-else-if="item.params?.constraint || item.params?.index"
+        class="text-mono text-medium-emphasis"
+      >
         · {{ item.params.constraint || item.params.index }}
       </span>
       <v-chip v-if="item.params?.partitions" size="x-small" variant="tonal" class="ml-1">

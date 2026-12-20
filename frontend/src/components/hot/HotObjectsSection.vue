@@ -23,14 +23,13 @@ const prefs = usePrefsStore()
 type HotClass = 'reads' | 'writes' | 'io'
 
 const classOptions = computed(() =>
-  (props.kind === 'table' ? ['reads', 'writes', 'io'] : ['reads', 'io']).map(c => ({
+  (props.kind === 'table' ? ['reads', 'writes', 'io'] : ['reads', 'io']).map((c) => ({
     value: c,
     title: t(`hot.class.${c}`),
   })),
 )
 
-// Counter columns per kind+class — raw pg_stat column names as labels (the
-// audience reads them natively, and they match the API payload keys).
+// Raw pg_stat column names as labels; they match the API payload keys.
 const CLASS_COUNTERS: Record<string, Record<string, string[]>> = {
   table: {
     reads: ['seq_tup_read', 'idx_tup_fetch', 'seq_scan', 'idx_scan'],
@@ -65,9 +64,10 @@ async function load(p = 1) {
       limit: pageSize,
       offset: (p - 1) * pageSize,
     }
-    const res = props.kind === 'table'
-      ? await getTablesHot(params as Parameters<typeof getTablesHot>[0])
-      : await getIndexesHot(params as Parameters<typeof getIndexesHot>[0])
+    const res =
+      props.kind === 'table'
+        ? await getTablesHot(params as Parameters<typeof getTablesHot>[0])
+        : await getIndexesHot(params as Parameters<typeof getIndexesHot>[0])
     if (res.status === 404) {
       // Storage is there but no snapshot captured yet.
       report.value = null
@@ -88,11 +88,15 @@ async function load(p = 1) {
   }
 }
 
-watch([clusterName, databaseName], () => {
-  unavailable.value = false
-  selectedDate.value = null
-  load()
-}, { immediate: true })
+watch(
+  [clusterName, databaseName],
+  () => {
+    unavailable.value = false
+    selectedDate.value = null
+    load()
+  },
+  { immediate: true },
+)
 
 watch([selectedClass, selectedDate, () => prefs.pageSize], () => load())
 
@@ -103,21 +107,18 @@ const headers = computed(() => [
   { title: t(props.kind === 'table' ? 'header.table' : 'header.index'), key: 'object' },
   { title: t('header.size'), key: 'size_bytes' },
   { title: t('hot.ratePerDay'), key: 'rate_per_day' },
-  ...counterKeys.value.map(k => ({ title: k, key: `delta.${k}`, sortable: false })),
+  ...counterKeys.value.map((k) => ({ title: k, key: `delta.${k}`, sortable: false })),
 ])
 
 const dateItems = computed(() => {
   const dates = report.value?.snapshot.dates ?? []
   const latest = { value: null as string | null, title: t('hot.latestSnapshot') }
-  // Every capture is selectable: the `at` parameter targets the exact
-  // timestamp, so values are unique regardless of how many snapshots share a
-  // day (the demo lab captures every 5 minutes).
-  const items = dates.map(d => ({ value: d as string | null, title: fmtDateTime(d) }))
+  // The `at` parameter targets the exact timestamp, so every capture is selectable and values stay unique within a day.
+  const items = dates.map((d) => ({ value: d as string | null, title: fmtDateTime(d) }))
   return [latest, ...items]
 })
 
-// Longest complete host window — the same one the backend picks as the rate
-// divisor (hotWindowDays).
+// Same window the backend uses as the rate divisor (hotWindowDays).
 const longestWindow = computed(() => {
   const w = report.value?.snapshot.windows
   if (!w) return null
@@ -136,14 +137,11 @@ const longestWindow = computed(() => {
   return longest
 })
 
-// A snapshot with no complete host window (the very first capture, which only
-// seeds anchors, or a run where every host's stats epoch broke) carries no real
-// deltas — its coverage defaults to a meaningless 100%. Treat it as "warming up"
-// rather than showing an empty top under a bogus coverage chip.
+// No complete host window (first capture, which only seeds anchors, or every host's stats epoch broke) means
+// no real deltas and a meaningless 100% coverage: treat as warming up.
 const measured = computed(() => longestWindow.value !== null)
 
-// The rate column is normalised to the window, so the window itself has to be
-// visible: "per day" taken from an 18-hour capture is extrapolated, not measured.
+// "per day" from an 18-hour capture is extrapolated, so the window must be visible.
 const windowLabel = computed(() =>
   longestWindow.value ? fmtWindow(longestWindow.value.from, longestWindow.value.to, t) : null,
 )
@@ -151,15 +149,11 @@ const windowLabel = computed(() =>
 const coveragePct = computed(() => {
   const c = report.value?.snapshot.coverage
   if (c == null) return null
-  // Floor below 100 whenever a tail exists (coverage < 1): a 99.96% must not
-  // round up to a misleading "100.0%" while the tail card still lists objects.
-  // coverage === 1 only when the tail sum is 0, so 100.0% stays truthful.
+  // Floor below 100 when a tail exists: 99.96% must not round to "100.0%". coverage === 1 only when the tail sum is 0.
   return (c >= 1 ? 100 : Math.floor(c * 1000) / 10).toFixed(1)
 })
 
-// Row key must be schema-qualified: two objects can share a name across schemas
-// (public.orders / sales.orders), and a bare `object` key would collide and make
-// show-expand toggle every row with that name at once.
+// Schema-qualified: two objects can share a name across schemas, and a bare key would make show-expand toggle both.
 function rowKey(item: HotEntry) {
   return `${item.schema}.${item.object}`
 }
@@ -167,8 +161,7 @@ function rowKey(item: HotEntry) {
 // Tail histogram (objects outside the stored top): deciles of the class key.
 const tail = computed(() => report.value?.snapshot.histogram ?? null)
 
-// A fully idle tail (max delta 0) collapses to one phrase: nine zero-height
-// bars and "P50 0, P90 0, max 0" say the same thing with more ink.
+// A fully idle tail (max delta 0) collapses to one phrase.
 const tailIdle = computed(() => tail.value != null && tail.value.max === 0)
 
 const tailBars = computed(() => {
@@ -191,9 +184,16 @@ function sortedHosts(item: HotEntry) {
 }
 
 function trend(item: HotEntry): { icon: string; color: string; label: string } | null {
-  if (item.prev_rank == null) return { icon: 'mdi-new-box', color: 'info', label: t('hot.trendNew') }
-  if (item.prev_rank > item.rank) return { icon: 'mdi-arrow-up-thin', color: 'error', label: `${item.prev_rank} → ${item.rank}` }
-  if (item.prev_rank < item.rank) return { icon: 'mdi-arrow-down-thin', color: 'success', label: `${item.prev_rank} → ${item.rank}` }
+  if (item.prev_rank == null)
+    return { icon: 'mdi-new-box', color: 'info', label: t('hot.trendNew') }
+  if (item.prev_rank > item.rank)
+    return { icon: 'mdi-arrow-up-thin', color: 'error', label: `${item.prev_rank} → ${item.rank}` }
+  if (item.prev_rank < item.rank)
+    return {
+      icon: 'mdi-arrow-down-thin',
+      color: 'success',
+      label: `${item.prev_rank} → ${item.rank}`,
+    }
   return null
 }
 
@@ -265,14 +265,19 @@ const title = computed(() => t(props.kind === 'table' ? 'hot.tablesTitle' : 'hot
               {{ item.rank }}
               <v-tooltip v-if="trend(item)" :text="trend(item)!.label" location="bottom">
                 <template #activator="{ props: tp }">
-                  <v-icon v-bind="tp" size="small" :color="trend(item)!.color">{{ trend(item)!.icon }}</v-icon>
+                  <v-icon v-bind="tp" size="small" :color="trend(item)!.color">{{
+                    trend(item)!.icon
+                  }}</v-icon>
                 </template>
               </v-tooltip>
             </span>
           </template>
           <template #item.object="{ item }">
             <template v-if="kind === 'table'">
-              <router-link :to="describeLink(item.schema, item.object)" class="text-decoration-none">
+              <router-link
+                :to="describeLink(item.schema, item.object)"
+                class="text-decoration-none"
+              >
                 {{ item.schema }}.{{ item.object }}
               </router-link>
             </template>
@@ -282,7 +287,8 @@ const title = computed(() => t(props.kind === 'table' ? 'hot.tablesTitle' : 'hot
                 v-if="item.table_name"
                 :to="describeLink(item.schema, item.table_name)"
                 class="text-caption text-medium-emphasis ml-1 text-decoration-none"
-              >{{ item.schema }}.{{ item.table_name }}</router-link>
+                >{{ item.schema }}.{{ item.table_name }}</router-link
+              >
             </template>
           </template>
           <template #item.size_bytes="{ value }">{{ fmtBytes(value) }}</template>
@@ -314,9 +320,16 @@ const title = computed(() => t(props.kind === 'table' ? 'hot.tablesTitle' : 'hot
                     <tr v-for="h in sortedHosts(item)" :key="h.instance">
                       <td>
                         <span class="d-inline-flex align-center ga-1">
-                          <v-tooltip :text="t(h.in_recovery ? 'hot.roleReplica' : 'hot.rolePrimary')" location="bottom">
+                          <v-tooltip
+                            :text="t(h.in_recovery ? 'hot.roleReplica' : 'hot.rolePrimary')"
+                            location="bottom"
+                          >
                             <template #activator="{ props: tp }">
-                              <v-icon v-bind="tp" size="small" :color="h.in_recovery ? undefined : 'primary'">
+                              <v-icon
+                                v-bind="tp"
+                                size="small"
+                                :color="h.in_recovery ? undefined : 'primary'"
+                              >
                                 {{ h.in_recovery ? 'mdi-database-sync-outline' : 'mdi-database' }}
                               </v-icon>
                             </template>
@@ -344,20 +357,30 @@ const title = computed(() => t(props.kind === 'table' ? 'hot.tablesTitle' : 'hot
           <template v-else>
             <v-tooltip :text="t('hot.tail.hint')" location="bottom" max-width="440">
               <template #activator="{ props: tp }">
-                <span v-bind="tp" class="text-caption text-medium-emphasis d-inline-flex align-center ga-1">
+                <span
+                  v-bind="tp"
+                  class="text-caption text-medium-emphasis d-inline-flex align-center ga-1"
+                >
                   <v-icon size="small">mdi-chart-histogram</v-icon>
-                  {{ t('hot.tail.summary', {
-                    count: tail.count,
-                    sum: fmtCompact(tail.sum),
-                    median: fmtCompact(tailMedian),
-                    p90: fmtCompact(tailP90),
-                    max: fmtCompact(tail.max),
-                  }) }}
+                  {{
+                    t('hot.tail.summary', {
+                      count: tail.count,
+                      sum: fmtCompact(tail.sum),
+                      median: fmtCompact(tailMedian),
+                      p90: fmtCompact(tailP90),
+                      max: fmtCompact(tail.max),
+                    })
+                  }}
                 </span>
               </template>
             </v-tooltip>
             <span class="tail-bars" aria-hidden="true">
-              <v-tooltip v-for="b in tailBars" :key="b.pct" :text="`P${b.pct}: ${fmtCompact(b.value)}`" location="top">
+              <v-tooltip
+                v-for="b in tailBars"
+                :key="b.pct"
+                :text="`P${b.pct}: ${fmtCompact(b.value)}`"
+                location="top"
+              >
                 <template #activator="{ props: tp }">
                   <span v-bind="tp" class="tail-bar" :style="{ height: b.height + 'px' }" />
                 </template>
@@ -366,7 +389,9 @@ const title = computed(() => t(props.kind === 'table' ? 'hot.tablesTitle' : 'hot
           </template>
         </div>
       </template>
-      <div v-else-if="report && !measured" class="text-medium-emphasis">{{ t('hot.warmingUp') }}</div>
+      <div v-else-if="report && !measured" class="text-medium-emphasis">
+        {{ t('hot.warmingUp') }}
+      </div>
       <div v-else-if="!loading" class="text-medium-emphasis">{{ t('hot.noSnapshots') }}</div>
       <v-progress-linear v-else indeterminate />
     </v-card-text>

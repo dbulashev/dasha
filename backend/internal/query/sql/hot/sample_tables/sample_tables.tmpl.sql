@@ -1,9 +1,7 @@
--- Raw cumulative activity counters per user table, one row per rollup target.
--- A hash-partition leaf is folded into its parent (climb pg_inherits while the
--- parent is hash-partitioned; range/list and plain tables stay one row): hash
--- ranks are noise, and one anchor per parent beats thousands per leaf.
--- part_sig fingerprints the summed leaf set — the daemon skips the interval when
--- it changes, which a counter-regression check misses when other partitions grow.
+-- A hash-partition leaf is folded into its parent; range/list and plain tables
+-- stay one row.
+-- part_sig fingerprints the summed leaf set: the daemon skips the interval when it
+-- changes, which a counter-regression check misses when other partitions grow.
 WITH RECURSIVE climb AS (
     SELECT inh.inhrelid AS leaf, inh.inhparent AS cur, 1 AS lvl
     FROM pg_inherits inh
@@ -51,8 +49,7 @@ FROM pg_stat_user_tables s
         SELECT stats_reset FROM pg_stat_database WHERE datname = current_database()
     ) d
 WHERE
-    -- NULLs (the daemon's full sweep) match everything; the live-percentile
-    -- endpoint narrows to a single object by its ROLLUP TARGET name.
+    -- NULLs match everything; a single object is addressed by its rollup target name.
     ($1::text IS NULL OR COALESCE(rn.nspname, s.schemaname) = $1)
     AND ($2::text IS NULL OR COALESCE(rc.relname, s.relname) = $2)
 GROUP BY COALESCE(rn.nspname, s.schemaname), COALESCE(rc.relname, s.relname), d.stats_reset

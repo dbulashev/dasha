@@ -1,7 +1,7 @@
 import { ref, onBeforeUnmount } from 'vue'
 
 interface UseAutoRefreshOptions {
-  // Static interval in ms, or a getter for reactive intervals (e.g. () => intervalSec.value * 1000).
+  // Fixed ms, or a getter for a reactive interval.
   pollInterval?: number | (() => number)
   maxDuration?: number
   onTick: () => void
@@ -49,7 +49,7 @@ export function useAutoRefresh(options: UseAutoRefreshOptions) {
     }, 1000)
   }
 
-  // Restart the poll timer with the current interval (callable from a watcher when interval changes).
+  // Picks up the current interval; call it when the interval changes.
   function restart() {
     if (active.value) start()
   }
@@ -57,12 +57,22 @@ export function useAutoRefresh(options: UseAutoRefreshOptions) {
   function stop() {
     active.value = false
     remaining.value = 0
-    if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
-    if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null }
+    if (pollTimer) {
+      clearInterval(pollTimer)
+      pollTimer = null
+    }
+    if (countdownTimer) {
+      clearInterval(countdownTimer)
+      countdownTimer = null
+    }
   }
 
   function toggle() {
-    if (active.value) { stop() } else { start() }
+    if (active.value) {
+      stop()
+    } else {
+      start()
+    }
   }
 
   onBeforeUnmount(stop)

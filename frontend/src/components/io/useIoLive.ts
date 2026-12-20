@@ -20,8 +20,7 @@ function sameEpoch(a: IOSnapshot, b: IOSnapshot): boolean {
   return (a.stats_reset ?? null) === (b.stats_reset ?? null)
 }
 
-// Live mode: polls one host and reports the difference between the last two
-// slices, the way top and pgcenter do.
+// Live mode: polls one host and reports the difference between the last two slices.
 export function useIoLive(source: {
   clusterName: Ref<string | null>
   hostName: Ref<string | null>

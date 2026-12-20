@@ -1,4 +1,3 @@
--- Tables on neither side of any foreign key.
 SELECT
     n.nspname AS schema_name,
     c.relname AS object_name

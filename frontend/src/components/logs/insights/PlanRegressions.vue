@@ -3,10 +3,20 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { getLogsPlansCompare } from '@/api/gen/default/default'
-import type { GetLogsPlansCompareServiceType, LogPlanComparison, LogPlanRegression } from '@/api/models'
+import type {
+  GetLogsPlansCompareServiceType,
+  LogPlanComparison,
+  LogPlanRegression,
+} from '@/api/models'
 import { ApiError, assertOk } from '@/utils/api'
 import { getErrorMessage } from '@/utils/error'
-import { fmtCompact, fmtDateTime, toDateTimeInput, fromDateTimeInput, withZoneLabel } from '@/utils/format'
+import {
+  fmtCompact,
+  fmtDateTime,
+  toDateTimeInput,
+  fromDateTimeInput,
+  withZoneLabel,
+} from '@/utils/format'
 import SqlDialog from '@/components/queries/SqlDialog.vue'
 import RegressionCard from './RegressionCard.vue'
 
@@ -72,9 +82,15 @@ function baselineWindow(): { from: string; to: string } | null {
     case 'previous':
       return { from: new Date(from - (to - from)).toISOString(), to: new Date(from).toISOString() }
     case '24h':
-      return { from: new Date(from - DAY_MS).toISOString(), to: new Date(to - DAY_MS).toISOString() }
+      return {
+        from: new Date(from - DAY_MS).toISOString(),
+        to: new Date(to - DAY_MS).toISOString(),
+      }
     case '7d':
-      return { from: new Date(from - 7 * DAY_MS).toISOString(), to: new Date(to - 7 * DAY_MS).toISOString() }
+      return {
+        from: new Date(from - 7 * DAY_MS).toISOString(),
+        to: new Date(to - 7 * DAY_MS).toISOString(),
+      }
     case 'custom': {
       const cf = fromDateTimeInput(customFrom.value)
       const ct = fromDateTimeInput(customTo.value)
@@ -149,8 +165,6 @@ function setCustomDefaults() {
   customTo.value = toDateTimeInput(new Date(w.to))
 }
 
-// The baseline lives in the URL, so a link opens the page on the comparison it
-// was shared for, and runs it.
 function syncQuery() {
   const rest = { ...route.query }
   delete rest.baseline
@@ -250,33 +264,46 @@ function showSql(r: LogPlanRegression) {
         {{ t('logs.error.rateLimited', { seconds: rateLimitSeconds }) }}
       </v-alert>
 
-      <v-alert v-if="errorMsg" type="error" variant="tonal" class="mt-3" closable @click:close="errorMsg = ''">
+      <v-alert
+        v-if="errorMsg"
+        type="error"
+        variant="tonal"
+        class="mt-3"
+        closable
+        @click:close="errorMsg = ''"
+      >
         {{ errorMsg }}
       </v-alert>
 
       <template v-if="result">
-        <v-alert v-if="result.partial" type="warning" variant="tonal" density="compact" class="mt-3">
-          {{ t('logs.insights.compare.partial') }}
-        </v-alert>
-
-        <div class="text-caption text-medium-emphasis mt-3">
-          {{ t('logs.insights.compare.current') }}:
-          {{ fmtDateTime(result.current.from) }} — {{ fmtDateTime(result.current.to) }}
-          ({{ t('logs.insights.compare.plans', { n: fmtCompact(result.current.summary.plans.parsed) }) }})
-          <template v-if="result.baseline">
-            · {{ t('logs.insights.compare.baseline') }}:
-            {{ fmtDateTime(result.baseline.from) }} — {{ fmtDateTime(result.baseline.to) }}
-            ({{ t('logs.insights.compare.plans', { n: fmtCompact(result.baseline.summary.plans.parsed) }) }})
-          </template>
-        </div>
-
         <v-alert
-          v-if="!result.baseline"
-          type="info"
+          v-if="result.partial"
+          type="warning"
           variant="tonal"
           density="compact"
           class="mt-3"
         >
+          {{ t('logs.insights.compare.partial') }}
+        </v-alert>
+
+        <div class="text-caption text-medium-emphasis mt-3">
+          {{ t('logs.insights.compare.current') }}: {{ fmtDateTime(result.current.from) }} —
+          {{ fmtDateTime(result.current.to) }} ({{
+            t('logs.insights.compare.plans', {
+              n: fmtCompact(result.current.summary.plans.parsed),
+            })
+          }})
+          <template v-if="result.baseline">
+            · {{ t('logs.insights.compare.baseline') }}: {{ fmtDateTime(result.baseline.from) }} —
+            {{ fmtDateTime(result.baseline.to) }} ({{
+              t('logs.insights.compare.plans', {
+                n: fmtCompact(result.baseline.summary.plans.parsed),
+              })
+            }})
+          </template>
+        </div>
+
+        <v-alert v-if="!result.baseline" type="info" variant="tonal" density="compact" class="mt-3">
           {{ t('logs.insights.compare.noCurrentPlans') }}
         </v-alert>
 
@@ -299,4 +326,3 @@ function showSql(r: LogPlanRegression) {
     <SqlDialog v-model="sqlDialog" :query-id="sqlQueryId" :sql="sqlText" />
   </v-card>
 </template>
-
