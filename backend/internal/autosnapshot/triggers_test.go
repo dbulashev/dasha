@@ -73,7 +73,7 @@ func TestSpikeCoverageRejectsFlapping(t *testing.T) {
 	// above the threshold — coverage has to keep this from firing.
 	state, _ := feedSpike([]int{14, 8, 12, 9, 11, 8}, 30*time.Second, 2*time.Minute)
 
-	if got := state.spikeCoverage(30*time.Second); got >= minSpikeCoverage {
+	if got := state.spikeCoverage(30 * time.Second); got >= minSpikeCoverage {
 		t.Fatalf("coverage = %v, want < %v", got, minSpikeCoverage)
 	}
 }
@@ -151,7 +151,7 @@ func TestAdvanceSpikeStartsOnlyOnHighProbe(t *testing.T) {
 		t.Fatalf("step = %d, want spikeForming", step)
 	}
 
-	if got := state.spikeCoverage(30*time.Second); got != 1 {
+	if got := state.spikeCoverage(30 * time.Second); got != 1 {
 		t.Fatalf("coverage = %v, want 1", got)
 	}
 
