@@ -37,31 +37,26 @@ type CaptureRequest struct {
 	Cluster  string
 	Instance string
 
-	// Database is a preference only: the snapshot records the database the
-	// statistics were actually read through (Captured.Database).
+	// Preference only; the snapshot records Captured.Database.
 	Database string
 
 	Reason         string
 	TriggerContext map[string]any
-	Locks          *LockProbe // nil — no lock probes
+	Locks          *LockProbe // nil: no lock probes
 }
 
 type Captured struct {
 	ID        uuid.UUID
 	CreatedAt time.Time
 
-	// Database is the provenance. It is set as soon as it is known, including
-	// when CreateSnapshot fails, so the daemon can attribute its error event.
+	// Set even when CreateSnapshot fails, so the daemon can attribute its error event.
 	Database string
 }
 
-// ErrEmptyReport: no readable extension anywhere on the host. Storing such a
-// snapshot would only fill the selector with entries that explain nothing.
 var ErrEmptyReport = errors.New("empty report: no query-statistics extension is readable in any database of the host")
 
-// Capturer stores one instance-wide pgss snapshot for a host. pg_stat_statements
-// holds the same instance-wide rows in every database that has the extension,
-// so what varies is only the database it could be read through.
+// pgss rows are instance-wide and the same in every database with the extension;
+// only the database they are read through varies.
 type Capturer struct {
 	repo   CaptureRepo
 	store  CaptureStore
@@ -84,8 +79,7 @@ func (c *Capturer) Capture(ctx context.Context, req CaptureRequest) (Captured, e
 		return out, ErrEmptyReport
 	}
 
-	// Recorded, not guessed: falling back to the requested database would label
-	// the snapshot with numbers it did not come from.
+	// Recorded, not guessed: the requested database may not be where the numbers came from.
 	provenance, err := c.repo.PgssDatabase(ctx, req.Cluster, req.Instance, req.Database)
 	if err != nil {
 		return out, fmt.Errorf("pgss database: %w", err)
@@ -132,8 +126,6 @@ type ConfigReader interface {
 	GetAutosnapshotConfig(ctx context.Context) (Config, error)
 }
 
-// ManualCapturer is the on-demand snapshot: lock probes, when asked for, use
-// the configured probe settings.
 type ManualCapturer struct {
 	capturer *Capturer
 	cfg      ConfigReader

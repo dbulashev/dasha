@@ -14,30 +14,24 @@ const (
 	maxPlanGroups     = 100
 )
 
-// PlansQuery reads the plans of a window, of one statement when QueryID is set.
 type PlansQuery struct {
 	Cluster    string
 	Stream     string
 	From, To   time.Time
 	QueryID    int64
 	HasQueryID bool
-	// QueryIDs keeps the plans of these statements and drops the rest. Unlike
-	// QueryID it never reaches the store: a set of identifiers is not a filter
-	// any of them runs.
+	// Unlike QueryID it never reaches the store: an ID set is not a filter any
+	// of them runs.
 	QueryIDs []int64
-	// Database keeps the plans of one database and drops the rest: databases
-	// cloned from one template share the relation OIDs a statement identifier is
-	// built from, so the identifier alone does not tell them apart.
+	// Databases cloned from one template share the relation OIDs a statement ID
+	// is built from, so the ID alone does not tell them apart.
 	Database string
 	Host     string
 	// Limit caps the groups the answer carries; the snapshot keeps them all.
 	Limit int
 }
 
-// Plans reads a window for auto_explain records alone. The store is asked to
-// narrow the read — plans are rare among ordinary log lines, and an unnarrowed
-// scan spends its budget on everything else — but what it returns is filtered
-// again here: a push-down may only narrow.
+// What the store returns is filtered again here: a push-down may only narrow.
 func (s *service) Plans(ctx context.Context, q PlansQuery) (ScanResult, error) {
 	if !s.insights.IsEnabled() {
 		return ScanResult{}, ErrDisabled
@@ -80,9 +74,7 @@ func validatePlansWindow(b binding, q PlansQuery) error {
 	return validateQueryIDRole(b, q)
 }
 
-// validateQueryIDRole refuses a request for named statements on a stream that
-// carries no query_id: a scan of the whole window would only come back empty.
-// GET /api/logs/check lists the role as missing.
+// Without query_id a scan of the whole window would only come back empty.
 func validateQueryIDRole(b binding, q PlansQuery) error {
 	if (q.HasQueryID || len(q.QueryIDs) > 0) && b.fields.QueryID == "" {
 		return fmt.Errorf("%w: stream %q carries no query_id", ErrInvalid, q.Stream)
@@ -91,10 +83,8 @@ func validateQueryIDRole(b binding, q PlansQuery) error {
 	return nil
 }
 
-// scanPlans reads one window for auto_explain records. It answers with the
-// summary carrying the top groups and, beside it, the whole ranking for the
-// snapshot. logging comes from the caller: the levels narrow the read, and a
-// comparison reads two windows off one diagnosis.
+// Returns the top groups in the summary and the whole ranking for the snapshot.
+// logging comes from the caller: a comparison reads two windows off one diagnosis.
 func (s *service) scanPlans(
 	ctx context.Context,
 	b binding,
@@ -176,9 +166,7 @@ func (s *service) scanPlans(
 	return res, ranked, nil
 }
 
-// wantedPlan decides which detected records a scan keeps. The push-down may
-// have let more through than was asked for, and a set of identifiers is not
-// pushed down at all.
+// The push-down may let more through, and an ID set is not pushed down at all.
 func wantedPlan(q PlansQuery) func(insights.PlanRecord) bool {
 	switch {
 	case q.HasQueryID:
@@ -203,10 +191,7 @@ func wantedPlan(q PlansQuery) func(insights.PlanRecord) bool {
 	}
 }
 
-// planFilter is what the store is asked to execute, in falling order of
-// reliability: the severity auto_explain logs with, then the statement id, then
-// the word of a plan record. The provider drops whatever it cannot run. An
-// unread level narrows nothing: a guess would answer empty on a cluster that
+// An unread level narrows nothing: a guess would answer empty on a cluster that
 // logs plans at another level.
 func planFilter(q PlansQuery, levels []string, fm source.FieldMap) source.Filter {
 	f := source.Filter{ //nolint:exhaustruct

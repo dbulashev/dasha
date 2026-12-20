@@ -12,17 +12,12 @@ import (
 	"github.com/dbulashev/dasha/internal/telemetry"
 )
 
-// processHotSnapshots runs one hot-objects sweep: every cluster×database whose
-// cron schedule has fired since its last capture gets a fresh delta snapshot.
-// Runs on the leader inside the daemon loop.
 func (d *Daemon) processHotSnapshots(ctx context.Context, cfg Config) {
 	if !cfg.HotEnabled {
 		return
 	}
 
-	// A 5-field cron covers both shapes users need: a fixed time of day
-	// ("0 3 * * *") and a frequency ("*/30 * * * *"). An unparsable value
-	// falls back to daily rather than silently disabling the capture.
+	// An unparsable value falls back to daily rather than silently disabling the capture.
 	sched, err := cronsched.Parse(cfg.HotSchedule)
 	if err != nil {
 		d.logger.Warn("hot: invalid schedule, falling back to daily",
@@ -62,8 +57,6 @@ func (d *Daemon) processHotSnapshots(ctx context.Context, cfg Config) {
 	}
 }
 
-// takeHotSnapshotSafe bounds one capture with the per-host budget and recovers
-// panics, mirroring processClusterSafe.
 func (d *Daemon) takeHotSnapshotSafe(ctx context.Context, cfg Config, cl config.Cluster, database string) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -116,9 +109,7 @@ func (d *Daemon) takeHotSnapshot(ctx context.Context, cfg Config, cl config.Clus
 
 		anchors, err := d.store.GetHotAnchors(ctx, clusterName, host, database)
 		if err != nil {
-			// Without the baseline the host cannot contribute deltas, and
-			// overwriting its anchors would silently shorten the next window —
-			// treat it as missing and leave the anchors alone.
+			// Overwriting the anchors would silently shorten the next window.
 			d.logger.Warn("hot: read anchors failed",
 				zap.String("cluster", clusterName), zap.String("host", host), zap.Error(err))
 			missing = append(missing, host)
@@ -154,9 +145,7 @@ func (d *Daemon) takeHotSnapshot(ctx context.Context, cfg Config, cl config.Clus
 
 	snap := hotobjects.BuildSnapshot(clusterName, database, capturedAt, inputs, missing, cfg.HotTopN)
 
-	// The snapshot and every host's anchor advance commit together: on failure
-	// nothing is stored and the next tick retries from the same baseline, so no
-	// interval is lost or (via a stored snapshot with stale anchors) counted twice.
+	// Snapshot and anchors commit together, so a failure loses or double-counts no interval.
 	anchors := make(map[string][]hotobjects.AnchorRow, len(inputs))
 	for _, in := range inputs {
 		anchors[in.Sample.Instance] = hotobjects.AdvanceQuiet(in, capturedAt)
@@ -180,8 +169,7 @@ func (d *Daemon) takeHotSnapshot(ctx context.Context, cfg Config, cl config.Clus
 		zap.Int("top_entries", len(snap.Top)))
 }
 
-// attachPrevWindows fills each input's PrevWindow. A failed read skips the
-// capture: building without it would restart every host's observation count.
+// A failed read skips the capture: without it every host's observation count restarts.
 func (d *Daemon) attachPrevWindows(
 	ctx context.Context,
 	cfg Config,
@@ -213,9 +201,7 @@ func (d *Daemon) attachPrevWindows(
 	return true
 }
 
-// maybeRunHotRetention drops hot-objects partitions older than
-// cfg.HotRetentionDays. Age-based and independent from the size-based pgss
-// retention; runs at most once per retentionInterval.
+// Age-based, independent from the size-based pgss retention.
 func (d *Daemon) maybeRunHotRetention(ctx context.Context, cfg Config) {
 	if cfg.HotRetentionDays <= 0 {
 		return

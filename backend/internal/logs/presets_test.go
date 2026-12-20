@@ -65,9 +65,7 @@ func TestMatchPreset(t *testing.T) {
 	}
 }
 
-// presetRecords are the messages PostgreSQL writes for what each preset is
-// meant to find. A preset word missing from one of them would drop that record
-// in the store before Dasha ever sees it.
+// A preset word missing from one of these would drop the record in the store.
 var presetRecords = map[string][]string{
 	"slow": {
 		"duration: 1500.123 ms  statement: SELECT pg_sleep(1.5)",
@@ -142,8 +140,7 @@ func TestPresetWordsFindTheirRecords(t *testing.T) {
 	}
 }
 
-// holdsWord splits text the way the stores tokenize it: letters, digits and
-// the underscore make a word.
+// Tokenizes the way the stores do.
 func holdsWord(text, w string) bool {
 	tokens := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_'

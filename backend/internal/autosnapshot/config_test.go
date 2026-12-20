@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// validDefaults returns a TriggerDefaults that passes validation, used as the
-// merge baseline in tests.
 func validDefaults() TriggerDefaults {
 	return TriggerDefaults{
 		ActivitySpike: ActivitySpikeTrigger{

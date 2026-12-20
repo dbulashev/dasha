@@ -16,8 +16,7 @@ type lockRowJSON struct {
 	FE int64  `json:"fe"`
 }
 
-// InsertLockSnapshot stores one host's raw cumulative pg_stat_lock slice. The
-// previous snapshot is the baseline, so a failed write costs one interval.
+// The previous snapshot is the baseline, so a failed write costs one interval.
 func (s *Storage) InsertLockSnapshot(
 	ctx context.Context,
 	clusterName, instance string,
@@ -51,9 +50,8 @@ func (s *Storage) InsertLockSnapshot(
 	return nil
 }
 
-// GetLockSnapshotMetas returns the headers of one host's captures covering
-// [from, to], preceded by the last one before from — the baseline of the first
-// interval inside the window.
+// Covers [from, to] plus the last capture before from, the baseline of the first
+// interval.
 func (s *Storage) GetLockSnapshotMetas(
 	ctx context.Context,
 	clusterName, instance string,
@@ -96,8 +94,7 @@ func (s *Storage) GetLockSnapshotMetas(
 	return ret, rows.Err()
 }
 
-// GetLockSnapshotsAt loads the bodies of the named captures. The bounds go
-// alongside the list so the planner can prune partitions.
+// The bounds go alongside the list so the planner can prune partitions.
 func (s *Storage) GetLockSnapshotsAt(
 	ctx context.Context,
 	clusterName, instance string,
@@ -151,8 +148,7 @@ func (s *Storage) GetLockSnapshotsAt(
 	return ret, rows.Err()
 }
 
-// LockSnapshotRange reports the oldest and newest stored capture of one host;
-// both are nil when the host has never been captured.
+// Both are nil when the host has never been captured.
 func (s *Storage) LockSnapshotRange(
 	ctx context.Context,
 	clusterName, instance string,

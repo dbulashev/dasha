@@ -50,7 +50,7 @@ func TestBuildBaseline_MedianPerBucket(t *testing.T) {
 func TestBuildBaseline_NotEnoughHistory(t *testing.T) {
 	points := []SeriesPoint{{Time: sun00, Value: 50}}
 
-	b := BuildBaseline(points, 100) // require far more than we have
+	b := BuildBaseline(points, 100)
 	if b.Enough {
 		t.Error("baseline should not be Enough below minPoints")
 	}

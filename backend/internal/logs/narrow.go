@@ -8,8 +8,8 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/source"
 )
 
-// What a scan asked the log store to filter on. Without it an empty answer
-// cannot be told apart from a store that dropped the records itself.
+// Without these an empty answer cannot be told apart from a store that dropped
+// the records itself.
 const (
 	NarrowedSeverity = "severity"
 	NarrowedHost     = "host"
@@ -19,12 +19,9 @@ const (
 	NarrowedUser     = "user"
 )
 
-// narrowTimeout bounds what the provider spends deciding what it can filter
-// itself: the metadata call of a store must not eat the budget of the scan.
+// The metadata call of a store must not eat the budget of the scan.
 const narrowTimeout = 5 * time.Second
 
-// narrow asks the provider which parts of the filter it runs itself, on a
-// budget of its own.
 func narrow(ctx context.Context, p source.Provider, params source.StreamParams) source.Narrowed {
 	ctx, cancel := context.WithTimeout(ctx, narrowTimeout)
 	defer cancel()

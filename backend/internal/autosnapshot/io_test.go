@@ -115,8 +115,7 @@ func TestTakeIOSnapshotStores(t *testing.T) {
 	}
 }
 
-// A host below PG 16 is a deployment fact, not a failure: it must not warn on
-// every tick forever.
+// A host below PG 16 must not warn on every tick.
 func TestTakeIOSnapshotSkipsUnsupportedVersionQuietly(t *testing.T) {
 	t.Parallel()
 
@@ -235,8 +234,7 @@ func TestTakeLockSnapshotSkipsUnsupportedVersionQuietly(t *testing.T) {
 	}
 }
 
-// The two captures of a tick are independent: a failed pg_stat_io sample must
-// not cost the pg_stat_lock one.
+// A failed pg_stat_io sample must not cost the pg_stat_lock one.
 func TestProcessIOSnapshotsTakesLockSnapshotWhenIOFails(t *testing.T) {
 	t.Parallel()
 
@@ -255,8 +253,6 @@ func TestProcessIOSnapshotsTakesLockSnapshotWhenIOFails(t *testing.T) {
 	}
 }
 
-// A host that spent the whole budget on the first capture would only burn a
-// second one.
 func TestProcessIOSnapshotsSkipsLockSnapshotOfAnUnreachableHost(t *testing.T) {
 	t.Parallel()
 

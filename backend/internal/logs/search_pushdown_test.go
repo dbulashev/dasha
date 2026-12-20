@@ -197,8 +197,8 @@ func wordsQuery() SearchQuery {
 	return q
 }
 
-// The store runs the words; a record it returns is not checked again, so the
-// fake, which filters nothing, hands back every record.
+// A record the store returns is not checked again, so the fake hands back
+// everything.
 func TestSearchInWordsLetsTheStoreMatch(t *testing.T) {
 	t.Parallel()
 
@@ -346,9 +346,8 @@ func TestSearchInWordsKeepsTheSkipOfThePresetText(t *testing.T) {
 	}
 }
 
-// The checkpoint preset holds "point", which no checkpoint record holds as a
-// whole word: in words mode it stays a substring Dasha checks, beside the
-// preset words and the terms of the rest.
+// "point" is no whole word of any checkpoint record, so in words mode it stays
+// a substring Dasha checks.
 func TestSearchInWordsKeepsThePresetTextASubstring(t *testing.T) {
 	t.Parallel()
 

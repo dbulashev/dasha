@@ -122,8 +122,7 @@ var (
 	nameAltRe    = regexp.MustCompile(`^([^(]*)\(([^)]*)\)(.*)$`)
 )
 
-// templateMetrics lists the metric names a template reads, expanding a single
-// `prefix(a|b)suffix` group in a __name__ regex.
+// Expands a single `prefix(a|b)suffix` group in a __name__ regex.
 func templateMetrics(tpl string) []string {
 	var out []string
 

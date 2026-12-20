@@ -22,29 +22,23 @@ var testWindow = struct{ from, to time.Time }{
 	to:   time.Date(2026, 9, 5, 11, 0, 0, 0, time.UTC),
 }
 
-// fakeProvider replays a fixed record list. It pushes no filter down, which the
-// source contract allows: a provider may only narrow, never filter completely.
+// Pushes no filter down: a provider may only narrow, never filter completely.
 type fakeProvider struct {
 	fields  source.FieldMap
 	records []source.Record
-	// err ends the stream after the records have been handed out.
+	// Ends the stream after the records have been handed out.
 	err error
-	// hang waits for the context instead of returning, so the service's own
-	// timeout is what ends the read.
-	hang bool
-	// check is what Check answers with.
+	// Waits for the context, so the service's own timeout ends the read.
+	hang  bool
 	check source.CheckResult
-	// narrow drops the filter parts this store cannot run; nil keeps them all.
+	// Drops the filter parts this store cannot run; nil keeps them all.
 	narrow func(source.Filter) source.Filter
-	// textSkip is what Narrow reports when the input held substrings.
+	// Reported by Narrow when the input held substrings.
 	textSkip source.TextSkip
-	// narrowed is what each Narrow call was asked to run.
 	narrowed []source.Filter
-	// streamed is what each read was handed.
 	streamed []source.Filter
-	// filter is what the last read was handed.
-	filter source.Filter
-	calls  int
+	filter   source.Filter // of the last read
+	calls    int
 }
 
 func (p *fakeProvider) Streams() []string { return []string{testStream} }
@@ -119,7 +113,6 @@ func testFieldMap(t *testing.T) source.FieldMap {
 	return fm
 }
 
-// record builds one log line; i drives the fields that filters select on.
 func record(i int, message string) source.Record {
 	ts := testWindow.from.Add(time.Duration(i) * time.Second)
 
@@ -233,7 +226,6 @@ func TestSearchEmitsNoTokenWhenTheLastPageIsExact(t *testing.T) {
 		t.Fatalf("got %d items, want 10", len(res.Items))
 	}
 
-	// A token here would hand the client a page that can only come back empty.
 	if res.NextPageToken != "" {
 		t.Errorf("NextPageToken = %q, want none", res.NextPageToken)
 	}

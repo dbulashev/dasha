@@ -68,8 +68,7 @@ func (d *Daemon) tickActivitySpike(
 
 	threshold := baseline * float64(100+t.ActiveThresholdPct) / 100.0
 
-	// Below the activity floor the spike rule is unreliable (a 2→3 jump is +50%);
-	// skip it and debug-log (throttled) rather than persist a trigger_event.
+	// Below the floor a percentage rule is unreliable (2→3 is +50%): debug-log, no trigger_event.
 	if baseline < float64(cfg.MinBaselineActive) {
 		state.resetSpike()
 		d.handleRecovery(ctx, cfg, t, cl, instance, database, state, now, count)
@@ -95,9 +94,8 @@ func (d *Daemon) tickActivitySpike(
 		return
 	case spikeStarted:
 		state.recoveryBelowSince = nil
-		// Freeze the recovery reference at the clean pre-spike threshold; capturing it
-		// at fire time (baseline already inflated by the spike) makes the drop fire
-		// mid-incident. Don't re-inflate it on a re-crossing within the same incident.
+		// Freeze the pre-spike threshold: at fire time the baseline is already inflated
+		// and the drop would fire mid-incident. Keep it on a re-crossing in the same incident.
 		if !state.inSpike {
 			state.spikeThreshold = threshold
 		}
@@ -107,8 +105,7 @@ func (d *Daemon) tickActivitySpike(
 		state.recoveryBelowSince = nil
 	}
 
-	// Sample blocked sessions while the spike forms, keeping only the running peak,
-	// so the snapshot can report it even if the trigger fires after the storm subsided.
+	// Keep the running peak so the snapshot reports it even if the storm subsided before firing.
 	if cfg.CaptureLocks {
 		if n, err := d.repo.GetBlockedSessionCount(ctx, string(cl.Name), instance, database); err == nil && n > 0 {
 			if state.lockPeak == nil || n > state.lockPeak.BlockedCount {
@@ -121,8 +118,7 @@ func (d *Daemon) tickActivitySpike(
 		return
 	}
 
-	// Dips are tolerated one at a time, but the spike must still dominate the
-	// candidate — otherwise load flapping around the threshold would qualify.
+	// Without this, load flapping around the threshold would qualify.
 	coverage := state.spikeCoverage()
 	if coverage < minSpikeCoverage {
 		return
@@ -152,8 +148,7 @@ func (d *Daemon) tickActivitySpike(
 	err = d.takeSnapshot(ctx, cfg, cl, instance, database, TriggerActivitySpike, "auto:activity_spike", trigCtx, state.lockPeak)
 	state.resetSpike()
 
-	// On failure don't advance incident state or enqueue a deferred follow-up;
-	// the spike retries on the next sustained crossing.
+	// On failure the spike retries on the next sustained crossing.
 	if err != nil {
 		return
 	}
@@ -172,10 +167,8 @@ func (d *Daemon) tickActivitySpike(
 	}
 }
 
-// handleRecovery takes one activity_drop snapshot once a host that was in a spike
-// stays below the FROZEN spike-onset threshold for t.RecoveryDuration. Judging
-// against the frozen (not live) threshold avoids a false "recovered" mid-spike,
-// since a sustained spike inflates the live moving-average threshold past the count.
+// Judged against the frozen threshold: a sustained spike inflates the live
+// moving average past the count and would report a false recovery.
 func (d *Daemon) handleRecovery(
 	ctx context.Context,
 	cfg Config,
@@ -226,7 +219,7 @@ func (d *Daemon) handleRecovery(
 	state.inSpike = false
 	state.recoveryBelowSince = nil
 
-	// Incident resolved — cancel the pending deferred (it only stays for spikes that never resolve).
+	// The deferred snapshot is only for spikes that never resolve.
 	if err := d.store.DeletePendingSnapshot(ctx, string(cl.Name), instance); err != nil {
 		d.logger.Warn("cancel pending deferred snapshot failed",
 			zap.String("cluster", string(cl.Name)),
@@ -300,14 +293,10 @@ func (d *Daemon) tickRoleChange(
 		"to_role":   to,
 	}
 
-	// Role change is a one-shot transition (lastInRecovery already advanced); a
-	// failure is recorded as an error event inside takeSnapshot.
+	// One-shot: lastInRecovery has already advanced, so there is no retry.
 	_ = d.takeSnapshot(ctx, cfg, cl, instance, database, TriggerRoleChange, "auto:role_change", trigCtx, nil)
 }
 
-// takeSnapshot captures a snapshot and records the outcome as a trigger event.
-// Debounce, the event and the post-snapshot stats reset belong to the trigger,
-// not to the snapshot, so they stay here rather than in Capturer.
 func (d *Daemon) takeSnapshot(
 	ctx context.Context,
 	cfg Config,
@@ -335,8 +324,7 @@ func (d *Daemon) takeSnapshot(
 		TriggerContext: trigCtx,
 	}
 
-	// Contention correlates with load, not role changes. Best-effort: a failed
-	// capture never fails the snapshot.
+	// Contention correlates with load, not role changes.
 	if cfg.CaptureLocks && trigType == TriggerActivitySpike {
 		req.Locks = &LockProbe{Count: cfg.LockProbeCount, Interval: cfg.LockProbeInterval, BackgroundPeak: bgPeak}
 	}
@@ -416,8 +404,6 @@ func (d *Daemon) debounced(key hostKey, maxFreq time.Duration) bool {
 	return d.nowUTC().Sub(last) < maxFreq
 }
 
-// belowBaselineDue reports whether enough time has passed since the last
-// below-baseline event for this host to record another (throttle window).
 func belowBaselineDue(state *hostState, now time.Time, every time.Duration) bool {
 	return state.lastBelowBaselineAt == nil || now.Sub(*state.lastBelowBaselineAt) >= every
 }
@@ -439,8 +425,6 @@ func trimSamples(samples []activitySample, cutoff time.Time) []activitySample {
 	return samples[i:]
 }
 
-// averageExcludingLast returns the moving average of all but the most recent
-// sample — used as the baseline against which the latest value is compared.
 func averageExcludingLast(samples []activitySample) float64 {
 	if len(samples) <= 1 {
 		return 0
@@ -484,9 +468,8 @@ func directionAllowed(allowed, actual Direction) bool {
 	return allowed == actual
 }
 
-// firstDatabase is only the preferred database to read pg_stat_statements
-// through; the repository falls back to any database of the host that holds the
-// extension, and the snapshot records which one that was.
+// Only preferred: the repository falls back to any database of the host with
+// the extension, and the snapshot records which one.
 func firstDatabase(cl config.Cluster) string {
 	if len(cl.Databases) == 0 {
 		return "postgres"

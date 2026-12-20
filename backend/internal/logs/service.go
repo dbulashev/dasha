@@ -1,6 +1,4 @@
-// Package logs orchestrates cluster log search on top of a log source: it
-// resolves the cluster to its source, applies Dasha-side filtering, masks
-// sensitive text, and optionally deduplicates messages.
+// Package logs searches cluster logs through a log source, masking sensitive text.
 package logs
 
 import (
@@ -27,24 +25,14 @@ import (
 
 const defaultPageSize = 100
 
-// Sentinel errors classified into HTTP status codes by the handler.
 var (
-	// ErrNotFound means the cluster name is unknown.
-	ErrNotFound = errors.New("cluster not found")
-	// ErrUnsupported means no log source is bound to the cluster, or the
-	// source does not serve the requested stream.
+	ErrNotFound    = errors.New("cluster not found")
 	ErrUnsupported = errors.New("logs not supported for this cluster")
-	// ErrInvalid means the request parameters failed validation.
-	ErrInvalid = errors.New("invalid log search parameters")
-	// ErrUpstream means the log source returned an error.
-	ErrUpstream = errors.New("log source error")
-	// ErrTimeout means the upstream read exceeded the configured timeout.
-	ErrTimeout = errors.New("log source timeout")
-	// ErrDisabled means the feature is switched off in the configuration.
-	ErrDisabled = errors.New("feature disabled")
-	// ErrNoStorage means the request needs the snapshot storage Dasha is not
-	// configured with.
-	ErrNoStorage = errors.New("storage not configured")
+	ErrInvalid     = errors.New("invalid log search parameters")
+	ErrUpstream    = errors.New("log source error")
+	ErrTimeout     = errors.New("log source timeout")
+	ErrDisabled    = errors.New("feature disabled")
+	ErrNoStorage   = errors.New("storage not configured")
 )
 
 // SearchQuery is a normalized log search request.
@@ -62,24 +50,20 @@ type SearchQuery struct {
 	Dedup      bool
 	PageSize   int
 	PageToken  string // non-dedup cursor only
-	// Preset is the id of the search preset the filters came from; it lets the
-	// store narrow by a word the preset text always holds.
+	// Id of the preset the filters came from; lets the store narrow by a word its text always holds.
 	Preset   string
 	TextMode TextMode // "" means TextModeSubstring
 }
 
-// TextMode is how Include matches the message.
 type TextMode string
 
 const (
-	// TextModeSubstring matches each include as a case-insensitive substring.
 	TextModeSubstring TextMode = "substring"
-	// TextModeWords splits includes on whitespace and lets the store match each
-	// word by its own rules; Dasha does not check them after reading.
+	// Dasha does not recheck words after reading.
 	TextModeWords TextMode = "words"
 )
 
-// Entry is a single result row (or a dedup group when Count > 0).
+// Entry is a dedup group when Count > 0.
 type Entry struct {
 	Timestamp time.Time
 	Severity  string
@@ -87,9 +71,8 @@ type Entry struct {
 	Text      string
 	Database  string
 	User      string
-	Fields    map[string]string // full masked message map
+	Fields    map[string]string
 
-	// Dedup-only fields.
 	Count     int
 	FirstSeen time.Time
 	LastSeen  time.Time
@@ -102,13 +85,9 @@ type SearchResult struct {
 	Dedup         bool
 	Partial       bool // max_scan reached -> results/counts are incomplete
 	Scanned       int
-	// NarrowedBy names what the store filtered on itself, see narrowedBy.
-	NarrowedBy []string
-	// TextMode is the mode the search ran in: words fall back to substring
-	// when the store cannot run them.
-	TextMode TextMode
-	// TextSkipped says why the message filter did not reach the store.
-	TextSkipped source.TextSkip
+	NarrowedBy    []string
+	TextMode      TextMode // words fall back to substring when the store cannot run them
+	TextSkipped   source.TextSkip
 }
 
 // CheckReport is the outcome of probing the source bound to a cluster.
@@ -123,26 +102,20 @@ type CheckReport struct {
 	Sample    map[string]string // masked
 }
 
-// Service searches cluster logs.
 type Service interface {
 	Search(ctx context.Context, q SearchQuery) (SearchResult, error)
-	// Check probes the source bound to a cluster.
 	Check(ctx context.Context, cluster, stream string) (CheckReport, error)
-	// SourceName is the name of the source bound to a cluster, empty when none.
+	// Empty when no source is bound.
 	SourceName(ctx context.Context, cluster string) string
-	// Insights classifies every record of a window and summarizes its plans.
 	Insights(ctx context.Context, q InsightsQuery) (ScanResult, error)
-	// Plans reads a window for auto_explain records alone.
+	// auto_explain records only.
 	Plans(ctx context.Context, q PlansQuery) (ScanResult, error)
-	// PlansForQueryIDs reads a window for the plans of the given statements. It
-	// backs the index advisor and is off unless index_advisor_evidence is set.
+	// Off unless index_advisor_evidence is set.
 	PlansForQueryIDs(
 		ctx context.Context, cluster, stream, database string, from, to time.Time, ids []int64,
 	) (insights.PlanWindow, error)
-	// Compare puts the plans of two windows side by side.
 	Compare(ctx context.Context, q CompareQuery) (CompareResult, error)
-	// Snapshot returns a stored scan; the three snapshot methods read the
-	// storage only, never the log source.
+	// The snapshot methods read the storage only, never the log source.
 	Snapshot(ctx context.Context, id uuid.UUID) (Scan, error)
 	SnapshotGroups(ctx context.Context, q GroupsQuery) (GroupPage, error)
 	SnapshotGroup(ctx context.Context, id uuid.UUID, ord int) (insights.PlanGroup, error)
@@ -162,8 +135,7 @@ type service struct {
 	pending   map[uuid.UUID]chan struct{}
 }
 
-// NewService builds the log search service. actor names the caller in the read
-// audit lines; it may be nil.
+// actor may be nil.
 func NewService(
 	clusters config.Clusters,
 	sources *source.Registry,
@@ -256,8 +228,7 @@ func (s *service) Search(ctx context.Context, q SearchQuery) (SearchResult, erro
 	return res, nil
 }
 
-// searchFilter is what a search asks the store to run. With pushdown off only
-// severity, host and query_id go down. In words mode the preset text goes as a
+// With pushdown off only severity, host and query_id go down. In words mode the preset text goes as a
 // substring: the checkpoint preset holds "point", which no checkpoint record
 // holds as a whole word.
 func (s *service) searchFilter(q SearchQuery, severities []string, pm presetMatch) source.Filter {
@@ -293,7 +264,6 @@ func (s *service) searchFilter(q SearchQuery, severities []string, pm presetMatc
 	return f
 }
 
-// terms splits includes on whitespace, dropping repeats.
 func terms(include []string) []string {
 	var out []string
 
@@ -308,8 +278,6 @@ func terms(include []string) []string {
 	return out
 }
 
-// Check probes the source bound to the cluster and masks the sample record it
-// brings back.
 func (s *service) Check(ctx context.Context, cluster, stream string) (CheckReport, error) {
 	b, err := s.resolve(ctx, cluster, stream)
 	if err != nil {
@@ -342,7 +310,6 @@ func (s *service) Check(ctx context.Context, cluster, stream string) (CheckRepor
 	return report, nil
 }
 
-// binding is a cluster resolved to the source and the stream serving it.
 type binding struct {
 	cluster    config.Cluster
 	provider   source.Provider
@@ -383,7 +350,6 @@ func (s *service) logRead(ctx context.Context, msg, cluster, sourceName, stream 
 	)
 }
 
-// SourceName resolves the log source serving a cluster.
 func (s *service) SourceName(ctx context.Context, cluster string) string {
 	c, ok := s.findCluster(ctx, cluster)
 	if !ok {
@@ -415,8 +381,7 @@ func (s *service) findCluster(ctx context.Context, name string) (config.Cluster,
 	return config.Cluster{}, false //nolint:exhaustruct
 }
 
-// validate checks time range, severities and host; returns the severities in
-// the casing the source stores them.
+// Returns the severities in the casing the source stores them.
 func (s *service) validate(cluster config.Cluster, fm source.FieldMap, q SearchQuery) ([]string, error) {
 	if err := validateWindow(cluster, q.From, q.To, q.Host); err != nil {
 		return nil, err
@@ -479,10 +444,8 @@ func hostInCluster(cluster config.Cluster, host string) bool {
 	return false
 }
 
-// searchPage collects up to PageSize matching records (cursor-based pagination).
-// Once the page is full it keeps scanning (without consuming) until the next
-// match or EOF, so NextPageToken is emitted only when more matches actually
-// exist — never a token that leads to an empty page.
+// Once the page is full it keeps scanning until the next match or EOF, so a
+// token never leads to an empty page.
 func (s *service) searchPage(
 	ctx context.Context,
 	b binding,
@@ -565,7 +528,6 @@ func (s *service) searchPage(
 	}, nil
 }
 
-// searchDedup scans up to MaxScan records and groups matches by normalized text.
 func (s *service) searchDedup(
 	ctx context.Context,
 	b binding,
@@ -616,8 +578,6 @@ func (s *service) searchDedup(
 			return SearchResult{}, err
 		}
 
-		// Surface the groups collected before the source gave up as a partial
-		// result instead of discarding them.
 		capped = true
 	}
 
@@ -643,10 +603,7 @@ func (s *service) searchDedup(
 	}, nil
 }
 
-// toEntry maps a raw record to an Entry, applying Dasha-side filters and masking.
-// It returns ok=false when the record fails the message/database/user filters.
-// Filters run against the raw values first so the map copy and masking happen
-// only for records that will actually be returned.
+// Filters run on raw values first so masking happens only for returned records.
 func (s *service) toEntry(
 	rec source.Record,
 	q SearchQuery,
@@ -709,8 +666,6 @@ func (s *service) toEntry(
 	}, true
 }
 
-// maskFields copies the record's fields, passing the free-text ones listed in
-// the field map through sanitize.SQL().
 func maskFields(fields map[string]string, fm source.FieldMap) map[string]string {
 	masked := make(map[string]string, len(fields))
 	maps.Copy(masked, fields)
@@ -724,10 +679,7 @@ func maskFields(fields map[string]string, fm source.FieldMap) map[string]string 
 	return masked
 }
 
-// classify converts a low-level stream error into a sentinel error. A cancelled
-// context due to the configured timeout maps to ErrTimeout, a client disconnect
-// to context.Canceled; everything else to ErrUpstream (message sanitized of any
-// embedded credentials).
+// ErrUpstream messages are sanitized of embedded credentials.
 func (s *service) classify(ctx context.Context, err error) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return ErrTimeout

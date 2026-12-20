@@ -27,8 +27,7 @@ func (f *fakeLeaderStorage) TryAcquireLeaderLock(context.Context) (*pgx.Conn, bo
 
 func (f *fakeLeaderStorage) UpdateLeaderHeartbeat(context.Context, string) error { return nil }
 
-// The leader gauge is process-wide, so the tests touching it do not run in
-// parallel.
+// The leader gauge is process-wide, so these tests do not run in parallel.
 
 func TestLeaderTelemetry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

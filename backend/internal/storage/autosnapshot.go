@@ -14,17 +14,14 @@ import (
 	"github.com/dbulashev/dasha/internal/autosnapshot"
 )
 
-// leaderLockKey is the key used for pg_try_advisory_lock across all autosnapshot daemons.
 const leaderLockKey int64 = 0x7461736a // "tasj"
 
-// dbtx is satisfied by both the pool and a transaction.
 type dbtx interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// GetAutosnapshotConfig returns the global auto-snapshot config.
 func (s *Storage) GetAutosnapshotConfig(ctx context.Context) (autosnapshot.Config, error) {
 	return getAutosnapshotConfig(ctx, s.pool, "")
 }
@@ -69,8 +66,7 @@ func (s *Storage) UpdateConfig(
 	return nil
 }
 
-// UpdateClusterOverride stores what fn returns as the cluster's override; an
-// empty result deletes the row. fn runs under FOR SHARE on the config row.
+// An empty result deletes the row. fn runs under FOR SHARE on the config row.
 func (s *Storage) UpdateClusterOverride(
 	ctx context.Context, clusterName, user string,
 	fn func(cfg autosnapshot.Config) (map[string]any, error),
@@ -240,7 +236,6 @@ func setAutosnapshotConfig(ctx context.Context, q dbtx, cfg autosnapshot.Config,
 	return nil
 }
 
-// GetClusterOverride returns the per-cluster override or an empty override if absent.
 func (s *Storage) GetClusterOverride(ctx context.Context, clusterName string) (autosnapshot.ClusterOverride, error) {
 	var (
 		result       autosnapshot.ClusterOverride
@@ -276,7 +271,7 @@ func (s *Storage) GetClusterOverride(ctx context.Context, clusterName string) (a
 	return result, nil
 }
 
-// setClusterOverride upserts per-cluster overrides. Empty map removes the row.
+// An empty map removes the row.
 func setClusterOverride(ctx context.Context, q dbtx, clusterName string, overrides map[string]any, updatedBy string) error {
 	if len(overrides) == 0 {
 		if _, err := q.Exec(ctx,
@@ -309,7 +304,6 @@ func setClusterOverride(ctx context.Context, q dbtx, clusterName string, overrid
 	return nil
 }
 
-// ListClusterOverrides returns all per-cluster overrides keyed by cluster name.
 func (s *Storage) ListClusterOverrides(ctx context.Context) (map[string]map[string]any, error) {
 	return listClusterOverrides(ctx, s.pool)
 }
@@ -348,7 +342,6 @@ func listClusterOverrides(ctx context.Context, q dbtx) (map[string]map[string]an
 	return result, rows.Err()
 }
 
-// InsertTriggerEvent records an event to the trigger_events table.
 func (s *Storage) InsertTriggerEvent(ctx context.Context, e autosnapshot.TriggerEvent) error {
 	if err := s.ensurePartitions(ctx, time.Now().UTC()); err != nil {
 		return err
@@ -374,9 +367,7 @@ func (s *Storage) InsertTriggerEvent(ctx context.Context, e autosnapshot.Trigger
 	return nil
 }
 
-// ListTriggerEvents returns events filtered by optional fields, paginated.
-// No total count is returned: the frontend pages with the project-standard
-// "hasMore = full page" heuristic, so a COUNT(*) per request is avoided.
+// No total count: the frontend pages by "full page means hasMore".
 func (s *Storage) ListTriggerEvents(ctx context.Context, f autosnapshot.TriggerEventFilter) ([]autosnapshot.TriggerEvent, error) {
 	var (
 		where  []string
@@ -472,8 +463,6 @@ func (s *Storage) ListTriggerEvents(ctx context.Context, f autosnapshot.TriggerE
 	return items, rows.Err()
 }
 
-// SummarizeTriggerEvents returns per-cluster snapshot/error counts (all retained
-// history), ordered by snapshot count desc — the summary tab's data source.
 func (s *Storage) SummarizeTriggerEvents(ctx context.Context) ([]autosnapshot.ClusterSummary, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT
@@ -504,8 +493,7 @@ func (s *Storage) SummarizeTriggerEvents(ctx context.Context) ([]autosnapshot.Cl
 	return out, rows.Err()
 }
 
-// EnqueuePendingSnapshot schedules a deferred snapshot for a host (one pending per
-// host — a newer spike replaces the old due time).
+// One pending per host: a newer spike replaces the old due time.
 func (s *Storage) EnqueuePendingSnapshot(ctx context.Context, p autosnapshot.PendingSnapshot, dueAt time.Time) error {
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO autosnapshot_pending (cluster_name, instance, database, due_at, reason)
@@ -521,8 +509,6 @@ func (s *Storage) EnqueuePendingSnapshot(ctx context.Context, p autosnapshot.Pen
 	return nil
 }
 
-// DeletePendingSnapshot cancels a host's pending deferred snapshot (used when the
-// spike resolved and the drop snapshot already captured the incident).
 func (s *Storage) DeletePendingSnapshot(ctx context.Context, clusterName, instance string) error {
 	_, err := s.pool.Exec(ctx,
 		`DELETE FROM autosnapshot_pending WHERE cluster_name = $1 AND instance = $2`,
@@ -535,8 +521,6 @@ func (s *Storage) DeletePendingSnapshot(ctx context.Context, clusterName, instan
 	return nil
 }
 
-// ClaimDuePendingSnapshots atomically removes and returns all pending snapshots
-// whose due_at has passed (DELETE ... RETURNING, so they are taken exactly once).
 func (s *Storage) ClaimDuePendingSnapshots(ctx context.Context) ([]autosnapshot.PendingSnapshot, error) {
 	rows, err := s.pool.Query(ctx, `
 		DELETE FROM autosnapshot_pending
@@ -561,8 +545,6 @@ func (s *Storage) ClaimDuePendingSnapshots(ctx context.Context) ([]autosnapshot.
 	return out, rows.Err()
 }
 
-// LastAutoSnapshotAt returns the timestamp of the latest auto snapshot per cluster,
-// used to enforce max_snapshot_frequency debounce across daemon restarts.
 func (s *Storage) LastAutoSnapshotAt(ctx context.Context) (map[string]time.Time, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT cluster_name, MAX(created_at)
@@ -593,8 +575,7 @@ func (s *Storage) LastAutoSnapshotAt(ctx context.Context) (map[string]time.Time,
 	return result, rows.Err()
 }
 
-// TryAcquireLeaderLock tries to take the cross-instance advisory lock.
-// Returns true on success. Must be held for the lifetime of the daemon.
+// The lock lives as long as the returned conn.
 func (s *Storage) TryAcquireLeaderLock(ctx context.Context) (*pgx.Conn, bool, error) {
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
@@ -617,7 +598,6 @@ func (s *Storage) TryAcquireLeaderLock(ctx context.Context) (*pgx.Conn, bool, er
 	return conn.Hijack(), true, nil
 }
 
-// UpdateLeaderHeartbeat writes the current leader identity and heartbeat time.
 func (s *Storage) UpdateLeaderHeartbeat(ctx context.Context, instanceID string) error {
 	_, err := s.pool.Exec(ctx,
 		`UPDATE autosnapshot_leader SET instance_id = $1, last_heartbeat = now() WHERE id = 1`,
@@ -630,7 +610,6 @@ func (s *Storage) UpdateLeaderHeartbeat(ctx context.Context, instanceID string) 
 	return nil
 }
 
-// GetLeaderInfo returns the current leader identity + liveness for UI.
 func (s *Storage) GetLeaderInfo(ctx context.Context) (autosnapshot.LeaderInfo, error) {
 	var (
 		info          autosnapshot.LeaderInfo
@@ -656,10 +635,9 @@ func (s *Storage) GetLeaderInfo(ctx context.Context) (autosnapshot.LeaderInfo, e
 	return info, nil
 }
 
-// PartitionSize is re-exported from autosnapshot to keep storage callers working.
 type PartitionSize = autosnapshot.PartitionSize
 
-// ComputePartitionSizes returns per-day totals across all partitioned tables, sorted oldest first.
+// Sorted oldest first.
 func (s *Storage) ComputePartitionSizes(ctx context.Context) ([]PartitionSize, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT substring(c.relname FROM '[0-9]+$') AS day_key,
@@ -700,9 +678,7 @@ func (s *Storage) ComputePartitionSizes(ctx context.Context) ([]PartitionSize, e
 	return out, rows.Err()
 }
 
-// DropDayPartitions drops all partitioned-table partitions for the given day
-// in one transaction and returns how many tables it dropped. A day left with
-// only some of its tables by a failed ensurePartitions counts those it has.
+// A day left partial by a failed ensurePartitions counts the tables it has.
 func (s *Storage) DropDayPartitions(ctx context.Context, day time.Time) (int, error) {
 	dayStr := day.Format("20060102")
 

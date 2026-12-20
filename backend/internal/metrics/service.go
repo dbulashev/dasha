@@ -13,9 +13,7 @@ import (
 	"github.com/dbulashev/dasha/internal/health"
 )
 
-// Service is the application-facing facade over the metrics data path. It is
-// nil when the feature is disabled; all methods are nil-safe enough that callers
-// gate on Enabled() before using the rest.
+// Nil when the feature is disabled; callers gate on Enabled() before the rest.
 type Service struct {
 	cfg      Config
 	matcher  *Matcher
@@ -30,15 +28,12 @@ type Service struct {
 	onFlightWait func() // test hook: called before awaiting another caller's refresh
 }
 
-// backend is everything bound to one datasource; its collector has its own
-// glue size and concurrency limit.
 type backend struct {
 	name      string
 	client    DatasourceClient
 	collector *Collector
 }
 
-// baseKey scopes a cached baseline to the datasource it was read from.
 type baseKey struct {
 	Datasource string
 	batchKey
@@ -49,15 +44,13 @@ type baselineEntry struct {
 	expires time.Time
 }
 
-// RawResult is CurrentRaw for one target of CurrentRawMany.
 type RawResult struct {
 	Raw     health.RawMetrics
 	Signals Signals
 	Err     error
 }
 
-// DatasourceError is a failed request to one datasource. Error() omits the
-// name: the text can reach the API, the datasource name must not.
+// Error() omits the datasource name: the text can reach the API, the name must not.
 type DatasourceError struct {
 	Datasource string
 	Err        error
@@ -67,10 +60,8 @@ func (e *DatasourceError) Error() string { return e.Err.Error() }
 
 func (e *DatasourceError) Unwrap() error { return e.Err }
 
-// NewService builds the facade from config. Returns (nil, nil) when disabled so
-// the DI container can hand callers a nil that still answers Enabled()==false.
-// meta is optional: when provided, discovered clusters absent from Targets are
-// auto-mapped from their discovery metadata. A nil logger is replaced with a no-op.
+// (nil, nil) when disabled: the nil still answers Enabled()==false. With meta,
+// discovered clusters absent from Targets are auto-mapped from discovery metadata.
 func NewService(cfg Config, meta MetadataProvider, logger *zap.Logger) (*Service, error) {
 	if !cfg.Enabled {
 		return nil, nil //nolint:nilnil
@@ -125,13 +116,10 @@ func newService(cfg Config, matcher *Matcher, clients map[string]DatasourceClien
 	return s
 }
 
-// Enabled reports whether the metrics path is active (nil-safe).
 func (s *Service) Enabled() bool {
 	return s != nil
 }
 
-// ValidateTarget runs label-matching diagnostics for a Dasha target and lists,
-// per matched role, the catalogued signals the datasource did not return.
 func (s *Service) ValidateTarget(ctx context.Context, cluster, instance string) (Diagnostics, error) {
 	b, err := s.backendFor(TargetRef{Cluster: cluster, Instance: instance})
 	if err != nil {
@@ -186,8 +174,8 @@ func (s *Service) ValidateTarget(ctx context.Context, cluster, instance string) 
 	return diag, nil
 }
 
-// conditionalSignals are absent in normal operation (no replicas, no table
-// above the dead-ratio cut), so their absence is not a collector gap.
+// Absent in normal operation (no replicas, no table above the dead-ratio cut),
+// so their absence is not a collector gap.
 var conditionalSignals = map[SignalKind]bool{
 	SigReplLagBytes:   true,
 	SigReplLagSeconds: true,
@@ -195,16 +183,13 @@ var conditionalSignals = map[SignalKind]bool{
 	SigAvgDeadRatio:   true,
 }
 
-// Shard is the part of a target list served by one datasource.
 type Shard struct {
 	Datasource string
 	Targets    []TargetRef
 }
 
-// Shards groups targets by datasource, default first, then by name; targets
-// keep their input order. It only resolves the targets locally, without
-// querying any datasource. Unmapped targets come back in the error map with
-// ErrTargetNotMapped.
+// Default datasource first, then by name; targets keep their input order.
+// Resolves locally, without querying any datasource.
 func (s *Service) Shards(targets []TargetRef) ([]Shard, map[TargetRef]error) {
 	byDS := make(map[string][]TargetRef)
 	errs := make(map[TargetRef]error)
@@ -231,21 +216,18 @@ func (s *Service) Shards(targets []TargetRef) ([]Shard, map[TargetRef]error) {
 	return shards, errs
 }
 
-// BindingStats counts clusters per datasource. A cluster whose instances sit
-// on several datasources counts once in each; Unmapped has no resolvable
-// instance, a cluster without instances included.
+// A cluster spread over several datasources counts once in each; Unmapped
+// counts clusters with no resolvable instance, clusters without instances included.
 type BindingStats struct {
 	Clusters map[string]int
 	Unmapped int
 }
 
-// Equal reports whether both stats hold the same counts.
 func (b BindingStats) Equal(o BindingStats) bool {
 	return b.Unmapped == o.Unmapped && maps.Equal(b.Clusters, o.Clusters)
 }
 
-// Bindings counts where the clusters' instances are served, every configured
-// datasource included. Like Shards, it does not query any datasource.
+// Does not query any datasource.
 func (s *Service) Bindings(clusters map[string][]string) BindingStats {
 	names := s.cfg.datasourceNames()
 	stats := BindingStats{Clusters: make(map[string]int, len(names)), Unmapped: 0}
@@ -286,8 +268,6 @@ func (s *Service) Bindings(clusters map[string][]string) BindingStats {
 	return stats
 }
 
-// backendFor resolves the datasource serving t. A binding to a datasource the
-// service does not know leaves the target unmapped.
 func (s *Service) backendFor(t TargetRef) (*backend, error) {
 	rt, err := s.matcher.Resolve(t.Cluster, t.Instance)
 	if err != nil {
@@ -305,7 +285,6 @@ func (s *Service) backendFor(t TargetRef) (*backend, error) {
 	return b, nil
 }
 
-// eachShard runs fn for every shard concurrently.
 func eachShard(shards []Shard, fn func(Shard)) {
 	var wg sync.WaitGroup
 
@@ -316,9 +295,7 @@ func eachShard(shards []Shard, fn func(Shard)) {
 	wg.Wait()
 }
 
-// wrapFailures wraps the shard's request failures in DatasourceError and logs
-// them once per shard. Unmapped and rebound targets are left as is; failures
-// caused by ctx ending are wrapped but not logged, the datasource is not at fault.
+// Failures caused by ctx ending are wrapped but not logged: the datasource is not at fault.
 func (s *Service) wrapFailures(ctx context.Context, ds string, errs map[TargetRef]error) {
 	var (
 		first error
@@ -349,20 +326,13 @@ func (s *Service) wrapFailures(ctx context.Context, ds string, errs map[TargetRe
 	}
 }
 
-// datasourceFailure reports whether err came from a datasource request rather
-// than from resolving the target.
 func datasourceFailure(err error) bool {
 	return !errors.Is(err, ErrTargetNotMapped) && !errors.Is(err, ErrTargetRebound)
 }
 
-// CurrentRaw returns the instant signals as health.RawMetrics with the
-// regression ratios (latency, seq-scan) folded in against their seasonal
-// baselines — for the rules engine / recommendations.
-// The signals themselves come back alongside so the caller can tell which inputs
-// the datasource actually carried: absent ones keep ToRawMetrics' neutral seeds
-// (a healthy-looking value), and only presence distinguishes those from a real
-// reading. An empty Have means the target resolved but no selector matched
-// anything (likely a label-scheme mismatch).
+// Latency and seq-scan regression ratios are folded in against seasonal baselines.
+// Absent signals keep ToRawMetrics' healthy-looking seeds, so only Signals tells
+// them from a real reading; an empty Have usually means a label-scheme mismatch.
 func (s *Service) CurrentRaw(ctx context.Context, cluster, instance string) (health.RawMetrics, Signals, error) {
 	t := TargetRef{Cluster: cluster, Instance: instance}
 	r := s.CurrentRawMany(ctx, []TargetRef{t})[t]
@@ -370,8 +340,6 @@ func (s *Service) CurrentRaw(ctx context.Context, cluster, instance string) (hea
 	return r.Raw, r.Signals, r.Err
 }
 
-// InstantMany collects sigs for every target at the current time, each from
-// its own datasource; datasources are queried concurrently.
 func (s *Service) InstantMany(ctx context.Context, targets []TargetRef, sigs ...SignalKind) (map[TargetRef]Signals, map[TargetRef]error) {
 	shards, errs := s.Shards(targets)
 	out := make(map[TargetRef]Signals, len(targets))
@@ -393,8 +361,6 @@ func (s *Service) InstantMany(ctx context.Context, targets []TargetRef, sigs ...
 	return out, errs
 }
 
-// CurrentRawMany is CurrentRaw for many targets in glued requests. Each
-// datasource reads its signals and baselines independently of the others.
 func (s *Service) CurrentRawMany(ctx context.Context, targets []TargetRef) map[TargetRef]RawResult {
 	shards, errs := s.Shards(targets)
 	out := make(map[TargetRef]RawResult, len(targets))
@@ -447,11 +413,9 @@ func (s *Service) currentRawShard(ctx context.Context, b *backend, targets []Tar
 	return out
 }
 
-// baselines returns the seasonal baseline per key from datasource b, refreshing
-// stale ones in one glued range batch at most once per Baseline.CacheTTL. A key
-// already being refreshed by another caller is awaited, not fetched again; if
-// that refresh was cancelled, the key is refreshed again under ctx. A missing
-// or empty baseline disables that regression penalty.
+// A key another caller is refreshing is awaited, not fetched again; if that
+// refresh was cancelled, it is refreshed under ctx. A missing or empty baseline
+// disables that regression penalty.
 func (s *Service) baselines(ctx context.Context, b *backend, keys []batchKey) map[batchKey]Baseline {
 	out := make(map[batchKey]Baseline, len(keys))
 
@@ -462,8 +426,7 @@ func (s *Service) baselines(ctx context.Context, b *backend, keys []batchKey) ma
 	return out
 }
 
-// baselineRound fills out with the keys it can resolve and returns those left
-// uncached.
+// Returns the keys still uncached after waiting.
 func (s *Service) baselineRound(ctx context.Context, b *backend, keys []batchKey, out map[batchKey]Baseline) []batchKey {
 	now := time.Now()
 
@@ -530,9 +493,6 @@ func (s *Service) baselineRound(ctx context.Context, b *backend, keys []batchKey
 	return left
 }
 
-// refreshBaselines fetches the keys' history and caches the result. A failed key
-// keeps its previous baseline for at most a minute; a cancelled refresh caches
-// nothing.
 func (s *Service) refreshBaselines(ctx context.Context, b *backend, keys []batchKey) {
 	const step = 30 * time.Minute
 

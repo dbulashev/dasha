@@ -2,18 +2,12 @@ package metrics
 
 import "github.com/dbulashev/dasha/internal/health"
 
-// wraparoundXidLimit approximates the xid age at which PostgreSQL forces a
-// shutdown; used to convert the `xacts_left_before_wraparound` countdown back
-// into an xid age for the maintenance penalty/floor (~2^31 minus PG's margin).
+// Approximate xid age at which PostgreSQL forces a shutdown (~2^31 minus its margin);
+// converts the `xacts_left_before_wraparound` countdown back into an age.
 const wraparoundXidLimit int64 = 2_146_483_648
 
-// ToRawMetrics maps normalized signals onto the score engine's input.
-//
-// Only cleanly-equivalent signals are mapped here; richer/inverse signals
-// (latency regression, host/pooler saturation, exhaustion) are layered in a
-// later phase. Inputs whose "healthy" value is non-zero (enabled GUCs, high HOT
-// ratio) are seeded to neutral so the snapshot-only adjustments and the critical
-// floor do not false-fire when the metrics path does not (yet) carry them.
+// Inputs whose healthy value is non-zero (enabled GUCs, high HOT ratio) are seeded
+// to neutral so the critical floor does not false-fire when the signal is absent.
 func (s Signals) ToRawMetrics() health.RawMetrics {
 	m := health.RawMetrics{
 		CacheHitRatio:        100, // absent cache-hit must read healthy, not "0% hit"
@@ -45,7 +39,7 @@ func (s Signals) ToRawMetrics() health.RawMetrics {
 
 	if v, ok := s.Get(SigReplLagSeconds); ok {
 		m.MaxReplayLagSeconds = v
-		m.ReplicaCount = 1 // presence of replication lag implies a replica
+		m.ReplicaCount = 1
 	}
 
 	if v, ok := s.Get(SigReplLagBytes); ok {
@@ -130,27 +124,20 @@ func (s Signals) ToRawMetrics() health.RawMetrics {
 	return m
 }
 
-// Baselines carries the seasonal baselines folded into the regression penalties.
-// A zero field disables that regression (current/baseline can't be formed).
+// A zero field disables that regression: current/baseline can't be formed.
 type Baselines struct {
-	Latency float64 // seasonal mean query latency
-	SeqScan float64 // seasonal seq-scan tuple-read rate
+	Latency float64
+	SeqScan float64
 }
 
-// ScoreFromSignals computes the health score from normalized signals using the
-// existing engine. The snapshot path (health.Calculate) stays unchanged.
 func ScoreFromSignals(s Signals, w health.Weights) health.Result {
 	return ScoreFromSignalsBase(s, w, Baselines{})
 }
 
-// ScoreFromSignalsBase scores with seasonal baselines for the regression
-// penalties (latency, seq-scan). A zero baseline disables its regression.
 func ScoreFromSignalsBase(s Signals, w health.Weights, b Baselines) health.Result {
 	return health.CalculateWithWeights(rawWithRegression(s, b), w)
 }
 
-// rawWithRegression builds RawMetrics and folds in the regression ratios
-// (current value / seasonal baseline) for each signal with an available baseline.
 func rawWithRegression(s Signals, b Baselines) health.RawMetrics {
 	m := s.ToRawMetrics()
 

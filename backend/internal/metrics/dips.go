@@ -2,8 +2,6 @@ package metrics
 
 import "time"
 
-// Dip is a point where a series deviates from its seasonal baseline beyond the
-// configured threshold — a "this dropped below normal at T" annotation.
 type Dip struct {
 	Time     time.Time `json:"time"`
 	Value    float64   `json:"value"`
@@ -11,9 +9,6 @@ type Dip struct {
 	Drop     float64   `json:"drop"` // baseline - value (score points)
 }
 
-// DetectScoreDips flags points whose score fell below its seasonal baseline by
-// more than minDrop points. Returns nil when the baseline is unavailable or the
-// threshold is non-positive.
 func DetectScoreDips(points []SeriesPoint, b Baseline, minDrop float64) []Dip {
 	if !b.Enough || minDrop <= 0 {
 		return nil

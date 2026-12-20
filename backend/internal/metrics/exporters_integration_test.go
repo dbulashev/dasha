@@ -24,7 +24,7 @@ var exporterVersions = []string{"pg16", "pg17"}
 
 type exporterScrape struct {
 	file, instance, job string
-	rewrite             func(line string) string // optional
+	rewrite             func(line string) string
 }
 
 var nodenameRe = regexp.MustCompile(`nodename="[^"]*"`)
@@ -115,7 +115,6 @@ func fixtureTime(t *testing.T, dir string) time.Time {
 	return ts
 }
 
-// promSamples returns the sample lines of an exposition file keyed by series.
 func promSamples(t *testing.T, path string) map[string]string {
 	t.Helper()
 
@@ -176,8 +175,7 @@ func importProm(t *testing.T, lines []string, s exporterScrape, at time.Time) {
 	}
 }
 
-// loadExporterFixtures imports t0 and t1 under each scrape's instance/job,
-// keeping their interval with t1 a minute ago, and returns the t1 time.
+// Keeps the t0-t1 interval, with t1 a minute ago; returns the t1 time.
 func loadExporterFixtures(t *testing.T, v string, scrapes []exporterScrape) time.Time {
 	t.Helper()
 

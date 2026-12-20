@@ -11,26 +11,20 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/insights"
 )
 
-// CompareQuery reads two windows of plans and puts them side by side. ScanID
-// takes the place of the current window: a scan already stored is not read
-// again, and its window is the one compared.
+// ScanID replaces the current window: the stored scan is not read again.
 type CompareQuery struct {
 	PlansQuery
 	BaseFrom, BaseTo time.Time
 	ScanID           uuid.UUID
 }
 
-// ComparedWindow is one side of a comparison.
 type ComparedWindow struct {
 	From, To time.Time
 	Result   ScanResult
 }
 
-// CompareResult holds both windows and the statements that changed between
-// them. Baseline is nil when the current window found no plan: there is nothing
-// to compare against, and the second read is not worth its budget. Partial
-// means one of the windows was cut short, so a ratio of times is a ratio of two
-// samples of unknown size.
+// Baseline is nil when the current window found no plan. Partial means either
+// window was cut short.
 type CompareResult struct {
 	Current     ComparedWindow
 	Baseline    *ComparedWindow
@@ -38,9 +32,6 @@ type CompareResult struct {
 	Regressions []insights.Regression
 }
 
-// currentSide is the window a comparison starts from, with what the baseline
-// read takes from it: the host it covers, the diagnosis its read was narrowed
-// by, and whether its groups carry the indexes their plans read.
 type currentSide struct {
 	window       ComparedWindow
 	rows         []insights.GroupRow
@@ -49,8 +40,6 @@ type currentSide struct {
 	indexesKnown bool
 }
 
-// Compare reads the plans of the baseline window and of the current one and
-// lists the statements whose plans changed for the worse.
 func (s *service) Compare(ctx context.Context, q CompareQuery) (CompareResult, error) {
 	if !s.insights.IsEnabled() {
 		return CompareResult{}, ErrDisabled
@@ -67,8 +56,8 @@ func (s *service) Compare(ctx context.Context, q CompareQuery) (CompareResult, e
 
 	s.logRead(ctx, "log plan compare", q.Cluster, b.sourceName, q.Stream)
 
-	// Two reads and the settings behind them answer within the budget of one
-	// window; the server closes a connection that outlives it.
+	// Both reads share one window's budget: the server closes a connection that
+	// outlives it.
 	ctx, cancel := withBudget(ctx, s.readBudget())
 	defer cancel()
 
@@ -131,8 +120,7 @@ func validateCompare(b binding, q CompareQuery) error {
 		return validateWindow(b.cluster, q.From, q.To, q.Host)
 	}
 
-	// The stored scan carries the window it read; a second one in the same
-	// request would name a window nobody read.
+	// The stored scan carries its own window.
 	if !q.From.IsZero() || !q.To.IsZero() {
 		return fmt.Errorf("%w: 'from' and 'to' cannot be combined with scan_id", ErrInvalid)
 	}
@@ -152,8 +140,8 @@ func withBudget(ctx context.Context, d time.Duration) (context.Context, context.
 	return context.WithTimeout(ctx, d)
 }
 
-// scanWindow reads one window of a comparison on half the budget, so the
-// baseline keeps a share of it whatever the current window spends.
+// Half the budget, so the baseline keeps a share whatever the current window
+// spends.
 func (s *service) scanWindow(
 	ctx context.Context,
 	b binding,
@@ -166,8 +154,6 @@ func (s *service) scanWindow(
 	return s.scanPlans(ctx, b, q, logging)
 }
 
-// currentWindow is the side the comparison starts from: a stored scan when one
-// was named, else a fresh read.
 func (s *service) currentWindow(ctx context.Context, b binding, q CompareQuery) (currentSide, error) {
 	if q.ScanID != uuid.Nil {
 		return s.storedWindow(ctx, b, q)
@@ -209,8 +195,7 @@ func (s *service) storedWindow(ctx context.Context, b binding, q CompareQuery) (
 		return currentSide{}, err
 	}
 
-	// The comparison walks every group of the scan, so the summary is asked for
-	// none of them.
+	// No groups in the summary: all of them are read below.
 	scan, err := store.GetInsightsScan(ctx, q.ScanID, 0)
 	if err != nil {
 		return currentSide{}, err
@@ -234,15 +219,12 @@ func (s *service) storedWindow(ctx context.Context, b binding, q CompareQuery) (
 	}, nil
 }
 
-// recordsIndexes says whether the groups carry the indexes their plans read. A
-// group holding no list at all knows none of them, while an empty list is a
-// plan that read no index, and neither of those is an index the window lost.
+// A nil list knows no indexes, an empty one is a plan that read none; neither is
+// an index the window lost.
 func recordsIndexes(rows []insights.GroupRow) bool {
 	return slices.ContainsFunc(rows, func(r insights.GroupRow) bool { return r.Indexes != nil })
 }
 
-// scanCovers refuses a scan that read something else: both sides of a
-// comparison cover the same cluster, stream and host.
 func scanCovers(q CompareQuery, scan Scan) error {
 	if scan.Cluster != q.Cluster || scan.Stream != q.Stream {
 		return fmt.Errorf("%w: scan %s read %s/%s", ErrInvalid, q.ScanID, scan.Cluster, scan.Stream)
@@ -255,8 +237,7 @@ func scanCovers(q CompareQuery, scan Scan) error {
 	return nil
 }
 
-// ofStatement keeps the groups of the one statement that was asked for; the
-// stored scan may have read the whole window.
+// The stored scan may have read every statement of the window.
 func ofStatement(rows []insights.GroupRow, q PlansQuery) []insights.GroupRow {
 	if !q.HasQueryID {
 		return rows
@@ -273,9 +254,7 @@ func ofStatement(rows []insights.GroupRow, q PlansQuery) []insights.GroupRow {
 	return kept
 }
 
-// withoutGroups leaves the plan groups of a window to its snapshot: a
-// comparison answers with two summaries, and the trees in them would double an
-// answer that is about the statements which changed.
+// The trees stay in the snapshot: in two summaries they would double the answer.
 func withoutGroups(res ScanResult) ScanResult {
 	res.Plans.Groups = nil
 

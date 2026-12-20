@@ -1,10 +1,6 @@
-// Package metrics implements the metrics-backed Health Score data path: a thin
-// client over a Prometheus/VictoriaMetrics-compatible datasource, a label
-// matcher that maps a Dasha (cluster, instance) target to provider-specific
-// series selectors, and a catalog of MetricsQL templates per signal/provider.
-//
-// It is additive to the existing SQL snapshot path: when disabled or when a
-// target cannot be matched, callers fall back to the snapshot score.
+// Package metrics feeds Health Score from a Prometheus/VictoriaMetrics-compatible
+// datasource; when disabled or a target cannot be matched, callers fall back to
+// the SQL snapshot score.
 package metrics
 
 import (
@@ -17,7 +13,6 @@ import (
 	"time"
 )
 
-// Provider identifies a metrics source kind.
 type Provider string
 
 const (
@@ -26,22 +21,20 @@ const (
 	ProviderPgBouncer   Provider = "pgbouncer"    // self-managed pooler via pgSCV
 	ProviderPgSCVSystem Provider = "pgscv_system" // self-managed host (system collector)
 
-	ProviderPostgresExporter  Provider = "postgres_exporter"  // prometheus-community/postgres_exporter
-	ProviderNodeExporter      Provider = "node_exporter"      // prometheus/node_exporter
-	ProviderPgBouncerExporter Provider = "pgbouncer_exporter" // prometheus-community/pgbouncer_exporter
-	ProviderNone              Provider = "none"               // role disabled
+	ProviderPostgresExporter  Provider = "postgres_exporter"
+	ProviderNodeExporter      Provider = "node_exporter"
+	ProviderPgBouncerExporter Provider = "pgbouncer_exporter"
+	ProviderNone              Provider = "none" // role disabled
 )
 
-// Role is the responsibility a provider fulfils for a target.
 type Role string
 
 const (
-	RoleCore   Role = "core"   // PG internals
-	RolePooler Role = "pooler" // connection pooler
-	RoleHost   Role = "host"   // OS/host saturation
+	RoleCore   Role = "core"
+	RolePooler Role = "pooler"
+	RoleHost   Role = "host"
 )
 
-// Config is the global `health_score.metrics` configuration block.
 type Config struct {
 	Enabled    bool              `mapstructure:"enabled"`
 	Datasource DatasourceConfig  `mapstructure:"datasource"`
@@ -49,50 +42,36 @@ type Config struct {
 	Dips       DipsConfig        `mapstructure:"dips"`
 	Floor      FloorConfig       `mapstructure:"floor"`
 	Providers  ProvidersConfig   `mapstructure:"providers_default"`
-	Selectors  map[string]string `mapstructure:"selectors"` // selector-key -> Go-template
+	Selectors  map[string]string `mapstructure:"selectors"`
 	Targets    []TargetMapping   `mapstructure:"targets"`
 
-	// Datasources are extra VictoriaMetrics endpoints keyed by name; clusters,
-	// discovery entries and targets[] bind to one by that name. "default" is
-	// reserved for the Datasource block.
+	// Extra endpoints keyed by name; "default" is reserved for the Datasource block.
 	Datasources map[string]NamedDatasource `mapstructure:"datasources"`
 
-	// RoleLabel is the series label carrying the per-connection role/user name on
-	// YC native role metrics (postgres_role_sessions / postgres_role_conn_limit).
-	// Default "query_type". Used to drop service roles from role-connection
-	// saturation so a busy exporter/migrator does not inflate the score.
+	// Series label carrying the role name on YC native role metrics; default "query_type".
 	RoleLabel string `mapstructure:"role_label"`
-	// ExcludeRoles lists role/user names dropped from per-role connection
-	// saturation — service accounts, migrators — matched against RoleLabel with a
-	// negative regex. Setting it replaces the default ["postgres_exporter"]; list
-	// every role you want excluded (e.g. ["postgres_exporter", "migrator"]).
+	// Roles dropped from per-role connection saturation. Setting it replaces the
+	// default ["postgres_exporter"], so list every role to exclude.
 	ExcludeRoles []string `mapstructure:"exclude_roles"`
 
-	// AutoMapDiscovered derives a label mapping for service-discovered clusters
-	// that are not enumerated in Targets (default true). Only non-static
-	// clusters qualify; a self-managed cluster without a target stays unmapped
-	// and falls back to the SQL snapshot. A static Targets[] entry always wins.
+	// Maps discovered clusters absent from Targets (default true). Only non-static
+	// clusters qualify; a Targets[] entry always wins.
 	AutoMapDiscovered *bool `mapstructure:"auto_map_discovered"`
-	// AutoMapStatic maps a static cluster absent from Targets when the default
-	// core provider is postgres_exporter (default true).
+	// Maps a static cluster absent from Targets when the default core provider is
+	// postgres_exporter (default true).
 	AutoMapStatic *bool `mapstructure:"auto_map_static"`
-	// DiscoveryEnvLabel is the discovery Labels key whose value feeds the
-	// {{.Env}} selector variable for auto-mapped targets (default "folder_id").
+	// Discovery label feeding {{.Env}} for auto-mapped targets (default "folder_id").
 	DiscoveryEnvLabel string `mapstructure:"discovery_env_label"`
 }
 
-// autoMapEnabled reports whether discovered clusters absent from Targets should
-// be auto-mapped. Unset (nil) defaults to true.
 func (c Config) autoMapEnabled() bool {
 	return c.AutoMapDiscovered == nil || *c.AutoMapDiscovered
 }
 
-// autoMapStaticEnabled applies only with postgres_exporter as the datasource's core.
 func (c Config) autoMapStaticEnabled(ds string) bool {
 	return (c.AutoMapStatic == nil || *c.AutoMapStatic) && c.providersFor(ds, nil).Core == ProviderPostgresExporter
 }
 
-// envLabelKey is the discovery label feeding {{.Env}} for auto-mapped targets.
 func (c Config) envLabelKey() string {
 	if c.DiscoveryEnvLabel == "" {
 		return "folder_id"
@@ -101,10 +80,8 @@ func (c Config) envLabelKey() string {
 	return c.DiscoveryEnvLabel
 }
 
-// roleExclusion renders the label-matcher fragment dropping ExcludeRoles from
-// per-role metrics, e.g. `,query_type!~"postgres_exporter|migrator"`. The leading
-// comma lets callers append it inside an existing `{...}` selector; empty when
-// nothing is excluded.
+// The leading comma lets callers append it inside an existing `{...}` selector;
+// empty when nothing is excluded.
 func (c Config) roleExclusion() string {
 	if len(c.ExcludeRoles) == 0 {
 		return ""
@@ -118,7 +95,6 @@ func (c Config) roleExclusion() string {
 	return fmt.Sprintf(`,%s!~"%s"`, label, strings.Join(c.ExcludeRoles, "|"))
 }
 
-// DatasourceConfig describes the TSDB endpoint.
 type DatasourceConfig struct {
 	URL     string        `mapstructure:"url"`
 	Auth    AuthConfig    `mapstructure:"auth"`
@@ -128,12 +104,11 @@ type DatasourceConfig struct {
 	MaxConcurrency int `mapstructure:"max_concurrency"`
 }
 
-// DefaultDatasource names the Datasource block; an empty binding means it too.
+// An empty binding means the Datasource block too.
 const DefaultDatasource = "default"
 
-// NamedDatasource is an extra datasource. Unset timeout and limits inherit the
-// default datasource block; url and auth do not. An unset providers_default
-// role inherits the global one when providers are chosen.
+// Unset timeout and limits inherit the default datasource block; url and auth
+// do not. An unset providers_default role inherits the global one.
 type NamedDatasource struct {
 	DatasourceConfig `mapstructure:",squash"`
 	Providers        ProvidersConfig `mapstructure:"providers_default"`
@@ -143,60 +118,50 @@ type NamedDatasource struct {
 // reference to "Prod" would silently miss the key "prod".
 var datasourceNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
-// AuthConfig holds datasource credentials. Treat token/password as secrets:
-// prefer the *_from_env variants so they are injected from a Secret at runtime
-// instead of being stored inline (e.g. in a ConfigMap). When both are set, the
-// resolved env value wins.
+// When both an inline value and its *_from_env are set, the resolved env value wins.
 type AuthConfig struct {
 	Type            string `mapstructure:"type"` // none|bearer|basic
 	Token           string `mapstructure:"token"`
-	TokenFromEnv    string `mapstructure:"token_from_env"` // env var holding the bearer token
+	TokenFromEnv    string `mapstructure:"token_from_env"`
 	Username        string `mapstructure:"username"`
 	Password        string `mapstructure:"password"`
-	PasswordFromEnv string `mapstructure:"password_from_env"` // env var holding the basic-auth password
+	PasswordFromEnv string `mapstructure:"password_from_env"`
 }
 
-// BaselineConfig tunes the seasonal baseline window.
 type BaselineConfig struct {
 	Window     time.Duration `mapstructure:"window"`
 	MinHistory time.Duration `mapstructure:"min_history"`
 	CacheTTL   time.Duration `mapstructure:"cache_ttl"`
 }
 
-// DipsConfig sets dip-detection thresholds.
 type DipsConfig struct {
 	ScorePoints   float64 `mapstructure:"score_points"`
 	LatencyFactor float64 `mapstructure:"latency_factor"`
 }
 
-// FloorConfig calibrates metric-driven critical conditions.
 type FloorConfig struct {
 	WraparoundLeft int64 `mapstructure:"wraparound_left"` // xacts_left below -> critical
 }
 
-// ProvidersConfig assigns a provider to each role.
 type ProvidersConfig struct {
 	Core   Provider `mapstructure:"core"`
 	Pooler Provider `mapstructure:"pooler"`
 	Host   Provider `mapstructure:"host"`
 }
 
-// TargetMapping projects a Dasha (cluster, instance) onto datasource identifiers.
 type TargetMapping struct {
-	Cluster   string           `mapstructure:"cluster"`   // Dasha cluster name
-	Instance  string           `mapstructure:"instance"`  // Dasha instance (host)
+	Cluster   string           `mapstructure:"cluster"`
+	Instance  string           `mapstructure:"instance"`
 	Env       string           `mapstructure:"env"`       // -> cluster label
 	Service   string           `mapstructure:"service"`   // -> service_id/resource_id/subcluster_name
 	Host      string           `mapstructure:"host"`      // -> host label (full FQDN, join key)
 	Container string           `mapstructure:"container"` // -> container label (pgSCV short FQDN)
 	Providers *ProvidersConfig `mapstructure:"providers"` // per-target override
 
-	// Datasource overrides the cluster's binding; "default" pins the target to
-	// the Datasource block.
+	// Overrides the cluster's binding; "default" pins the target to the Datasource block.
 	Datasource string `mapstructure:"datasource"`
 }
 
-// Selector-key constants used in the Selectors template map.
 const (
 	SelectorPgSCV          = "pgscv"
 	SelectorYCNativeHost   = "yc_native_host"
@@ -212,7 +177,6 @@ const (
 // exporterFallbackSelector matches any scrape port of the target host.
 const exporterFallbackSelector = `instance=~"{{promre .Host}}(:[0-9]+)?"`
 
-// Default returns the built-in defaults (feature disabled).
 func Default() Config {
 	return Config{
 		Enabled: false,
@@ -249,10 +213,8 @@ func Default() Config {
 	}
 }
 
-// WithDefaults returns a copy with zero-valued fields filled from Default(),
-// including any selector keys missing from a partial override map (mapstructure
-// replaces maps wholesale, so a user overriding one selector would otherwise
-// drop the rest).
+// Selector keys missing from a partial override are filled too: mapstructure
+// replaces maps wholesale.
 func (c Config) WithDefaults() Config {
 	d := Default()
 
@@ -348,10 +310,8 @@ func (c Config) WithDefaults() Config {
 	return c
 }
 
-// ErrInvalidConfig is returned when the enabled config is missing required fields.
 var ErrInvalidConfig = errors.New("invalid metrics config")
 
-// Validate checks the configuration. A disabled config is always valid.
 func (c Config) Validate() error {
 	if !c.Enabled {
 		return nil
@@ -469,8 +429,6 @@ func (c Config) validateTargetBindings() error {
 	return nil
 }
 
-// HasDatasource reports whether a binding resolves: empty and "default" name
-// the Datasource block, anything else must be a key of Datasources.
 func (c Config) HasDatasource(name string) bool {
 	if name == "" || name == DefaultDatasource {
 		return true
@@ -481,13 +439,11 @@ func (c Config) HasDatasource(name string) bool {
 	return ok
 }
 
-// UndefinedDatasource is the text of a binding to a datasource that does not exist.
 func UndefinedDatasource(field, name string) string {
 	return fmt.Sprintf("%s %q is not defined in health_score.metrics.datasources", field, name)
 }
 
-// exporterRoles lists the roles each stock-exporter provider (and none) may
-// fill. Older providers are not listed and stay accepted in any role.
+// Older providers are not listed and stay accepted in any role.
 var exporterRoles = map[Provider][]Role{
 	ProviderPostgresExporter:  {RoleCore},
 	ProviderNodeExporter:      {RoleHost},
@@ -513,7 +469,6 @@ func (c Config) validateProviders() error {
 	return nil
 }
 
-// checkProviders validates each set role; an empty value inherits the default.
 func checkProviders(path string, p ProvidersConfig) error {
 	for _, rp := range []struct {
 		role     Role
@@ -536,13 +491,12 @@ func checkProviders(path string, p ProvidersConfig) error {
 	return nil
 }
 
-// datasourceNames lists "default" first, then the named datasources sorted.
+// "default" first, then the named datasources sorted.
 func (c Config) datasourceNames() []string {
 	return append([]string{DefaultDatasource}, slices.Sorted(maps.Keys(c.Datasources))...)
 }
 
-// datasourceConfig returns the endpoint block of datasource name; an unknown
-// name gets the default block.
+// An unknown name gets the default block.
 func (c Config) datasourceConfig(name string) DatasourceConfig {
 	if ds, ok := c.Datasources[name]; ok {
 		return ds.DatasourceConfig
@@ -551,9 +505,7 @@ func (c Config) datasourceConfig(name string) DatasourceConfig {
 	return c.Datasource
 }
 
-// providersFor returns the effective role->provider mapping for a target on
-// datasource ds: global default, then the datasource's providers_default, then
-// the per-target override, each applied per role.
+// Precedence per role: global default, datasource providers_default, per-target override.
 func (c Config) providersFor(ds string, t *TargetMapping) ProvidersConfig {
 	p := c.Providers
 	if named, ok := c.Datasources[ds]; ok {

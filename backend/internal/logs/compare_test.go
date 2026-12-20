@@ -50,8 +50,6 @@ func planRecordsOf(bodies ...string) []source.Record {
 	return recs
 }
 
-// windowProvider replays a different record list per window, so a comparison
-// reads two distinct windows off one source.
 type windowProvider struct {
 	fakeProvider
 	byWindow map[time.Time][]source.Record
@@ -226,7 +224,6 @@ func TestCompareStoresBothWindowsAsSnapshots(t *testing.T) {
 	}
 }
 
-// storedScan answers with one stored scan and its groups, and records nothing.
 type storedScan struct {
 	SnapshotStore
 	scan Scan
@@ -402,8 +399,8 @@ func TestCompareRejectsAStoredScanOfAnotherHost(t *testing.T) {
 	}
 }
 
-// A scan stored before the groups carried the indexes of their plan holds none,
-// and every index of the baseline would read as one the window lost.
+// A scan stored before groups carried indexes holds none: every baseline index
+// would read as lost.
 func TestCompareCallsNoIndexLostWhenTheStoredScanRecordedNone(t *testing.T) {
 	t.Parallel()
 
@@ -427,8 +424,8 @@ func TestCompareCallsNoIndexLostWhenTheStoredScanRecordedNone(t *testing.T) {
 	}
 }
 
-// A stored group whose plan read no index holds an empty list, not an absent
-// one, and the index the baseline read is one the window lost.
+// An empty list is a plan that read no index, unlike an absent one: the baseline
+// index is lost.
 func TestCompareCallsAnIndexLostWhenTheStoredScanRecordedAnEmptyList(t *testing.T) {
 	t.Parallel()
 

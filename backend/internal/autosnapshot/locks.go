@@ -10,22 +10,18 @@ import (
 	"github.com/dbulashev/dasha/internal/pkg/sanitize"
 )
 
-// maxLockRows caps stored blocked/blocking pairs (kept by wait desc) to bound the jsonb size.
+// Bounds the jsonb size; the longest waits are kept.
 const maxLockRows = 100
 
-// maxCaptureDuration caps total CaptureLocks wall time so pathological probe settings
-// (up to 20 × 5s) can't stall the tick loop or the manual-snapshot request.
+// Probe settings can reach 20 × 5s; this keeps them from stalling the tick loop or a manual snapshot.
 const maxCaptureDuration = 15 * time.Second
 
-// BackgroundPeak is the worst blocked-session count seen by the cheap background
-// probe over the spike window (hybrid capture).
 type BackgroundPeak struct {
 	BlockedCount int       `json:"blocked_count"`
 	At           time.Time `json:"at"`
 }
 
-// LockCapture is the lock graph stored alongside an auto-snapshot, persisted as
-// snapshots.locks_data (jsonb).
+// Persisted as snapshots.locks_data (jsonb).
 type LockCapture struct {
 	Captured       bool               `json:"captured"`
 	Probes         int                `json:"probes,omitempty"`
@@ -38,17 +34,13 @@ type LockCapture struct {
 	Error          string             `json:"error,omitempty"`
 }
 
-// blockedProber is the slice of Repo captureLocks needs (one method), so it can
-// be unit-tested with a fake.
 type blockedProber interface {
 	GetQueriesBlocked(ctx context.Context, clusterName, instanceName, databaseName, scope string) ([]dto.QueryBlocked, error)
 }
 
-// CaptureLocks runs probeCount probes spaced by interval, keeping the harshest (most
-// blocked sessions, tie-broken by longest wait). Best-effort: all-probes-error returns
-// Captured=false rather than failing the snapshot. Exported for reuse by the manual path.
-// Callers pass dto.ScopeInstance: the activity that triggers a capture is measured
-// across the host, so contention in any of its databases belongs in the result.
+// Best-effort: if every probe fails, Captured=false instead of an error.
+// Callers pass dto.ScopeInstance: activity is measured across the host, so
+// contention in any of its databases belongs in the result.
 func CaptureLocks(
 	ctx context.Context,
 	repo blockedProber,
@@ -60,7 +52,6 @@ func CaptureLocks(
 		probeCount = 1
 	}
 
-	// Cap total wall time (see maxCaptureDuration); slack on top of the configured sleeps.
 	budget := min(time.Duration(probeCount)*interval+5*time.Second, maxCaptureDuration)
 
 	ctx, cancel := context.WithTimeout(ctx, budget)
@@ -104,14 +95,14 @@ func CaptureLocks(
 	}
 
 	slices.SortFunc(best, func(a, b dto.QueryBlocked) int {
-		return cmp.Compare(derefF(b.BlockedDurationMs), derefF(a.BlockedDurationMs)) // desc
+		return cmp.Compare(derefF(b.BlockedDurationMs), derefF(a.BlockedDurationMs))
 	})
 
 	if len(best) > maxLockRows {
 		best = best[:maxLockRows]
 	}
 
-	// Redact SQL literals before persisting (same masking as the live blocked endpoint).
+	// Same masking as the live blocked endpoint.
 	for i := range best {
 		best[i].BlockedQuery = sanitize.SQL(best[i].BlockedQuery)
 		best[i].CurrentOrRecentQueryInBlockingProcess = sanitize.SQL(best[i].CurrentOrRecentQueryInBlockingProcess)
@@ -130,7 +121,7 @@ func CaptureLocks(
 	}
 }
 
-// scoreBlocked returns (distinct blocked sessions, max blocked wait ms).
+// Returns distinct blocked sessions and the max wait in ms.
 func scoreBlocked(rows []dto.QueryBlocked) (int, float64) {
 	seen := map[int32]struct{}{}
 
@@ -146,8 +137,6 @@ func scoreBlocked(rows []dto.QueryBlocked) (int, float64) {
 	return len(seen), maxWait
 }
 
-// harsher reports whether (count,wait) is harsher than (bCount,bWait): more
-// blocked sessions, tie-broken by longer wait.
 func harsher(count int, wait float64, bCount int, bWait float64) bool {
 	if count != bCount {
 		return count > bCount
@@ -156,7 +145,6 @@ func harsher(count int, wait float64, bCount int, bWait float64) bool {
 	return wait > bWait
 }
 
-// sleep waits for d, returning false if ctx is cancelled first.
 func sleep(ctx context.Context, d time.Duration) bool {
 	if d <= 0 {
 		return ctx.Err() == nil
