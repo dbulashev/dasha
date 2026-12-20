@@ -27,7 +27,7 @@ import (
 
 const testCluster = "prod"
 
-// corpusCluster holds the text corpus; the main set stays as it is.
+// A cluster of its own, so the text corpus leaves the main set as it is.
 const corpusCluster = "corpus"
 
 var baseURL string
@@ -80,8 +80,6 @@ func image() string {
 	return "victoriametrics/victoria-logs:v1.52.0"
 }
 
-// seedRecord is one jsonlog record as the delivery agent writes it into
-// VictoriaLogs: the message in _msg, the time in _time.
 type seedRecord struct {
 	Time          string `json:"_time"`
 	Msg           string `json:"_msg"`
@@ -96,12 +94,10 @@ type seedRecord struct {
 	App           string `json:"app"`
 }
 
-// seedStart sits inside the window Check probes, so the same set covers both
-// search and check.
+// Inside the window Check probes, so one set covers both search and check.
 var seedStart = time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Millisecond)
 
-// seedRecords builds a set covering every filter dimension. Records come in
-// pairs sharing a timestamp, so a cursor always has to carry a skip list.
+// Records come in pairs sharing a timestamp, so a cursor always carries a skip list.
 func seedRecords() []seedRecord {
 	severities := []string{"LOG", "ERROR", "FATAL", "WARNING"}
 	hosts := []string{"db-1.example.net", "db-2.example.net"}
@@ -147,8 +143,7 @@ func seedRecords() []seedRecord {
 	return append(out, dup, dup)
 }
 
-// queryID mimics the statement identifier PostgreSQL writes: a signed 64-bit
-// value past the float64 range of exact integers, negative as often as positive.
+// Like PostgreSQL's query_id: past the float64 range of exact integers, either sign.
 func queryID(i int) string {
 	id := int64(4452854032459450605) + int64(i)*1000003
 	if i%2 == 1 {
@@ -198,8 +193,8 @@ func seed(ctx context.Context) error {
 	return waitForRecords(ctx, corpusCluster, len(corpusRecords()))
 }
 
-// corpusRecords are messages a pushed-down substring is easy to get wrong on:
-// punctuation inside words, case folding outside ASCII, regexp metacharacters.
+// Messages a pushed-down substring is easy to get wrong on: punctuation inside
+// words, case folding outside ASCII, regexp metacharacters.
 func corpusRecords() []seedRecord {
 	msgs := []string{
 		"a.b c d.e", "x:y", "foo_bar baz", "Duration: 5 ms", "duration: 7 ms  plan:",
@@ -231,8 +226,6 @@ func corpusRecords() []seedRecord {
 	return out
 }
 
-// waitForRecords flushes the in-memory buffer and waits until the whole set is
-// searchable.
 func waitForRecords(ctx context.Context, cluster string, want int) error {
 	deadline := time.Now().Add(30 * time.Second)
 
@@ -328,22 +321,17 @@ func collect(ctx context.Context, t *testing.T, p *Provider, params source.Strea
 	return out
 }
 
-// signature keys a record for a multiset comparison: two identical records
-// sharing a timestamp are two records.
 func signature(r source.Record) string {
 	return r.Fields["pid"] + "|" + r.Fields["_msg"]
 }
 
-// keyed is one record reduced to what a comparison may rely on: its timestamp
-// and a key identifying it.
 type keyed struct {
 	ts  time.Time
 	key string
 }
 
-// sortTies orders the keys of one timestamp among themselves: which record of a
-// timestamp comes first is the store's own choice and does not survive a
-// re-read.
+// Which record of a timestamp comes first is the store's choice and does not
+// survive a re-read.
 func sortTies(items []keyed) []string {
 	out := make([]string, 0, len(items))
 
@@ -404,8 +392,7 @@ func TestStreamReadsEveryRecordNewestFirst(t *testing.T) {
 	}
 }
 
-// TestStreamKeepsInt64FieldsExact: a store that keeps a column of mixed-sign
-// integers as float64 hands back query ids with their low digits rounded off.
+// A store keeping mixed-sign integers as float64 rounds off the low digits of query ids.
 func TestStreamKeepsInt64FieldsExact(t *testing.T) {
 	want := map[string]bool{}
 	for _, r := range seedRecords() {
@@ -419,9 +406,7 @@ func TestStreamKeepsInt64FieldsExact(t *testing.T) {
 	}
 }
 
-// TestStreamPagesPastATimestampWiderThanTheBatch: records sharing a timestamp
-// are read past the skip list, so batch_size does not cap how many of them a
-// search can reach.
+// Seeded pairs share a timestamp, so batch_size 1 must page past the skip list.
 func TestStreamPagesPastATimestampWiderThanTheBatch(t *testing.T) {
 	p := testProvider(func(_ *config.LogStreamConfig, cfg *config.LogSourceConfig) {
 		cfg.BatchSize = 1
@@ -434,8 +419,6 @@ func TestStreamPagesPastATimestampWiderThanTheBatch(t *testing.T) {
 	}
 }
 
-// TestStreamStopsAtMaxBoundaryIDs: the cap on the hashes one cursor carries is
-// what ends a read of a timestamp too wide to page through.
 func TestStreamStopsAtMaxBoundaryIDs(t *testing.T) {
 	p := testProvider(func(_ *config.LogStreamConfig, cfg *config.LogSourceConfig) {
 		cfg.BatchSize = 1
@@ -474,8 +457,6 @@ func TestStreamResumesFromCursorWithoutGapOrRepeat(t *testing.T) {
 	}
 }
 
-// TestStreamKeepsTheRequestedUpperBoundOnAReusedToken: a token reaching back
-// from a wider range must not lift the bound of the next read.
 func TestStreamKeepsTheRequestedUpperBoundOnAReusedToken(t *testing.T) {
 	p := testProvider(nil)
 	ctx := context.Background()
@@ -498,8 +479,6 @@ func TestStreamKeepsTheRequestedUpperBoundOnAReusedToken(t *testing.T) {
 	}
 }
 
-// TestPushdownOnlyNarrows is the guarantee the design rests on: what the store
-// filters out is exactly what a full scan would have dropped anyway.
 func TestPushdownOnlyNarrows(t *testing.T) {
 	p := testProvider(nil)
 	fm := p.Fields(source.StreamPostgreSQL)
@@ -584,9 +563,6 @@ func TestCheckReportsTheStreamAndASample(t *testing.T) {
 	}
 }
 
-// TestCheckReportsAMisspelledField: a filter on a field VictoriaLogs does not
-// hold returns an empty answer rather than an error, so the check is the only
-// place the typo shows.
 func TestCheckReportsAMisspelledField(t *testing.T) {
 	p := testProvider(func(sc *config.LogStreamConfig, _ *config.LogSourceConfig) {
 		sc.FieldMap.Host = "hst"
@@ -602,8 +578,6 @@ func TestCheckReportsAMisspelledField(t *testing.T) {
 	}
 }
 
-// TestCheckOnAnEmptyWindowSaysNothingAboutTheFields: field_names answers for
-// the matching records only, so an idle window must not read as a broken map.
 func TestCheckOnAnEmptyWindowSaysNothingAboutTheFields(t *testing.T) {
 	p := testProvider(func(_ *config.LogStreamConfig, cfg *config.LogSourceConfig) {
 		cfg.Tenant = config.LogSourceTenantConfig{AccountID: 12, ProjectID: 34}
@@ -623,8 +597,6 @@ func TestCheckOnAnEmptyWindowSaysNothingAboutTheFields(t *testing.T) {
 	}
 }
 
-// TestAnotherTenantHoldsNothing: the tenant headers address a namespace of
-// their own, and a wrong one reads as an empty store.
 func TestAnotherTenantHoldsNothing(t *testing.T) {
 	p := testProvider(func(_ *config.LogStreamConfig, cfg *config.LogSourceConfig) {
 		cfg.Tenant = config.LogSourceTenantConfig{AccountID: 12, ProjectID: 34}
@@ -645,7 +617,7 @@ func TestUnknownStream(t *testing.T) {
 	}
 }
 
-// TestTermsRunInTheStore: words-mode terms match whole words, case aside.
+// Terms match whole words, case aside.
 func TestTermsRunInTheStore(t *testing.T) {
 	p := testProvider(nil)
 
@@ -660,7 +632,6 @@ func TestTermsRunInTheStore(t *testing.T) {
 	}
 }
 
-// TestWordGroupRunsAsAnyOf: a record holding one word of the group is enough.
 func TestWordGroupRunsAsAnyOf(t *testing.T) {
 	p := testProvider(nil)
 

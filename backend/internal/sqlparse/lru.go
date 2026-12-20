@@ -5,9 +5,7 @@ import (
 	"sync"
 )
 
-// cacheKey is sha256 of the query text: pg_stat_statements texts run to kilobytes
-// and the top of the list barely moves between polls, so the same texts are
-// re-parsed on every report unless they are cached.
+// sha256 of the query text.
 type cacheKey [32]byte
 
 type cacheEntry struct {
@@ -16,8 +14,7 @@ type cacheEntry struct {
 	err error
 }
 
-// lru caches parse outcomes, failures included — a clipped or unparseable
-// statement stays clipped, and re-parsing it every poll only burns WASM time.
+// Failures are cached too: a clipped or unparseable text stays that way.
 type lru struct {
 	mu    sync.Mutex
 	max   int

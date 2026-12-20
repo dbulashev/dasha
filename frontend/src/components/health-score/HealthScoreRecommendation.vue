@@ -26,11 +26,7 @@ const instanceInfoStore = useInstanceInfoStore()
 
 const props = defineProps<{
   rec: HealthScoreRecommendation
-  // Drill-down DB from ?database= query param, set when a row in the
-  // Databases table is selected. Distinct from the global ?db= selector
-  // (useClusterInfo.databaseName). When present, inline-detail per-DB
-  // queries use this — otherwise we fall back to the global selector so
-  // a standalone recommendation card still works without drill-down.
+  // Drill-down DB from ?database=; distinct from the global ?db= selector, which is the fallback.
   database?: string | null
 }>()
 
@@ -38,14 +34,10 @@ const { t, te } = useI18n()
 const route = useRoute()
 const { clusterName, hostName, databaseName, currentCluster } = useClusterInfo()
 
-// Database the finding itself belongs to, as resolved by the backend: the
-// session's database for instance-wide activity rules, the snapshot's database
-// for per-database ones. Null means nothing narrower than the instance.
+// Resolved by the backend: the session's database for activity rules, the snapshot's for per-database ones; null means instance-wide.
 const recDatabase = computed(() => props.rec.database || null)
 
-// A session can sit in a database Dasha has no pool for (not listed in the
-// cluster config). Naming it is still useful, but routing to it is not — there
-// is nothing to query there.
+// A session can sit in a database with no pool (not in the cluster config): worth naming, but nothing to route to.
 const recDatabaseTracked = computed(() => {
   const dbs = currentCluster.value?.databases
   if (!recDatabase.value || !dbs?.length) return true
@@ -62,9 +54,7 @@ const effectiveDatabase = computed(
 
 const expanded = ref(false)
 
-// Backend returns plain paths like "/queries" or "/queries?tab=stats".
-// Wrap them with the current cluster/host/db context so the link lands on
-// the right view, matching the pattern used by App.vue#withQuery.
+// Backend sends plain paths like "/queries?tab=stats"; add cluster/host/db context, as App.vue#withQuery does.
 const relatedLink = computed(() => {
   const raw = props.rec.related_route
   if (!raw) return null
@@ -72,9 +62,7 @@ const relatedLink = computed(() => {
   const [path, search] = raw.split('?')
   const cluster = (route.params.clustername as string) ?? ''
   const host = route.query.host ? String(route.query.host) : null
-  // The finding's own database wins over the header selector: pages like
-  // Running Queries filter by the connected database, so keeping the current
-  // selection would open an empty page when the problem sits elsewhere.
+  // The finding's own database wins: pages like Running Queries filter by the connected database and would open empty.
   const db = effectiveDatabase.value || (route.query.db ? String(route.query.db) : null)
 
   const query: Record<string, string> = {}
@@ -90,16 +78,13 @@ const relatedLink = computed(() => {
   }
 })
 
-// Deadlocks leave a trace in the server log ("deadlock detected" + the two
-// queries involved) — when the cluster's logs are searchable, offer a jump to
-// /logs with the deadlock preset applied.
+// Deadlocks leave a trace in the server log; offer a jump to /logs with the deadlock preset.
 const logsLink = computed(() => {
   if (props.rec.rule_id !== 'deadlocks_rate' || !currentCluster.value?.supports_logs) return null
   return { path: `/logs/${clusterName.value}`, query: { preset: 'deadlock' } }
 })
 
-// pg_stat_io tells a cold bulkread cache from a real miss; PG 16+ only, so the
-// link follows the same gate as the I/O menu item.
+// pg_stat_io separates a cold bulkread cache from a real miss; PG 16+ only, same gate as the I/O menu item.
 const ioLink = computed(() => {
   if (props.rec.rule_id !== 'low_cache_hit_ratio') return null
 
@@ -114,10 +99,8 @@ const i18nBase = computed(() => `healthScore.recommendations.${props.rec.rule_id
 
 const i18nContext = computed<Record<string, unknown>>(() => {
   const raw = props.rec.metric_value
-  // Round for display: raw metric/context values can carry full float precision
-  // (e.g. "90.22492448754167%"). metric_pct: same value as a percentage with one
-  // decimal, for rules whose metric_value is a 0..1 ratio (HOT, newpage,
-  // requested_checkpoints, lock_pool_saturation). Locale strings choose the form.
+  // Rounded for display: raw values carry full float precision. metric_pct is for rules whose
+  // metric_value is a 0..1 ratio (HOT, newpage, requested_checkpoints, lock_pool_saturation).
   const ctx: Record<string, unknown> = {
     metric_value: fmtNum(raw),
     metric_pct: Number.isFinite(raw) ? (raw * 100).toFixed(1) : raw,
@@ -138,12 +121,8 @@ const detailKey = computed(() =>
 const hasDetail = computed(() => te(detailKey.value))
 const detail = computed(() => (hasDetail.value ? t(detailKey.value, i18nContext.value) : ''))
 
-// Inline detail support: a rule listed in RULES_WITH_INLINE_DETAILS fetches
-// a small typed dataset from the matching /api/.../details endpoint when
-// expanded. For these rules the i18n `sql` snippet is intentionally hidden
-// — the data is more useful than the query that produced it. ALTER SYSTEM
-// "fix" rules (autovacuum_disabled, track_counts_disabled,
-// track_io_timing_disabled) keep showing the SQL since it IS the action.
+// Rules in RULES_WITH_INLINE_DETAILS fetch a typed dataset when expanded and hide the i18n `sql` snippet;
+// ALTER SYSTEM fix rules (autovacuum_disabled, track_counts_disabled, track_io_timing_disabled) keep it, since the SQL is the action.
 const hasInline = computed(() => RULES_WITH_INLINE_DETAILS.has(props.rec.rule_id))
 const inlineSpec = computed(() => INLINE_SPECS[props.rec.rule_id])
 
@@ -152,32 +131,53 @@ const sql = computed(() => (hasSql.value ? t(`${i18nBase.value}.sql`, i18nContex
 
 const inlineError = ref<string | null>(null)
 
-// Dispatch the inline-detail request for the current rule. Lists can be long
-// (e.g. every table over the dead-tuple threshold), so each endpoint is paged
-// with limit/offset rather than capped server-side.
-function inlineFetcher(
-  limit: number,
-  offset: number,
-): Promise<{ data: unknown; status: number }> {
+// Lists can be long, so each endpoint is paged with limit/offset instead of capped server-side.
+function inlineFetcher(limit: number, offset: number): Promise<{ data: unknown; status: number }> {
   const cluster = clusterName.value as string
   const host = hostName.value as string
   const db = effectiveDatabase.value
 
   switch (props.rec.rule_id) {
     case 'xid_wraparound_risk':
-      return getHealthScoreXidWraparoundDatabases({ cluster_name: cluster, instance: host, limit, offset })
+      return getHealthScoreXidWraparoundDatabases({
+        cluster_name: cluster,
+        instance: host,
+        limit,
+        offset,
+      })
     case 'tables_with_autovacuum_off':
-      return getHealthScoreTablesAutovacuumOff({ cluster_name: cluster, instance: host, database: db, limit, offset })
+      return getHealthScoreTablesAutovacuumOff({
+        cluster_name: cluster,
+        instance: host,
+        database: db,
+        limit,
+        offset,
+      })
     case 'low_hot_update_ratio':
-      return getHealthScoreLowHotUpdateTables({ cluster_name: cluster, instance: host, database: db, limit, offset })
+      return getHealthScoreLowHotUpdateTables({
+        cluster_name: cluster,
+        instance: host,
+        database: db,
+        limit,
+        offset,
+      })
     case 'high_max_dead_ratio':
-      return getHealthScoreHighDeadRatioTables({ cluster_name: cluster, instance: host, database: db, limit, offset })
+      return getHealthScoreHighDeadRatioTables({
+        cluster_name: cluster,
+        instance: host,
+        database: db,
+        limit,
+        offset,
+      })
     case 'horizon_lag_xids':
-      return getHealthScoreHorizonBlockingSessions({ cluster_name: cluster, instance: host, limit, offset })
+      return getHealthScoreHorizonBlockingSessions({
+        cluster_name: cluster,
+        instance: host,
+        limit,
+        offset,
+      })
     default:
-      // The hasInline guard means this rule is listed in RULES_WITH_INLINE_DETAILS
-      // but has no fetcher case here — contract drift. Fail loudly instead of
-      // silently rendering an empty list.
+      // Listed in RULES_WITH_INLINE_DETAILS but no case here: contract drift, fail loudly.
       return Promise.reject(
         new Error(
           `No inline-detail fetcher for rule "${props.rec.rule_id}" ` +
@@ -187,9 +187,7 @@ function inlineFetcher(
   }
 }
 
-// Paginated, lazy: only fetches once the card is expanded and the request
-// context is complete. Any change to host/database/rule (deps) resets to page 1;
-// collapsing skips the fetch and re-expanding reloads fresh data.
+// Lazy: fetches only when expanded and the context is complete. Any deps change resets to page 1; re-expanding reloads.
 const {
   items: inlineRows,
   loading: inlineLoading,
@@ -280,7 +278,10 @@ async function copySql() {
           {{ rec.severity }}
         </v-chip>
         <span class="text-body-1 font-weight-medium">{{ title }}</span>
-        <span v-if="rec.advisory" class="d-inline-flex align-center ga-1 text-caption text-medium-emphasis">
+        <span
+          v-if="rec.advisory"
+          class="d-inline-flex align-center ga-1 text-caption text-medium-emphasis"
+        >
           <v-icon size="x-small" icon="mdi-information-outline" />
           {{ t('healthScore.page.advisory') }}
         </span>
@@ -289,18 +290,14 @@ async function copySql() {
           size="small"
           :color="recDatabaseTracked ? undefined : 'warning'"
           :prepend-icon="recDatabase ? 'mdi-database' : 'mdi-server'"
-          :title="recDatabaseTracked ? undefined : t('healthScore.recommendations.databaseNotTracked')"
+          :title="
+            recDatabaseTracked ? undefined : t('healthScore.recommendations.databaseNotTracked')
+          "
         >
           {{ recDatabase ?? t('healthScore.recommendations.scopeCluster') }}
         </v-chip>
         <v-spacer />
-        <v-btn
-          v-if="ioLink"
-          variant="text"
-          size="small"
-          :to="ioLink"
-          append-icon="mdi-harddisk"
-        >
+        <v-btn v-if="ioLink" variant="text" size="small" :to="ioLink" append-icon="mdi-harddisk">
           {{ t('healthScore.recommendations.openIo') }}
         </v-btn>
         <v-btn
@@ -342,18 +339,11 @@ async function copySql() {
             </template>
           </HealthScoreObjectList>
 
-          <!-- Inline data: typed, paginated table fetched from a details endpoint. -->
           <template v-if="hasInline && inlineSpec">
             <div class="text-caption text-medium-emphasis mb-1">
               {{ t('healthScore.inline.title') }}
             </div>
-            <v-alert
-              v-if="inlineError"
-              type="error"
-              variant="tonal"
-              density="compact"
-              class="mt-1"
-            >
+            <v-alert v-if="inlineError" type="error" variant="tonal" density="compact" class="mt-1">
               {{ inlineError }}
             </v-alert>
             <v-alert
@@ -379,22 +369,14 @@ async function copySql() {
               <v-table v-else density="compact" class="inline-table rounded mt-1">
                 <thead>
                   <tr>
-                    <th
-                      v-for="col in inlineSpec.columns(t)"
-                      :key="col.key"
-                      class="text-caption"
-                    >
+                    <th v-for="col in inlineSpec.columns(t)" :key="col.key" class="text-caption">
                       {{ col.title }}
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-for="(row, i) in inlineRows" :key="i">
-                    <td
-                      v-for="col in inlineSpec.columns(t)"
-                      :key="col.key"
-                      :class="col.cellClass"
-                    >
+                    <td v-for="col in inlineSpec.columns(t)" :key="col.key" :class="col.cellClass">
                       {{ col.format ? col.format(row[col.key]) : row[col.key] }}
                     </td>
                   </tr>
@@ -404,7 +386,6 @@ async function copySql() {
             </template>
           </template>
 
-          <!-- Plain SQL block: only for fix commands (ALTER SYSTEM) now. -->
           <div v-if="sql" class="d-flex align-start ga-2 mt-2">
             <pre class="rec-sql flex-grow-1"><code>{{ sql }}</code></pre>
             <v-btn
@@ -413,7 +394,11 @@ async function copySql() {
               :prepend-icon="copied ? 'mdi-check' : 'mdi-content-copy'"
               @click="copySql"
             >
-              {{ copied ? t('healthScore.recommendations.copied') : t('healthScore.recommendations.copy') }}
+              {{
+                copied
+                  ? t('healthScore.recommendations.copied')
+                  : t('healthScore.recommendations.copy')
+              }}
             </v-btn>
           </div>
         </div>
@@ -426,9 +411,11 @@ async function copySql() {
           :append-icon="expanded ? 'mdi-chevron-up' : 'mdi-chevron-down'"
           @click="expanded = !expanded"
         >
-          {{ expanded
-            ? t('healthScore.recommendations.hideHowTo')
-            : t('healthScore.recommendations.showHowTo') }}
+          {{
+            expanded
+              ? t('healthScore.recommendations.hideHowTo')
+              : t('healthScore.recommendations.showHowTo')
+          }}
         </v-btn>
       </div>
     </v-card-text>

@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-// workload builds n distinct statements shaped like a real pg_stat_statements
-// top: filters, a join, a sort, an aggregate, a write.
 func workload(n int) []string {
 	shapes := []string{
 		`SELECT id, status FROM orders_%d WHERE tenant_id = $1 AND created_at > $2 ORDER BY created_at DESC LIMIT $3`,
@@ -24,13 +22,8 @@ func workload(n int) []string {
 	return out
 }
 
-// BenchmarkParseUncached: cost per statement once the module
-// is up. CacheSize is 1 so every iteration is a genuine parse.
-//
-// It also reports the cold start, which is charged once per process and dwarfs
-// everything else — the library compiles the whole libpg_query WASM module on
-// first use. A first report that must not pay it should parse one statement at
-// startup.
+// CacheSize 1 makes every iteration a real parse. The cold start (compiling the
+// WASM module once per process) is logged separately.
 func BenchmarkParseUncached(b *testing.B) {
 	p := New(Config{CacheSize: 1})
 	statements := workload(512)
@@ -52,8 +45,6 @@ func BenchmarkParseUncached(b *testing.B) {
 	}
 }
 
-// BenchmarkParseCached measures a repeat report: the pg_stat_statements top
-// barely moves between polls, so most texts come back from the cache.
 func BenchmarkParseCached(b *testing.B) {
 	p := New(Config{})
 	statements := workload(64)

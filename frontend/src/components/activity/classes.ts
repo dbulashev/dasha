@@ -64,7 +64,6 @@ export function eventClass(eventKey: string): string {
   return i < 0 ? eventKey : eventKey.slice(0, i)
 }
 
-// An event wears its class color; the n-th event of the same class on the chart gets the n-th shade.
 export function eventColor(eventKey: string, shade: number, dark: boolean): string {
   const steps = dark ? SHADES_DARK : SHADES_LIGHT
   return mix(classColor(eventClass(eventKey), dark), steps[shade % steps.length])
@@ -116,5 +115,7 @@ export function classColor(cls: string, dark: boolean): string {
 // pg_stat_activity.wait_event_type → class, for views that see raw wait types.
 export function waitTypeClass(waitType: string): ActivityClass {
   if (!waitType) return ActivityClass.CPU
-  return (CLASSES as string[]).includes(waitType) ? (waitType as ActivityClass) : ActivityClass.Other
+  return (CLASSES as string[]).includes(waitType)
+    ? (waitType as ActivityClass)
+    : ActivityClass.Other
 }

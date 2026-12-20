@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// validConfig returns a Config that passes Validate, used as a mutation base.
 func validConfig() Config {
 	return Config{ //nolint:exhaustruct
 		PollInterval:         10 * time.Second,

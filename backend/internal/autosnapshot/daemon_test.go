@@ -16,7 +16,6 @@ import (
 	"github.com/dbulashev/dasha/internal/statlock"
 )
 
-// fakeRepo scripts the two probes the tested paths touch; the rest are inert.
 type fakeRepo struct {
 	activeCount func(ctx context.Context) (int, error)
 	report      func(ctx context.Context) ([]dto.QueryReport, error)
@@ -144,7 +143,6 @@ func TestProcessClusterSafeRecoversPanic(t *testing.T) {
 	core, logs := observer.New(zapcore.ErrorLevel)
 	d := newTestDaemon(repo, zap.New(core))
 
-	// A propagating panic would crash the test goroutine.
 	d.processClusterSafe(context.Background(), validConfig(), validDefaults(), oneHostCluster())
 
 	recovered := logs.FilterMessageSnippet("recovered panic").All()

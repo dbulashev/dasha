@@ -22,7 +22,6 @@ const (
 	scopeWorkers = 8
 )
 
-// Provider discovers the Patroni clusters of one DCS namespace.
 type Provider struct {
 	entry      string
 	cfg        Config
@@ -57,7 +56,6 @@ type scopePlan struct {
 	members []target // one per address
 }
 
-// target is a member as dasha connects to it.
 type target struct {
 	ID   config.Host // instance name: the host, or host:port when members share the host
 	Name string
@@ -71,7 +69,6 @@ type listResult struct {
 	err    error
 }
 
-// NewProvider decodes a patroni discovery block and creates the DCS client.
 // prefixName qualifies cluster names with the entry name.
 func NewProvider(name string, raw map[string]any, prefixName bool, logger *zap.Logger) (*Provider, error) {
 	p, err := newProvider(name, raw, prefixName, logger)
@@ -174,18 +171,15 @@ func newProvider(name string, raw map[string]any, prefixName bool, logger *zap.L
 	}, nil
 }
 
-// Interval returns the configured refresh interval.
 func (p *Provider) Interval() time.Duration {
 	return p.interval
 }
 
-// Close releases the DCS client.
 func (p *Provider) Close() error {
 	return p.store.Close()
 }
 
-// Discover reads the namespace, lists each scope's databases and returns one
-// cluster per scope, sorted by name. Only a DCS failure fails the cycle.
+// Only a DCS failure fails the cycle.
 func (p *Provider) Discover(ctx context.Context) ([]config.Cluster, error) {
 	dcsCtx, cancel := context.WithTimeout(ctx, dcsTimeout)
 	kvs, err := p.store.list(dcsCtx, p.prefix)
@@ -237,7 +231,7 @@ func (p *Provider) Discover(ctx context.Context) ([]config.Cluster, error) {
 	return clusters, nil
 }
 
-// warnOnce logs a warning unless the previous cycle logged the same key.
+// Logs unless the previous cycle logged the same key.
 func (p *Provider) warnOnce(seen map[string]bool, key, msg string, fields ...zap.Field) {
 	seen[key] = true
 
@@ -254,7 +248,6 @@ func (p *Provider) pgFor(scope string) scopePG {
 	return p.base
 }
 
-// plan resolves settings per scope and keeps one member per address.
 func (p *Provider) plan(scopes []scopeData, warned map[string]bool) []scopePlan {
 	plans := make([]scopePlan, 0, len(scopes))
 
@@ -299,8 +292,7 @@ func (p *Provider) plan(scopes []scopeData, warned map[string]bool) []scopePlan 
 	return plans
 }
 
-// listAll lists databases of every scope in parallel. Each slot is written by
-// one goroutine; p.state is only read until Wait returns.
+// Each slot is written by one goroutine; p.state is only read until Wait returns.
 func (p *Provider) listAll(ctx context.Context, plans []scopePlan) []listResult {
 	results := make([]listResult, len(plans))
 
@@ -430,7 +422,6 @@ func (p *Provider) build(plans []scopePlan, results []listResult) ([]config.Clus
 	return clusters, next
 }
 
-// databasesState falls back to the last successful list when no member answered.
 func (p *Provider) databasesState(scope string, r listResult) scopeState {
 	prev := p.state[scope]
 

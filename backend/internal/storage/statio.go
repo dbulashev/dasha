@@ -9,8 +9,7 @@ import (
 	"github.com/dbulashev/dasha/internal/statio"
 )
 
-// ioRowJSON is the stored shape of one pg_stat_io row. The keys are short
-// because the whole matrix is repeated in every snapshot.
+// Keys are short because the whole matrix is repeated in every snapshot.
 type ioRowJSON struct {
 	B string           `json:"b"`
 	O string           `json:"o"`
@@ -18,9 +17,7 @@ type ioRowJSON struct {
 	V map[string]int64 `json:"v"`
 }
 
-// InsertIOSnapshot stores one host's raw cumulative pg_stat_io slice. Unlike a
-// hot-objects capture there are no anchors to advance: the previous snapshot is
-// the baseline, so a failed write costs one interval and nothing else.
+// No anchors to advance: the previous snapshot is the baseline, so a failed write costs one interval.
 func (s *Storage) InsertIOSnapshot(
 	ctx context.Context,
 	clusterName, instance string,
@@ -54,8 +51,6 @@ func (s *Storage) InsertIOSnapshot(
 	return nil
 }
 
-// LastIOSnapshotAt returns the newest capture time per cluster/instance — the
-// daemon's schedule debounce.
 func (s *Storage) LastIOSnapshotAt(ctx context.Context) (map[string]time.Time, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT cluster_name, instance, MAX(captured_at)
@@ -87,8 +82,6 @@ func (s *Storage) LastIOSnapshotAt(ctx context.Context) (map[string]time.Time, e
 // GetIOSnapshotMetas returns the headers of one host's captures covering
 // [from, to], preceded by the last one before `from` — without it the first
 // interval inside the window would have no baseline and silently disappear.
-// The matrix bodies stay in the table: the headers alone lay out the series and
-// name the few captures worth reading whole.
 func (s *Storage) GetIOSnapshotMetas(
 	ctx context.Context,
 	clusterName, instance string,
@@ -190,9 +183,7 @@ func (s *Storage) GetIOSnapshotsAt(
 	return ret, rows.Err()
 }
 
-// IOSnapshotRange reports the oldest and newest stored capture of one host —
-// what the UI needs to say from when history exists. Both are nil when the host
-// has never been captured.
+// Both are nil when the host has never been captured.
 func (s *Storage) IOSnapshotRange(
 	ctx context.Context,
 	clusterName, instance string,
@@ -212,9 +203,7 @@ func (s *Storage) IOSnapshotRange(
 	return earliest, latest, nil
 }
 
-// DropIOPartitionsBefore removes pg_stat_io day partitions older than the
-// cutoff. Its own age-based retention: I/O history is far denser than the
-// hot-objects one and loses value much faster.
+// Own age-based retention: I/O history is denser than hot-objects and loses value faster.
 func (s *Storage) DropIOPartitionsBefore(ctx context.Context, cutoff time.Time) (int, error) {
 	return s.dropPartitionsBefore(ctx, ioPartitionedTables, cutoff)
 }

@@ -20,9 +20,8 @@ interface RawFinding {
   params?: Record<string, unknown>
 }
 
-// code stays a plain string here: a rule the backend adds before its phrasing
-// lands is not part of the generated union, and the fallback is what this
-// suite checks.
+// code stays a plain string: a rule the backend adds before its phrasing lands is
+// not part of the generated union.
 function finding(raw: RawFinding): PlanFinding {
   return raw as PlanFinding
 }
@@ -47,7 +46,7 @@ describe('flattenPlan', () => {
       children: [node({ type: 'Seq Scan' }), node({ type: 'Hash', children: [node({})] })],
     })
 
-    expect(flattenPlan(root).map(n => [n.key, n.node.type, n.depth])).toEqual([
+    expect(flattenPlan(root).map((n) => [n.key, n.node.type, n.depth])).toEqual([
       ['', 'Hash Join', 0],
       ['0', 'Seq Scan', 1],
       ['1', 'Hash', 1],
@@ -58,24 +57,28 @@ describe('flattenPlan', () => {
 
 describe('nodeLabel', () => {
   it('puts back the modifiers the parser split off', () => {
-    expect(nodeLabel(node({ type: 'Seq Scan', parallel: true, partial_mode: 'Partial' })))
-      .toBe('Partial Parallel Seq Scan')
+    expect(nodeLabel(node({ type: 'Seq Scan', parallel: true, partial_mode: 'Partial' }))).toBe(
+      'Partial Parallel Seq Scan',
+    )
     expect(nodeLabel(node({ type: 'Aggregate', strategy: 'Hashed' }))).toBe('Aggregate (Hashed)')
     expect(nodeLabel(node({ type: 'Hash Join', join_type: 'Left' }))).toBe('Hash Join (Left)')
   })
 
   it('leaves out what PostgreSQL does not print', () => {
-    expect(nodeLabel(node({ type: 'Index Scan', join_type: 'Inner', scan_direction: 'Forward' })))
-      .toBe('Index Scan')
+    expect(
+      nodeLabel(node({ type: 'Index Scan', join_type: 'Inner', scan_direction: 'Forward' })),
+    ).toBe('Index Scan')
   })
 })
 
 describe('nodeRelation', () => {
   it('keeps the alias only when it differs from the relation', () => {
-    expect(nodeRelation(node({ schema: 'public', relation: 'orders', alias: 'o' })))
-      .toBe('public.orders o')
-    expect(nodeRelation(node({ schema: 'public', relation: 'orders', alias: 'orders' })))
-      .toBe('public.orders')
+    expect(nodeRelation(node({ schema: 'public', relation: 'orders', alias: 'o' }))).toBe(
+      'public.orders o',
+    )
+    expect(nodeRelation(node({ schema: 'public', relation: 'orders', alias: 'orders' }))).toBe(
+      'public.orders',
+    )
   })
 })
 
@@ -101,8 +104,8 @@ describe('findingsByPath', () => {
     ]
 
     const byPath = findingsByPath(findings)
-    expect(byPath.get('0.1')?.map(f => f.code)).toEqual(['seq_scan_large', 'row_misestimate'])
-    expect(byPath.get('')?.map(f => f.code)).toEqual(['cost_hotspot'])
+    expect(byPath.get('0.1')?.map((f) => f.code)).toEqual(['seq_scan_large', 'row_misestimate'])
+    expect(byPath.get('')?.map((f) => f.code)).toEqual(['cost_hotspot'])
   })
 })
 

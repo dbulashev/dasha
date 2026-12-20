@@ -14,24 +14,17 @@ import (
 
 const connectTimeout = 5 * time.Second
 
-// Storage provides access to the snapshot database.
-//
-// pool is the service connection used for all reads/writes (DML). ddlPool is the
-// privileged connection used only for DDL — partition creation at write time and
-// migrations. When no dedicated migration role is configured, ddlPool aliases
-// pool, so a single-role install behaves exactly as before.
 type Storage struct {
-	pool    *pgxpool.Pool
+	pool *pgxpool.Pool
+	// Used only for DDL (partition creation, migrations); aliases pool without a
+	// dedicated migration role.
 	ddlPool *pgxpool.Pool
 	logger  *zap.Logger
 
-	// apiTokensReady latches true once the api_tokens table is observed to exist,
-	// so the readiness probe stops hitting the DB after migrations are applied.
 	apiTokensReady atomic.Bool
 }
 
-// New creates a Storage connected to the configured DSN(s).
-// Returns nil if storage is not configured.
+// nil, nil when storage is not configured.
 func New(ctx context.Context, cfg config.StorageConfig, logger *zap.Logger) (*Storage, error) {
 	if !cfg.Enabled() {
 		return nil, nil //nolint:nilnil
@@ -51,8 +44,6 @@ func New(ctx context.Context, cfg config.StorageConfig, logger *zap.Logger) (*St
 		return nil, fmt.Errorf("storage: ping: %w", err)
 	}
 
-	// Separate DDL pool (partition creation) when a dedicated migration role is
-	// configured; otherwise reuse the service pool.
 	ddlPool := pool
 
 	if cfg.DSNMigration != "" {
@@ -80,11 +71,8 @@ func New(ctx context.Context, cfg config.StorageConfig, logger *zap.Logger) (*St
 	return &Storage{pool: pool, ddlPool: ddlPool, logger: logger}, nil
 }
 
-// APITokensReady reports whether the api_tokens table exists (i.e. migrations
-// have been applied). PAT auth and the token CRUD endpoints depend on it, so the
-// frontend must not advertise the feature before it is present. The result
-// latches once true (the table is never dropped), so this hits the DB only while
-// the table is still missing — cheap enough for the per-page GetAuthInfo call.
+// Latches once true (the table is never dropped), so it hits the DB only while
+// the table is missing; cheap enough for the per-page GetAuthInfo call.
 func (s *Storage) APITokensReady(ctx context.Context) bool {
 	ready, err := s.CheckAPITokens(ctx)
 	if err != nil && s != nil && s.logger != nil {
@@ -94,7 +82,6 @@ func (s *Storage) APITokensReady(ctx context.Context) bool {
 	return ready
 }
 
-// CheckAPITokens is APITokensReady that tells a failed check from a missing table.
 func (s *Storage) CheckAPITokens(ctx context.Context) (bool, error) {
 	if s == nil {
 		return false, nil
@@ -116,7 +103,6 @@ func (s *Storage) CheckAPITokens(ctx context.Context) (bool, error) {
 	return exists, nil
 }
 
-// Close closes the underlying connection pools.
 func (s *Storage) Close() {
 	if s == nil {
 		return

@@ -27,7 +27,11 @@ let reqId = 0
 
 const pgssUnavailable = computed(() => {
   if (!queryStatsStatus.value) return false
-  return !queryStatsStatus.value.Available || !queryStatsStatus.value.Enabled || !queryStatsStatus.value.Readable
+  return (
+    !queryStatsStatus.value.Available ||
+    !queryStatsStatus.value.Enabled ||
+    !queryStatsStatus.value.Readable
+  )
 })
 
 const pgssWarningMessage = computed(() => {
@@ -56,7 +60,7 @@ async function loadQueryStatsStatus() {
       instance: hostName.value,
       database: databaseName.value,
     })
-    if (myId !== reqId) return // superseded — leave state to the newer load
+    if (myId !== reqId) return
     queryStatsStatus.value = assertOk<QueryStatsStatus>(response)
   } catch {
     if (myId !== reqId) return
@@ -64,17 +68,25 @@ async function loadQueryStatsStatus() {
   }
 }
 
-watch([clusterName, hostName, databaseName], () => {
-  clearError()
-  reqId++ // whatever is in flight describes the previous host
-  queryStatsStatus.value = null
-  loadQueryStatsStatus()
-}, { immediate: true })
+watch(
+  [clusterName, hostName, databaseName],
+  () => {
+    clearError()
+    reqId++ // whatever is in flight describes the previous host
+    queryStatsStatus.value = null
+    loadQueryStatsStatus()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
-  <v-alert v-if="pgssUnavailable" type="warning" class="mb-4" closable>{{ pgssWarningMessage }}</v-alert>
-  <v-alert v-if="pgssRestricted" type="info" class="mb-4" closable>{{ t('pgssRestricted', { ext: statsSourceName }) }}</v-alert>
+  <v-alert v-if="pgssUnavailable" type="warning" class="mb-4" closable>{{
+    pgssWarningMessage
+  }}</v-alert>
+  <v-alert v-if="pgssRestricted" type="info" class="mb-4" closable>{{
+    t('pgssRestricted', { ext: statsSourceName })
+  }}</v-alert>
   <div v-if="hasScopeChoice" class="d-flex align-center ga-2 mb-2">
     <ScopeSwitch />
   </div>

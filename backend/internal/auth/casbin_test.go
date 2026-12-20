@@ -29,8 +29,7 @@ func TestCasbinEnforcer_Policies(t *testing.T) {
 		{"viewer", "/api/settings/analyze", "GET", true},
 		{"unknown", "/api/clusters", "GET", false},
 
-		// A viewer may manage its own tokens but must not reach the administration
-		// endpoints, even though it holds a blanket GET on /api/*.
+		// Own tokens yes, admin endpoints no, despite the blanket GET on /api/*.
 		{"viewer", "/api/auth/tokens", "GET", true},
 		{"viewer", "/api/auth/tokens", "POST", true},
 		{"viewer", "/api/auth/tokens/abc", "DELETE", true},

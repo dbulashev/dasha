@@ -12,7 +12,6 @@ var (
 
 var codeClasses = [...]string{"1xx", "2xx", "3xx", "4xx", "5xx"} //nolint:gochecknoglobals
 
-// CodeClass maps an HTTP status to its class label; anything outside 100–599 is "other".
 func CodeClass(code int) string {
 	if code < 100 || code >= 600 {
 		return "other"

@@ -81,7 +81,7 @@ async function load(p = 1) {
       offset: (p - 1) * pageSize,
     })
     const body = assertOk<SchemaLintReport>(res)
-    if (myId !== reqId) return // superseded — leave state to the newer load
+    if (myId !== reqId) return
 
     findings.value = body?.findings ?? []
     skipped.value = body?.skipped ?? []
@@ -100,17 +100,24 @@ async function load(p = 1) {
 }
 
 watch(
-  [clusterName, hostName, databaseName, levelFilter, codeFilter, schemaQuery, objectQuery, () => prefs.pageSize],
+  [
+    clusterName,
+    hostName,
+    databaseName,
+    levelFilter,
+    codeFilter,
+    schemaQuery,
+    objectQuery,
+    () => prefs.pageSize,
+  ],
   () => load(),
   { immediate: true },
 )
 
 const hasMore = computed(() => page.value * prefs.pageSize < total.value)
 
-// The check list comes from the i18n bundle, which has an entry per code, and
-// not from the findings on screen: those are one page of a filtered result, so
-// deriving the options from them would let the level filter — or simply paging —
-// take codes out of the very list the filter is chosen from.
+// From the i18n bundle, not the findings on screen: those are one page of a filtered
+// result, so filtering or paging would take codes out of the list the filter is chosen from.
 const codeOptions = computed(() => {
   const checks = tm('schemaLint.checks')
   if (!checks || typeof checks !== 'object') return []
@@ -125,7 +132,6 @@ const groupOptions = computed(() => [
   { value: 'object', title: t('schemaLint.page.groupByObject') },
 ])
 
-// Clicking a counter filters by that level, clicking it again clears it.
 function onLevelPick(level: GetSchemaLintLevel | null) {
   levelFilter.value = levelFilter.value === level ? null : level
 }
@@ -134,10 +140,14 @@ function onLevelPick(level: GetSchemaLintLevel | null) {
 <template>
   <v-card class="mb-4">
     <v-card-title class="d-flex align-center ga-2 flex-wrap">
-      <v-icon start icon="mdi-clipboard-check-outline" /><span>{{ t('schemaLint.page.title') }}</span>
+      <v-icon start icon="mdi-clipboard-check-outline" /><span>{{
+        t('schemaLint.page.title')
+      }}</span>
       <v-tooltip :text="t('schemaLint.page.hint')" location="bottom" max-width="480">
         <template #activator="{ props }">
-          <v-icon v-bind="props" size="small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
+          <v-icon v-bind="props" size="small" color="medium-emphasis"
+            >mdi-help-circle-outline</v-icon
+          >
         </template>
       </v-tooltip>
     </v-card-title>

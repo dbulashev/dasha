@@ -12,21 +12,27 @@ const title = computed(() => `${props.data.Schema}.${props.data.TableName}`)
 
 const tableTypeLabel = computed(() => {
   switch (props.data.TableType) {
-    case 'partitioned_table': return t('describe.partitionedTable')
-    case 'table': return t('describe.table')
-    default: return props.data.TableType
+    case 'partitioned_table':
+      return t('describe.partitionedTable')
+    case 'table':
+      return t('describe.table')
+    default:
+      return props.data.TableType
   }
 })
 </script>
 
 <template>
-  <!-- Metadata -->
   <v-card class="mb-4">
     <v-card-title class="d-flex align-center ga-2">
       <span class="text-h6 font-weight-bold">{{ title }}</span>
       <v-chip size="small" color="primary" variant="tonal">{{ tableTypeLabel }}</v-chip>
-      <v-chip v-if="data.AccessMethod" size="small" variant="outlined">{{ data.AccessMethod }}</v-chip>
-      <v-chip v-if="data.Tablespace" size="small" variant="outlined" prepend-icon="mdi-harddisk">{{ data.Tablespace }}</v-chip>
+      <v-chip v-if="data.AccessMethod" size="small" variant="outlined">{{
+        data.AccessMethod
+      }}</v-chip>
+      <v-chip v-if="data.Tablespace" size="small" variant="outlined" prepend-icon="mdi-harddisk">{{
+        data.Tablespace
+      }}</v-chip>
     </v-card-title>
 
     <v-card-text v-if="data.PartitionOf" class="pt-0">
@@ -36,11 +42,12 @@ const tableTypeLabel = computed(() => {
     </v-card-text>
 
     <v-card-text v-if="data.Options" class="pt-0">
-      <v-chip size="small" variant="outlined" prepend-icon="mdi-cog-outline">{{ data.Options }}</v-chip>
+      <v-chip size="small" variant="outlined" prepend-icon="mdi-cog-outline">{{
+        data.Options
+      }}</v-chip>
     </v-card-text>
   </v-card>
 
-  <!-- Size -->
   <v-card v-if="data.SizeTotal || data.EstimatedRows" class="mb-4">
     <v-card-title>{{ t('describe.size') }}</v-card-title>
     <v-card-text>

@@ -2,13 +2,9 @@ import { useAuthStore } from '@/stores/auth'
 import { appURL } from '@/basePath'
 
 /**
- * Custom fetch wrapper for orval-generated API clients.
- *
- * Replaces the default inlined `JSON.parse(body)` so that non-JSON responses
- * (e.g. an HTML error page from nginx when the backend is down) do not crash
- * the call with `SyntaxError: Unexpected token '<'`. Instead we synthesize a
- * minimal `{ message }` payload and let `assertOk` produce a normal `ApiError`
- * with the real HTTP status.
+ * Fetch wrapper for orval clients. A non-JSON response (e.g. an nginx HTML error
+ * page) becomes a `{ message }` payload instead of a SyntaxError, so `assertOk`
+ * raises an ApiError with the real HTTP status.
  */
 export const customFetch = async <T>(url: string, options?: RequestInit): Promise<T> => {
   const res = await fetch(appURL(url), options)

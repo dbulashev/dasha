@@ -25,7 +25,13 @@ const data = ref<VacuumStats | null>(null)
 const loading = ref(false)
 
 async function load() {
-  if (!clusterName.value || !hostName.value || !databaseName.value || !props.schema || !props.table) {
+  if (
+    !clusterName.value ||
+    !hostName.value ||
+    !databaseName.value ||
+    !props.schema ||
+    !props.table
+  ) {
     data.value = null
     return
   }
@@ -33,7 +39,6 @@ async function load() {
   // Await instance-info before checking isReplica — without this, the first
   // load() on mount races with the store fetch and can issue a stale
   // vacuum-stats request to a replica before the recovery flag is known.
-  // ensure() is cached and request-deduped, so subsequent calls are cheap.
   await instanceInfoStore.ensure(clusterName.value, hostName.value)
 
   if (isReplica.value) {
@@ -79,7 +84,7 @@ function fmtAgo(ts: string | null | undefined): string {
 
 function progressPct(current: number, threshold: number): number {
   if (threshold <= 0) return 0
-  return Math.min(100, Math.round(current / threshold * 100))
+  return Math.min(100, Math.round((current / threshold) * 100))
 }
 
 function progressColor(pct: number): string {
@@ -111,7 +116,9 @@ function fmtNum(n: number): string {
             {{ t('describe.lastVacuum') }}
             <v-tooltip :text="t('describe.hint.lastVacuum')" location="top" max-width="350">
               <template #activator="{ props: tp }">
-                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help;">mdi-help-circle-outline</v-icon>
+                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help"
+                  >mdi-help-circle-outline</v-icon
+                >
               </template>
             </v-tooltip>
           </div>
@@ -122,7 +129,9 @@ function fmtNum(n: number): string {
             {{ t('describe.lastAutovacuum') }}
             <v-tooltip :text="t('describe.hint.lastAutovacuum')" location="top" max-width="350">
               <template #activator="{ props: tp }">
-                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help;">mdi-help-circle-outline</v-icon>
+                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help"
+                  >mdi-help-circle-outline</v-icon
+                >
               </template>
             </v-tooltip>
           </div>
@@ -133,7 +142,9 @@ function fmtNum(n: number): string {
             {{ t('describe.lastAnalyze') }}
             <v-tooltip :text="t('describe.hint.lastAnalyze')" location="top" max-width="350">
               <template #activator="{ props: tp }">
-                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help;">mdi-help-circle-outline</v-icon>
+                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help"
+                  >mdi-help-circle-outline</v-icon
+                >
               </template>
             </v-tooltip>
           </div>
@@ -144,7 +155,9 @@ function fmtNum(n: number): string {
             {{ t('describe.lastAutoanalyze') }}
             <v-tooltip :text="t('describe.hint.lastAutoanalyze')" location="top" max-width="350">
               <template #activator="{ props: tp }">
-                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help;">mdi-help-circle-outline</v-icon>
+                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help"
+                  >mdi-help-circle-outline</v-icon
+                >
               </template>
             </v-tooltip>
           </div>
@@ -158,7 +171,9 @@ function fmtNum(n: number): string {
             {{ t('describe.deadTuples') }}
             <v-tooltip :text="t('describe.hint.deadTuples')" location="top" max-width="350">
               <template #activator="{ props: tp }">
-                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help;">mdi-help-circle-outline</v-icon>
+                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help"
+                  >mdi-help-circle-outline</v-icon
+                >
               </template>
             </v-tooltip>
           </div>
@@ -169,7 +184,9 @@ function fmtNum(n: number): string {
             {{ t('describe.liveTuples') }}
             <v-tooltip :text="t('describe.hint.liveTuples')" location="top" max-width="350">
               <template #activator="{ props: tp }">
-                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help;">mdi-help-circle-outline</v-icon>
+                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help"
+                  >mdi-help-circle-outline</v-icon
+                >
               </template>
             </v-tooltip>
           </div>
@@ -180,7 +197,9 @@ function fmtNum(n: number): string {
             {{ t('describe.modSinceAnalyze') }}
             <v-tooltip :text="t('describe.hint.modSinceAnalyze')" location="top" max-width="350">
               <template #activator="{ props: tp }">
-                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help;">mdi-help-circle-outline</v-icon>
+                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help"
+                  >mdi-help-circle-outline</v-icon
+                >
               </template>
             </v-tooltip>
           </div>
@@ -191,7 +210,9 @@ function fmtNum(n: number): string {
             {{ t('describe.insSinceVacuum') }}
             <v-tooltip :text="t('describe.hint.insSinceVacuum')" location="top" max-width="350">
               <template #activator="{ props: tp }">
-                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help;">mdi-help-circle-outline</v-icon>
+                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help"
+                  >mdi-help-circle-outline</v-icon
+                >
               </template>
             </v-tooltip>
           </div>
@@ -201,11 +222,13 @@ function fmtNum(n: number): string {
 
       <div class="mb-2">
         <div class="d-flex align-center ga-2 mb-1">
-          <span class="text-caption" style="min-width: 140px;">
+          <span class="text-caption" style="min-width: 140px">
             {{ t('describe.vacuumThreshold') }}
             <v-tooltip :text="t('describe.hint.vacuumThreshold')" location="top" max-width="400">
               <template #activator="{ props: tp }">
-                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help;">mdi-help-circle-outline</v-icon>
+                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help"
+                  >mdi-help-circle-outline</v-icon
+                >
               </template>
             </v-tooltip>
           </span>
@@ -216,16 +239,20 @@ function fmtNum(n: number): string {
             rounded
           >
             <template #default>
-              <span class="text-caption">{{ fmtNum(data.DeadTuples) }} / {{ fmtNum(data.VacuumThreshold) }}</span>
+              <span class="text-caption"
+                >{{ fmtNum(data.DeadTuples) }} / {{ fmtNum(data.VacuumThreshold) }}</span
+              >
             </template>
           </v-progress-linear>
         </div>
         <div class="d-flex align-center ga-2 mb-1">
-          <span class="text-caption" style="min-width: 140px;">
+          <span class="text-caption" style="min-width: 140px">
             {{ t('describe.analyzeThreshold') }}
             <v-tooltip :text="t('describe.hint.analyzeThreshold')" location="top" max-width="400">
               <template #activator="{ props: tp }">
-                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help;">mdi-help-circle-outline</v-icon>
+                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help"
+                  >mdi-help-circle-outline</v-icon
+                >
               </template>
             </v-tooltip>
           </span>
@@ -236,16 +263,20 @@ function fmtNum(n: number): string {
             rounded
           >
             <template #default>
-              <span class="text-caption">{{ fmtNum(data.ModSinceAnalyze) }} / {{ fmtNum(data.AnalyzeThreshold) }}</span>
+              <span class="text-caption"
+                >{{ fmtNum(data.ModSinceAnalyze) }} / {{ fmtNum(data.AnalyzeThreshold) }}</span
+              >
             </template>
           </v-progress-linear>
         </div>
         <div class="d-flex align-center ga-2">
-          <span class="text-caption" style="min-width: 140px;">
+          <span class="text-caption" style="min-width: 140px">
             {{ t('describe.insertVacThreshold') }}
             <v-tooltip :text="t('describe.hint.insertVacThreshold')" location="top" max-width="400">
               <template #activator="{ props: tp }">
-                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help;">mdi-help-circle-outline</v-icon>
+                <v-icon v-bind="tp" size="x-small" class="ml-1" style="cursor: help"
+                  >mdi-help-circle-outline</v-icon
+                >
               </template>
             </v-tooltip>
           </span>
@@ -256,7 +287,9 @@ function fmtNum(n: number): string {
             rounded
           >
             <template #default>
-              <span class="text-caption">{{ fmtNum(data.InsSinceVacuum) }} / {{ fmtNum(data.InsertVacThreshold) }}</span>
+              <span class="text-caption"
+                >{{ fmtNum(data.InsSinceVacuum) }} / {{ fmtNum(data.InsertVacThreshold) }}</span
+              >
             </template>
           </v-progress-linear>
         </div>

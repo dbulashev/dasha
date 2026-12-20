@@ -9,9 +9,7 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/source"
 )
 
-// cursor resumes a read without server-side state: reading continues at the
-// timestamp of the last delivered record, skipping the records already handed
-// out at exactly that timestamp.
+// Resumes at the last delivered timestamp, skipping the IDs already delivered at it.
 type cursor struct {
 	TS  time.Time `json:"ts"`
 	IDs []string  `json:"ids"`

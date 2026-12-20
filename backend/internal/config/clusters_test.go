@@ -54,7 +54,6 @@ func TestUpdateSourceKeepsOtherSources(t *testing.T) {
 		t.Fatalf("after two sources: got %v, want %v", got, want)
 	}
 
-	// A refresh of one source must not drop what the other published.
 	c.UpdateSource("folder_a", discoveredClusters("a2"))
 
 	if got, want := clusterNames(t, c), []string{"local", "a2", "b1"}; !slices.Equal(got, want) {
@@ -123,8 +122,7 @@ func TestGetOrderIsStable(t *testing.T) {
 
 	c := newTestClusters("local")
 
-	// Published out of order: Get sorts by source name, so the API sees a stable
-	// list regardless of map iteration order.
+	// Published out of order; Get sorts by source name.
 	c.UpdateSource("zeta", discoveredClusters("z1"))
 	c.UpdateSource("alpha", discoveredClusters("a1"))
 	c.UpdateSource("mu", discoveredClusters("m1"))

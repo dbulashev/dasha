@@ -9,12 +9,8 @@ import (
 	"strconv"
 )
 
-// Hash fingerprints the shape of a plan: node types with the modifiers that
-// change how the node works, the relations and indexes it touches, and the
-// tree structure. Costs, row estimates, measured numbers and condition texts
-// are left out — "(k = 42)" and "(k = 43)" are the same plan, and normalising
-// literals here would be a second masker drifting apart from the one the log
-// pipeline already applies.
+// Shape only: costs, estimates, measured numbers and condition texts are left
+// out, so "(k = 42)" and "(k = 43)" hash the same.
 func Hash(n Node) string {
 	h := sha256.New()
 	hashNode(h, &n)

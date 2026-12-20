@@ -10,7 +10,6 @@ import (
 	"github.com/dbulashev/dasha/internal/dto"
 )
 
-// ConfigStore persists the global config and per-cluster overrides. The
 // Update* callbacks run inside a transaction and must not touch the network;
 // an error from fn rolls it back and is returned unchanged.
 type ConfigStore interface {
@@ -57,10 +56,9 @@ func (s *ConfigService) Config(ctx context.Context) (Config, error) {
 	return cfg, nil
 }
 
-// PutConfig replaces the global config. coldWindowDays == nil keeps the stored
-// value. The new defaults are rejected if they would invalidate a stored
-// override: EffectiveFor is lenient at read time, so the daemon would otherwise
-// run on an invalid merge without anyone noticing.
+// coldWindowDays == nil keeps the stored value. Defaults that would invalidate a
+// stored override are rejected: EffectiveFor is lenient on read, so the daemon
+// would otherwise run on an invalid merge unnoticed.
 func (s *ConfigService) PutConfig(ctx context.Context, in Config, coldWindowDays *int, user string) error {
 	return s.store.UpdateConfig(ctx, user, func(cur Config, overrides map[string]map[string]any) (Config, error) {
 		next := in
@@ -98,7 +96,6 @@ func (s *ConfigService) Cluster(ctx context.Context, name string) (ClusterView, 
 	return ClusterView{Name: ov.ClusterName, Overrides: ov.Overrides, Effective: cfg.EffectiveFor(ov.Overrides)}, nil
 }
 
-// Clusters lists every configured cluster, with or without an override.
 func (s *ConfigService) Clusters(ctx context.Context) ([]ClusterView, error) {
 	cfg, err := s.store.GetAutosnapshotConfig(ctx)
 	if err != nil {
@@ -127,7 +124,7 @@ func (s *ConfigService) Clusters(ctx context.Context) ([]ClusterView, error) {
 	return out, nil
 }
 
-// PutCluster replaces the cluster's override; an empty raw deletes it.
+// An empty raw deletes the override.
 func (s *ConfigService) PutCluster(ctx context.Context, name string, raw map[string]any, user string) error {
 	return s.store.UpdateClusterOverride(ctx, name, user, func(cfg Config) (map[string]any, error) {
 		if err := cfg.ValidateOverride(raw); err != nil {

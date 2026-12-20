@@ -37,9 +37,7 @@ const { items: data, loading } = useApiLoader<HealthScore | null>(
   },
 )
 
-// Per-database health chips merged from the former DatabaseHealthSection card.
-// These signals (checksum failures, recovery conflicts, rollback ratio) are
-// not covered by HealthScore rules and complement the aggregate score.
+// Checksum failures, recovery conflicts and rollback ratio are not covered by HealthScore rules.
 const { items: dbHealth } = useApiLoader<DatabaseHealth | null>(
   () =>
     getDatabaseHealth({
@@ -65,16 +63,13 @@ const ROLLBACK_THRESHOLD = 0.05
       {{ t('healthScore.title') }}
       <v-tooltip :text="t('healthScore.tooltip')" location="bottom">
         <template #activator="{ props }">
-          <v-icon v-bind="props" size="small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
+          <v-icon v-bind="props" size="small" color="medium-emphasis"
+            >mdi-help-circle-outline</v-icon
+          >
         </template>
       </v-tooltip>
       <v-spacer />
-      <v-btn
-        :to="detailsLink"
-        variant="text"
-        size="small"
-        append-icon="mdi-arrow-right"
-      >
+      <v-btn :to="detailsLink" variant="text" size="small" append-icon="mdi-arrow-right">
         {{ t('healthScore.openDetailsPage') }}
       </v-btn>
     </v-card-title>
@@ -112,7 +107,9 @@ const ROLLBACK_THRESHOLD = 0.05
                 size="small"
                 :color="dbHealth.ChecksumFailures > 0 ? 'error' : 'success'"
                 variant="tonal"
-                :prepend-icon="dbHealth.ChecksumFailures > 0 ? 'mdi-alert-octagon' : 'mdi-check-circle'"
+                :prepend-icon="
+                  dbHealth.ChecksumFailures > 0 ? 'mdi-alert-octagon' : 'mdi-check-circle'
+                "
               >
                 {{ t('home.checksumFailures') }}: {{ dbHealth.ChecksumFailures }}
               </v-chip>
@@ -140,7 +137,9 @@ const ROLLBACK_THRESHOLD = 0.05
                 size="small"
                 :color="dbHealth.RollbackRatio > ROLLBACK_THRESHOLD ? 'warning' : 'success'"
                 variant="tonal"
-                :prepend-icon="dbHealth.RollbackRatio > ROLLBACK_THRESHOLD ? 'mdi-alert' : 'mdi-check-circle'"
+                :prepend-icon="
+                  dbHealth.RollbackRatio > ROLLBACK_THRESHOLD ? 'mdi-alert' : 'mdi-check-circle'
+                "
               >
                 {{ t('home.rollbackRatio') }}: {{ (dbHealth.RollbackRatio * 100).toFixed(2) }}%
               </v-chip>

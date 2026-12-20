@@ -15,8 +15,6 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/source"
 )
 
-// streamDef is one configured stream; expand resolves its templates for a
-// cluster and returns the same shape.
 type streamDef struct {
 	streamSelector map[string]string
 	selector       map[string]string
@@ -48,8 +46,7 @@ func (d streamDef) expand(data source.TemplateData) (streamDef, error) {
 	}, nil
 }
 
-// target is the expression identifying the stream, without the bounds of a
-// single read.
+// The stream expression without the bounds of a single read.
 func (d streamDef) target() string {
 	var parts []string
 
@@ -68,10 +65,7 @@ func (d streamDef) target() string {
 	return strings.Join(parts, " ")
 }
 
-// logsQL assembles the expression of one read from the filter Narrow has
-// already reduced to what the store can execute. User input reaches the
-// expression as a quoted value: severities come from the field map, hosts from
-// the cluster, query_id is a number, substrings go in as escaped regexps.
+// User input enters only as quoted values, substrings as escaped regexps.
 // Words and terms precede the regexps: a word filter uses the token index.
 func (d streamDef) logsQL(f source.Filter, from, to time.Time) string {
 	var parts []string
@@ -135,7 +129,6 @@ func word(field, w string) string {
 	return quote(field) + ":i(" + quote(w) + ")"
 }
 
-// anyWord matches a record holding at least one of words.
 func anyWord(field string, words []string) string {
 	if len(words) == 1 {
 		return word(field, words[0])
@@ -149,8 +142,7 @@ func anyWord(field string, words []string) string {
 	return "(" + strings.Join(alts, " or ") + ")"
 }
 
-// hostFilter matches the cluster host name against the host field. In suffix
-// mode the store holds an FQDN whose first label is the configured host.
+// In suffix mode the store holds an FQDN whose first label is the configured host.
 func hostFilter(fm source.FieldMap, host string) string {
 	field := quote(fm.Host)
 	exact := field + ":=" + quote(host)
@@ -162,8 +154,7 @@ func hostFilter(fm source.FieldMap, host string) string {
 	return "(" + exact + " OR " + field + ":=" + quote(host+".") + "*)"
 }
 
-// streamFilter is the log stream selector, the cheapest filter VictoriaLogs
-// has: it picks whole streams before any record is read.
+// The cheapest filter VictoriaLogs has: it picks whole streams before any record is read.
 func streamFilter(sel map[string]string) string {
 	if len(sel) == 0 {
 		return ""
@@ -177,7 +168,6 @@ func streamFilter(sel map[string]string) string {
 	return "{" + strings.Join(pairs, ",") + "}"
 }
 
-// streamField quotes a stream field name only when it is not a bare identifier.
 func streamField(name string) string {
 	if bareIdent.MatchString(name) {
 		return name
@@ -188,12 +178,11 @@ func streamField(name string) string {
 
 var bareIdent = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_.]*$`)
 
-// quote renders a value as a LogsQL string literal.
+// Assumes a Go-quoted string is a valid LogsQL string literal.
 func quote(v string) string {
 	return strconv.Quote(v)
 }
 
-// substringFilter matches field values holding s, case-insensitively.
 func substringFilter(field, s string) string {
 	return quote(field) + ":~" + quote(substringPattern(s))
 }
@@ -209,11 +198,9 @@ func sortedKeys(m map[string]string) []string {
 	return keys
 }
 
-// recordCap bounds the slice preallocated for one batch.
 const recordCap = 1024
 
-// readRecords decodes the NDJSON answer of a query. VictoriaLogs stores every
-// field as a string, so a record is a flat string map.
+// VictoriaLogs stores every field as a string, so a record is a flat string map.
 func readRecords(r io.Reader, limit int) ([]map[string]string, error) {
 	dec := json.NewDecoder(r)
 	out := make([]map[string]string, 0, min(limit, recordCap))
@@ -244,22 +231,18 @@ func readRecords(r io.Reader, limit int) ([]map[string]string, error) {
 	}
 }
 
-// fieldNamesResponse lists the field names present in the queried range.
 type fieldNamesResponse struct {
 	Values []struct {
 		Value string `json:"value"`
 	} `json:"values"`
 }
 
-// hitsResponse counts records per step; one step covers the whole window.
 type hitsResponse struct {
 	Hits []struct {
 		Values []int `json:"values"`
 	} `json:"hits"`
 }
 
-// streamsFromConfig resolves every configured stream into a filter and a
-// validated field map.
 func streamsFromConfig(cfg config.LogSourceConfig) (map[string]streamDef, error) {
 	out := make(map[string]streamDef, len(cfg.Streams))
 

@@ -147,7 +147,7 @@ func TestIOHistoryMetaReportsEpochShifts(t *testing.T) {
 	}
 }
 
-// The two timing GUCs are reported apart: WAL times survive track_io_timing off.
+// WAL times survive track_io_timing off.
 func TestIOHistoryMetaSeparatesWALTiming(t *testing.T) {
 	t.Parallel()
 

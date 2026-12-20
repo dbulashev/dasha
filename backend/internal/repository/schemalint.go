@@ -19,48 +19,37 @@ import (
 )
 
 const (
-	// schemaLintCheckTimeout bounds one check. A check that outruns it becomes a
-	// skip so the neighbours still produce a report.
+	// A check that outruns it becomes a skip, so the others still produce a report.
 	schemaLintCheckTimeout = 15 * time.Second
-	// schemaLintMaxRowsPerCheck caps what one check may return: a schema with a
-	// systematic defect must not be able to produce an unbounded response.
+	// A schema with a systematic defect must not produce an unbounded response.
 	schemaLintMaxRowsPerCheck = 5000
-	// schemaLintSweepTimeout bounds the whole instance sweep, not one database.
+	// The whole instance sweep, not one database.
 	schemaLintSweepTimeout = 2 * time.Minute
-	// schemaLintMaxDatabases caps how many databases one sweep visits.
 	schemaLintMaxDatabases = 30
-	// schemaLintHeadroomTimeout bounds the instance-wide sequence probe. It runs
-	// inside a health-score request, which is polled from the home page and must
+	// Runs inside a health-score request, polled from the home page, which must
 	// answer even when one database does not.
 	schemaLintHeadroomTimeout = 20 * time.Second
-	// schemaLintFailureTTL is how long a failed sequence probe is remembered.
-	// Short, because the cause is usually transient — but without it a query that
-	// fails every time would make every poll wait out its timeout again.
+	// Short because the cause is usually transient; without it a query that fails
+	// every time would make every poll wait out its timeout.
 	schemaLintFailureTTL = 30 * time.Second
-	// partitionRootsCode names the helper query in the skip list — it is not a
-	// check, but its absence changes the report (no rollup), so it is reported.
+	// Not a check, but its absence changes the report (no rollup), so it is reported as a skip.
 	partitionRootsCode = "partition_roots"
 )
 
-// sequenceHeadroomEntry is the only thing kept between requests. The report
-// itself is not cached: the page is opened deliberately and expects to see the
-// schema as it is now. This one number is different — the health score reads it
-// on every poll of the home page, and it costs a read of every sequence in every
-// database of the instance. A failed probe is stored too, on a shorter TTL.
+// The only thing cached between requests: the health score reads it on every
+// home page poll, and it costs a read of every sequence in the instance. A
+// failed probe is stored too, on a shorter TTL.
 type sequenceHeadroomEntry struct {
 	worst     float64
 	known     bool
 	expiresAt time.Time
 }
 
-// GetSchemaLintReport runs the enabled schema checks against one database and
-// assembles the report. A failing check never fails the report: it is recorded
-// as a skip with its reason, because a check that did not run must not read as
-// a clean result.
+// A failing check is recorded as a skip, not a report failure: a check that did
+// not run must not read as clean.
 //
-// Always computed, never served from a cache: opening the page is a deliberate
-// act, usually right after changing something, and a stale answer there is worse
-// than the catalog scan it saves.
+// Never cached: the page is opened right after changing something, and a stale
+// answer is worse than the catalog scan it saves.
 func (p *PgxPool) GetSchemaLintReport(
 	ctx context.Context,
 	clusterName, instanceName, databaseName string,
@@ -73,8 +62,6 @@ func (p *PgxPool) GetSchemaLintReport(
 	return p.schemaLintReportForPool(ctx, clusterName, poolDatabase(pool, databaseName), pool)
 }
 
-// poolDatabase names the database a pool is connected to, falling back to the
-// requested name when the pool cannot say.
 func poolDatabase(pool *pgxpool.Pool, requested string) string {
 	if requested != "" {
 		return requested
@@ -87,23 +74,18 @@ func poolDatabase(pool *pgxpool.Pool, requested string) string {
 	return requested
 }
 
-// GetSequenceHeadroom answers the one question the health score asks of the
-// schema checks: how close to its ceiling is the worst sequence (0..1). It runs
-// that single query rather than the whole report — the score is polled from the
-// home page and from fleet-wide sweeps, and must not drag a full catalog scan
-// behind it.
+// How close to its ceiling the worst sequence is (0..1). Runs one query, not
+// the whole report: the score is polled and must not drag a catalog scan.
 //
-// An empty databaseName means the whole instance, which is the scope the score
-// itself has: a sequence stops writes in whichever database holds it, so
-// answering from one database would report an instance healthy because its
-// first database happens to be.
+// An empty databaseName means the whole instance: a sequence stops writes in
+// whichever database holds it, so one database's answer could report an
+// unhealthy instance as healthy.
 func (p *PgxPool) GetSequenceHeadroom(
 	ctx context.Context,
 	clusterName, instanceName, databaseName string,
 ) (float64, bool, error) {
 	if databaseName != "" {
-		// Same bound as the instance-wide sweep below: the caller is a health-score
-		// poll either way, and one database must not be able to hold it longer.
+		// Same bound as the instance-wide sweep below.
 		ctx, cancel := context.WithTimeout(ctx, schemaLintHeadroomTimeout)
 		defer cancel()
 
@@ -173,10 +155,9 @@ func (p *PgxPool) GetSequenceHeadroom(
 	return worst, known, nil
 }
 
-// sequenceHeadroomForPool is the cached per-database probe. Failures are cached
-// too, briefly: the caller polls, and a query that fails every time must not
-// cost its timeout every time. The probe never queues for a connection: with no
-// free slot in the pool it returns the last value, even an expired one.
+// Failures are cached too, briefly: a query that fails every time must not cost
+// its timeout on every poll. Never queues for a connection: with no free slot
+// it returns the last value, even an expired one.
 func (p *PgxPool) sequenceHeadroomForPool(
 	ctx context.Context,
 	clusterName, instanceName, databaseName string,
@@ -242,9 +223,8 @@ func (p *PgxPool) readSequenceHeadroom(ctx context.Context, pool *pgxpool.Pool) 
 
 	var in schemalint.Inputs
 
-	// Truncation is deliberately ignored here: the query orders by free_pct with
-	// nulls first, so the capped rows are the ones furthest from their ceiling.
-	// The worst sequence is always in what was read.
+	// Truncation is ignored: the query orders by free_pct nulls first, so the
+	// worst sequence is always in what was read.
 	if _, err := p.runSchemaLintQuery(ctx, conn, qStr, enums.QuerySchemaLintSequencesUsage, &in); err != nil {
 		return 0, false, err
 	}
@@ -266,8 +246,7 @@ func sequenceHeadroomCacheKey(clusterName, instanceName, databaseName string) st
 	return clusterName + "/" + instanceName + "/" + databaseName
 }
 
-// schemaLintReportForPool is the shared body of the single-database report and
-// the instance sweep: the sweep holds pools, not database names.
+// Shared by the single-database report and the sweep, which holds pools, not names.
 func (p *PgxPool) schemaLintReportForPool(
 	ctx context.Context,
 	clusterName, databaseName string,
@@ -287,10 +266,9 @@ func (p *PgxPool) schemaLintReportForPool(
 	return report, nil
 }
 
-// GetSchemaLintSummary walks every database of one instance and returns the
-// per-level counts of each. Sequential, capped and time-bounded: a cluster with
-// dozens of databases must not turn one page load into a catalog scan storm.
-// A database that cannot be read is marked failed rather than reported clean.
+// Sequential, capped and time-bounded: dozens of databases must not turn one
+// page load into a catalog scan storm. An unreadable database is marked failed,
+// not reported clean.
 func (p *PgxPool) GetSchemaLintSummary(
 	ctx context.Context,
 	clusterName, instanceName string,
@@ -336,7 +314,6 @@ type schemaLintDBPool struct {
 	pool     *pgxpool.Pool
 }
 
-// instanceDatabasePools snapshots the pools of one instance, one per database.
 func (p *PgxPool) instanceDatabasePools(
 	ctx context.Context,
 	clusterName, instanceName string,
@@ -378,8 +355,7 @@ func (p *PgxPool) instanceDatabasePools(
 		return nil, fmt.Errorf("%w | %s/%s", ErrNotFound, clusterName, instanceName)
 	}
 
-	// Sorted so the sweep visits databases in the same order every time, and
-	// capped so a cluster with a database per tenant cannot stall the page.
+	// Sorted for a stable visit order; capped so a database per tenant cannot stall the page.
 	slices.SortFunc(pools, func(a, b schemaLintDBPool) int {
 		return strings.Compare(a.database, b.database)
 	})
@@ -391,10 +367,8 @@ func (p *PgxPool) instanceDatabasePools(
 	return pools, nil
 }
 
-// collectSchemaLint runs the planned queries one after another. Sequential on
-// purpose: the pool has four connections by default and is shared with the
-// pages the user is looking at, so seven parallel catalog scans would only
-// crowd them out.
+// Sequential: the pool has four connections by default and is shared with the
+// pages the user is looking at, so parallel catalog scans would crowd them out.
 func (p *PgxPool) collectSchemaLint(ctx context.Context, pool *pgxpool.Pool, vNum int) schemalint.Inputs {
 	plans, skips := schemalint.Plan(p.schemaLintConfig, vNum)
 
@@ -409,9 +383,8 @@ func (p *PgxPool) collectSchemaLint(ctx context.Context, pool *pgxpool.Pool, vNu
 			continue
 		}
 
-		// Rows land in a scratch Inputs and are merged only once the query has
-		// finished: a check that dies mid-cursor must not leave half its findings
-		// in the report next to its own "did not run" skip.
+		// Merged only once the query has finished: a check that dies mid-cursor
+		// must not leave half its findings next to its own skip.
 		var scratch schemalint.Inputs
 
 		truncated, err := p.runSchemaLintQuery(ctx, pool, qStr, plan.Query, &scratch)
@@ -430,8 +403,8 @@ func (p *PgxPool) collectSchemaLint(ctx context.Context, pool *pgxpool.Pool, vNu
 	if needsRoots {
 		roots, truncated, err := p.getPartitionRoots(ctx, pool, vNum)
 		if err != nil {
-			// Without the map every partition reports separately — noisy, but the
-			// findings themselves are still correct, so this is a skip, not an error.
+			// Without the map every partition reports separately: noisy, but the
+			// findings are correct, so this is a skip, not an error.
 			in.Skipped = append(in.Skipped, schemalint.Skip{
 				Code:   partitionRootsCode,
 				Reason: classifySchemaLintError(err),
@@ -439,9 +412,8 @@ func (p *PgxPool) collectSchemaLint(ctx context.Context, pool *pgxpool.Pool, vNu
 			})
 		}
 
-		// A partly read map leaves part of the tree unrolled, so the report shows
-		// individual partitions where a complete run would show one parent. Same
-		// flag as a capped check: what is on screen is not the finished answer.
+		// A partly read map leaves partitions unrolled; same flag as a capped
+		// check: what is on screen is not the finished answer.
 		in.Truncated = in.Truncated || truncated
 		in.PartitionRoots = roots
 	}
@@ -449,9 +421,7 @@ func (p *PgxPool) collectSchemaLint(ctx context.Context, pool *pgxpool.Pool, vNu
 	return in
 }
 
-// mergeSchemaLintInputs folds one completed query's rows into the report input.
-// Only the row slices are merged — everything else (skips, version, truncation)
-// is the caller's business.
+// Only the row slices are merged; skips, version and truncation are the caller's.
 func mergeSchemaLintInputs(dst *schemalint.Inputs, src schemalint.Inputs) {
 	dst.Sequences = append(dst.Sequences, src.Sequences...)
 	dst.RelationKeys = append(dst.RelationKeys, src.RelationKeys...)
@@ -469,8 +439,7 @@ func mergeSchemaLintInputs(dst *schemalint.Inputs, src schemalint.Inputs) {
 	dst.BtreeOnArray = append(dst.BtreeOnArray, src.BtreeOnArray...)
 }
 
-// planCollapses reports whether any of the codes rolls findings up to a
-// partition root, i.e. whether the roots map is worth a query.
+// Whether the partition roots query is worth running.
 func planCollapses(codes []string) bool {
 	for _, chk := range schemalint.Registry() {
 		for _, code := range codes {
@@ -483,9 +452,8 @@ func planCollapses(codes []string) bool {
 	return false
 }
 
-// borrowedQueries are checks whose SQL already serves a page of its own. Their
-// templates take no limit parameter — capping them here would mean editing a
-// query other endpoints depend on — so the cap is applied while scanning.
+// Their SQL serves pages of its own and takes no limit parameter, so the cap is
+// applied while scanning.
 var borrowedQueries = map[enums.Query]bool{
 	enums.QueryConstraintsInvalidConstraints: true,
 	enums.QueryFksTypeMismatch:               true,
@@ -505,7 +473,7 @@ func (p *PgxPool) runSchemaLintQuery(
 	ctx, cancel := context.WithTimeout(ctx, schemaLintCheckTimeout)
 	defer cancel()
 
-	// One row over the cap tells us the result was cut short.
+	// One row over the cap reveals truncation.
 	args := []any{schemaLintMaxRowsPerCheck + 1}
 	if borrowedQueries[q] {
 		args = nil
@@ -539,7 +507,6 @@ func (p *PgxPool) runSchemaLintQuery(
 	return truncated, nil
 }
 
-// rowScanner is the part of pgx.Rows the per-query scanners need.
 type rowScanner interface {
 	Scan(dest ...any) error
 }
@@ -557,8 +524,7 @@ func scanSchemaLintRow(rows rowScanner, q enums.Query, in *schemalint.Inputs) er
 			return err
 		}
 
-		// NULL means maxvalue = minvalue: a sequence with a single possible
-		// value, which is exhausted by definition.
+		// NULL means maxvalue = minvalue: a single-value sequence, exhausted by definition.
 		if freePct.Valid {
 			r.FreePct = freePct.Float64
 		}
@@ -718,10 +684,9 @@ func (p *PgxPool) getPartitionRoots(
 	ctx, cancel := context.WithTimeout(ctx, schemaLintCheckTimeout)
 	defer cancel()
 
-	// Capped like every other query: a tree of thousands of partitions must not
-	// be able to pull an unbounded map into memory. One row over the cap tells us
-	// the map is incomplete, which the report has to say — an unrolled partition
-	// is indistinguishable from a table with a defect of its own.
+	// Thousands of partitions must not pull an unbounded map into memory. One row
+	// over the cap marks the map incomplete, which the report must say: an
+	// unrolled partition looks like a table with a defect of its own.
 	rows, err := pool.Query(ctx, qStr, schemaLintMaxRowsPerCheck+1)
 	if err != nil {
 		return nil, false, err
@@ -764,7 +729,6 @@ func skipForCodes(codes []string, reason schemalint.SkipReason, detail string) [
 	return out
 }
 
-// classifySchemaLintError turns a query failure into the reason the page shows.
 func classifySchemaLintError(err error) schemalint.SkipReason {
 
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
@@ -772,8 +736,7 @@ func classifySchemaLintError(err error) schemalint.SkipReason {
 		case insufficientPrivilegeCode:
 			return schemalint.SkipInsufficientPrivileges
 		case undefinedTableCode, undefinedColumnCode, undefinedFunctionCode:
-			// The catalog the check reads does not exist here — an older or
-			// differently built server, not a fault.
+			// The catalog the check reads is absent: an older or differently built server, not a fault.
 			return schemalint.SkipUnsupportedVersion
 		}
 	}
@@ -795,8 +758,7 @@ func skipDetail(err error) string {
 	return "query failed"
 }
 
-// logSchemaLintSkips records genuine failures in the log: the API reports them
-// as skips with a sanitized detail, and an operator needs more than that.
+// The API shows only a sanitized detail; an operator needs more than that.
 func (p *PgxPool) logSchemaLintSkips(clusterName, databaseName string, skips []schemalint.Skip) {
 	for _, s := range skips {
 		if s.Reason == schemalint.SkipError {

@@ -81,7 +81,7 @@ func migrateExec(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 
-	// Use the DDL-capable connection (dsn_migration), falling back to dsn.
+	// DDL-capable dsn_migration, falling back to dsn.
 	return storage.Migrate(cmd.Context(), cfg.Storage.MigrationDSN(), logger)
 }
 
@@ -138,8 +138,7 @@ func autosnapshotExec(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	// Dedicated repository with the daemon pool profile (e.g. short idle time so
-	// the daemon frees monitoring-user connections between polls).
+	// Daemon pool profile: short idle time frees monitoring-user connections between polls.
 	repo := repository.NewRepositoryPgxPool(
 		container.Clusters(),
 		container.LogSources(),
@@ -174,9 +173,8 @@ func autosnapshotExec(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// runBackground runs the background jobs under the advisory-lock leader
-// (opt-in, storage.leader_election: the dedicated session is incompatible with
-// transaction-pooling proxies). pii is nil when the PII catalog is disabled.
+// Leader election is opt-in: its dedicated session is incompatible with
+// transaction-pooling proxies.
 func runBackground(
 	ctx context.Context, st *storage.Storage, leaderElection bool,
 	daemon *autosnapshot.Daemon, pii *piicatalog.Runner, logger *zap.Logger,
@@ -215,7 +213,6 @@ func runBackground(
 	return nil
 }
 
-// startMetrics returns a no-op stop when the endpoint is disabled.
 func startMetrics(cfg config.TelemetryConfig, mode telemetry.Mode, defaultListen string, logger *zap.Logger) (func(), error) {
 	if !cfg.Metrics.IsEnabled() {
 		logger.Info("metrics endpoint disabled")
@@ -288,7 +285,7 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 
 	container.ProvideStorage(st)
 
-	// Personal access tokens are resolved against snapshot storage; nil disables them.
+	// nil storage disables personal access tokens.
 	resolver := deps.NewPATResolver(st, serverLogger)
 
 	authMW, err := container.AuthMiddlewares(cmd.Context(), resolver)
@@ -379,8 +376,6 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 			}
 		})
 
-	// Revokes personal access tokens nobody has used for months; exits with the
-	// server's context.
 	wg.Go(
 		func() {
 			deps.RunIdleTokenSweeper(cmd.Context(), st, serverLogger)

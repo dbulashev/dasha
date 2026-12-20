@@ -49,8 +49,7 @@ const label = computed(() => {
   height: 20px;
 }
 
-/* Size comes from .v-toolbar-title; only the weight and the fade set this
-   apart from the brand subtitle. */
+/* Size comes from .v-toolbar-title. */
 .host-role {
   font-weight: 300;
   opacity: 0.45;

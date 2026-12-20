@@ -257,8 +257,7 @@ func TestRunner_CancelledContextRecordsNothing(t *testing.T) {
 	assert.Zero(t, store.retentions)
 }
 
-// A storage failure is not an attempt: the database stays due and is retried
-// on the next tick, not in the next schedule window.
+// Retried on the next tick, not in the next schedule window.
 func TestRunner_StoreFailureKeepsDatabaseDue(t *testing.T) {
 	cls := []config.Cluster{{Name: "c1", Hosts: []config.Host{"h"}, Databases: []config.Database{"app"}}}
 	repo := &fakeRepo{}
@@ -293,8 +292,6 @@ func TestRunner_FailureStatusWriteFailsRun(t *testing.T) {
 	assert.False(t, r.collectClusterSafe(t.Context(), cls[0], []string{"app"}, time.Now()))
 }
 
-// Attempt times are compared after a round trip through storage, which keeps
-// microseconds.
 func TestRunner_AttemptTimeHasStoragePrecision(t *testing.T) {
 	cls := []config.Cluster{{Name: "c1", Hosts: []config.Host{"h"}, Databases: []config.Database{"app"}}}
 	store := newFakeStore()

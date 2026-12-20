@@ -136,8 +136,7 @@ func (s *Storage) RecordPIIFailure(ctx context.Context, k piicatalog.Key, attemp
 	return nil
 }
 
-// lockPIIStatusTx creates the row if missing and locks it: FOR UPDATE
-// serializes concurrent writers (several daemons without leader election).
+// FOR UPDATE serializes concurrent writers (several daemons without leader election).
 func lockPIIStatusTx(ctx context.Context, tx pgx.Tx, k piicatalog.Key) (piicatalog.Status, error) {
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO pii_catalog_status (cluster_name, database) VALUES ($1, $2)
@@ -173,9 +172,7 @@ func writePIIStatusTx(ctx context.Context, tx pgx.Tx, k piicatalog.Key, st piica
 	return nil
 }
 
-// PIIRetention deletes the databases not attempted since cutoff: they are gone
-// from the configuration and service discovery. A database still attempted is
-// kept even while its collection keeps failing.
+// A database still attempted is kept even while its collection keeps failing.
 func (s *Storage) PIIRetention(ctx context.Context, cutoff time.Time) (int64, error) {
 	// Columns go with the status row: ON DELETE CASCADE.
 	tag, err := s.pool.Exec(ctx, `

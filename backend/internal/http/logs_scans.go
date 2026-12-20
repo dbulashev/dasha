@@ -13,8 +13,6 @@ import (
 	"github.com/dbulashev/dasha/internal/pkg/shortcut"
 )
 
-// GetLogsScan returns a stored scan: the same summary its own request answered
-// with, read from the snapshot instead of the log source.
 func (s *Handlers) GetLogsScan(
 	ctx context.Context,
 	req serverhttp.GetLogsScanRequestObject,
@@ -45,7 +43,6 @@ func (s *Handlers) GetLogsScan(
 	return serverhttp.GetLogsScan200JSONResponse(out), nil
 }
 
-// GetLogsScanGroups pages the plan groups of a stored scan without their trees.
 func (s *Handlers) GetLogsScanGroups(
 	ctx context.Context,
 	req serverhttp.GetLogsScanGroupsRequestObject,
@@ -89,7 +86,6 @@ func (s *Handlers) GetLogsScanGroups(
 	}, nil
 }
 
-// GetLogsScanGroup returns one plan group of a stored scan with its tree.
 func (s *Handlers) GetLogsScanGroup(
 	ctx context.Context,
 	req serverhttp.GetLogsScanGroupRequestObject,

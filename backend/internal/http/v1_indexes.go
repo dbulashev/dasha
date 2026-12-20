@@ -366,17 +366,13 @@ func (s *Handlers) GetIndexesUnusedReport(
 		return nil, fmt.Errorf("GetIndexesUnusedReport | %w", err)
 	}
 
-	// The verdict is cluster-wide, so it must be computed over EVERY index on EVERY
-	// host before anything is dropped: a page of raw rows cannot be judged on its own.
-	// Hence paginate the verdicts, not the input.
+	// The verdict is cluster-wide: paginate the verdicts, not the input rows.
 	reports := indexadvice.Report(scans, indexadvice.Thresholds{}) //nolint:exhaustruct
 
-	// Filtering happens here, after every verdict is in: narrowing the input would
-	// narrow the evidence too, and a verdict weighed over a subset of the cluster is
-	// exactly the mistake this endpoint exists to prevent.
+	// After every verdict is in: narrowing the input would narrow the evidence.
 	reports = filterUnusedReport(reports, req.Params.Verdict, req.Params.Table, req.Params.Index)
 
-	// Biggest first — that is what a DROP reclaims, and it matches /api/indexes/unused.
+	// Biggest first, as in /api/indexes/unused.
 	sort.SliceStable(reports, func(i, j int) bool {
 		return reports[i].SizeBytes > reports[j].SizeBytes
 	})
@@ -392,8 +388,7 @@ func (s *Handlers) GetIndexesUnusedReport(
 		page = page[:limit]
 	}
 
-	// unreachable_hosts is a required array, and the happy path — every host answered —
-	// leaves it nil, which would serialize as null and break a typed client.
+	// A required array: nil when every host answered would serialize as null.
 	unreachable := scans.Unreachable
 	if unreachable == nil {
 		unreachable = []string{}
@@ -401,15 +396,13 @@ func (s *Handlers) GetIndexesUnusedReport(
 
 	ret := serverhttp.GetIndexesUnusedReport200JSONResponse{
 		Indexes: mapstruct.SliceMap(page, func(r indexadvice.IndexReport) serverhttp.IndexVerdict {
-			// Only a partitioned index has children summed into it; leave the count
-			// absent otherwise rather than reporting a meaningless zero.
+			// Only a partitioned index has children summed into it.
 			var partitions *int
 			if r.Partitioned {
 				partitions = shortcut.Ptr(r.Partitions)
 			}
 
-			// Notes are optional in the contract, so an empty list is left absent rather
-			// than serialized as null.
+			// Optional in the contract: absent rather than null.
 			var notes *[]serverhttp.IndexVerdictReasonNotes
 			if len(r.Reason.Notes) > 0 {
 				notes = shortcut.Ptr(mapstruct.SliceMap(r.Reason.Notes, func(n indexadvice.NoteCode) serverhttp.IndexVerdictReasonNotes {
@@ -447,8 +440,6 @@ func (s *Handlers) GetIndexesUnusedReport(
 	return ret, nil
 }
 
-// filterUnusedReport narrows the computed verdicts. Name matching is a case-insensitive
-// substring so a partial name typed into a search box works the way one expects.
 func filterUnusedReport(
 	reports []indexadvice.IndexReport,
 	verdict *serverhttp.GetIndexesUnusedReportParamsVerdict,
@@ -481,7 +472,7 @@ func filterUnusedReport(
 	return out
 }
 
-// filterTerm normalizes a filter once instead of per row; "" means "match everything".
+// "" matches everything.
 func filterTerm(f *string) string {
 	if f == nil {
 		return ""
@@ -490,9 +481,8 @@ func filterTerm(f *string) string {
 	return strings.ToLower(strings.TrimSpace(*f))
 }
 
-// reasonParams keeps every field a pointer: which ones a reason quotes depends on its
-// code, and emitting a zero for the rest would read as a real measurement — "0 scans over
-// 0 days" on a verdict that never looked at either.
+// Which fields a reason quotes depends on its code; a zero for the rest would
+// read as a real measurement.
 func reasonParams(p indexadvice.ReasonParams) serverhttp.IndexVerdictReasonParams {
 	out := serverhttp.IndexVerdictReasonParams{} //nolint:exhaustruct
 

@@ -15,9 +15,7 @@ const (
 	insightsRetentionRetry = time.Hour
 )
 
-// maybeRunRetention drops the oldest day-triples while the total size of all
-// partitioned tables exceeds cfg.RetentionBytes. Partitions younger than
-// cfg.RetentionMinDays are always kept. Runs at most once per retentionInterval.
+// Partitions younger than cfg.RetentionMinDays are always kept.
 func (d *Daemon) maybeRunRetention(ctx context.Context, cfg Config) {
 	if cfg.RetentionBytes <= 0 {
 		return
@@ -102,9 +100,7 @@ func (d *Daemon) maybeRunRetention(ctx context.Context, cfg Config) {
 	}
 }
 
-// maybeRunInsightsRetention empties the log-insights snapshots whole: a snapshot
-// lives anywhere from nothing to retentionInterval. Runs at most once per
-// retentionInterval, the first time on start.
+// A snapshot lives anywhere from nothing to retentionInterval.
 func (d *Daemon) maybeRunInsightsRetention(ctx context.Context) {
 	d.mu.Lock()
 	if !d.lastInsightsRetention.IsZero() && time.Since(d.lastInsightsRetention) < retentionInterval {

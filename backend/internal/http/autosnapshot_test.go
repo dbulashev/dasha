@@ -9,7 +9,7 @@ import (
 	"github.com/dbulashev/dasha/internal/autosnapshot"
 )
 
-// errConfigStore fails every write with err; reads are not exercised.
+// Reads are not exercised.
 type errConfigStore struct {
 	autosnapshot.ConfigStore
 	err error
@@ -122,8 +122,7 @@ func TestPutAutosnapshotClusterMapping(t *testing.T) {
 	}
 }
 
-// syncConfigStore runs the callback against a zero current config, so the
-// service's own validation decides the outcome.
+// The service's own validation decides the outcome.
 type syncConfigStore struct{ autosnapshot.ConfigStore }
 
 func (syncConfigStore) UpdateConfig(

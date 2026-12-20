@@ -37,8 +37,6 @@ func (e *Error) WithInternal(err error) *Error {
 	return &Error{Code: e.Code, Message: e.Message, Internal: err}
 }
 
-// StatusOf returns the status and client message of err: those of an *Error
-// in its chain, else 500.
 func StatusOf(err error) (int, string) {
 	if he, ok := errors.AsType[*Error](err); ok {
 		return he.Code, he.Message
@@ -62,7 +60,7 @@ type messageBody struct {
 	Message string `json:"message"`
 }
 
-// WriteMessage answers {"message": msg}; a HEAD request gets the status only.
+// A HEAD request gets the status only.
 func WriteMessage(w http.ResponseWriter, r *http.Request, code int, msg string) error {
 	if r.Method == http.MethodHead {
 		w.WriteHeader(code)
@@ -84,7 +82,6 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	_ = WriteMessage(w, r, code, msg)
 }
 
-// Redirect answers like echo did: Location and status, no body.
 func Redirect(w http.ResponseWriter, code int, url string) error {
 	w.Header().Set("Location", url)
 	w.WriteHeader(code)

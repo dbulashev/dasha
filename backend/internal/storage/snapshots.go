@@ -20,25 +20,17 @@ import (
 	"github.com/dbulashev/dasha/internal/version"
 )
 
-// currentJSONVersion 2 stores one row per (queryid, database) with both share
-// sets; version 1 rows are instance-wide with no database attribution and can
-// only be read back as such.
+// Version 2 stores one row per (queryid, database) with both share sets; version 1 rows are
+// instance-wide with no database attribution and can only be read back as such.
 const (
 	currentJSONVersion = 2
-
-	// scopedJSONVersion is the first json_version whose rows name their database.
-	scopedJSONVersion = 2
+	scopedJSONVersion  = 2
 )
 
-// SnapshotOpts is re-exported from autosnapshot to keep storage callers working.
 type SnapshotOpts = autosnapshot.SnapshotOpts
 
-// jsonbArg renders a marshaled JSON payload for a jsonb column as a string rather
-// than []byte. Under pgx's simple query protocol — used when the storage pool
-// reaches the DB through a transaction pooler (e.g. Odyssey) via
-// default_query_exec_mode=simple — a []byte is interpolated as a bytea literal
-// (\x...), which jsonb rejects; a string is interpolated as a text literal that
-// coerces to jsonb. Nil maps to SQL NULL.
+// A string, not []byte: under the simple query protocol (transaction poolers such as Odyssey)
+// []byte becomes a bytea literal that jsonb rejects. Nil maps to SQL NULL.
 func jsonbArg(b []byte) any {
 	if b == nil {
 		return nil
@@ -47,7 +39,6 @@ func jsonbArg(b []byte) any {
 	return string(b)
 }
 
-// CreateSnapshot stores a pgss snapshot and returns its id and timestamp.
 // Reason defaults to "manual" when empty.
 func (s *Storage) CreateSnapshot(
 	ctx context.Context,
@@ -155,8 +146,6 @@ func nullableText(v string) any {
 	return v
 }
 
-// reportDatabases lists the databases represented in a report, sorted, so the
-// list endpoint can say what a snapshot covers without opening its jsonb.
 func reportDatabases(reports []dto.QueryReport) []string {
 	seen := make(map[string]struct{}, 4) //nolint:mnd
 
@@ -169,10 +158,8 @@ func reportDatabases(reports []dto.QueryReport) []string {
 	return slices.Sorted(maps.Keys(seen))
 }
 
-// ListSnapshots returns snapshot summaries for a given cluster/instance. The
-// listing is host-wide on purpose: a snapshot holds every database of the
-// instance, so one taken through "postgres" must be visible while browsing any
-// other database.
+// Host-wide on purpose: a snapshot holds every database of the instance, so one taken
+// through "postgres" must show while browsing any other.
 func (s *Storage) ListSnapshots(
 	ctx context.Context,
 	clusterName, instance string,
@@ -204,8 +191,7 @@ func (s *Storage) ListSnapshots(
 	return items, rows.Err()
 }
 
-// GetSnapshotReport returns the query report of a stored snapshot, or
-// querystats.ErrSnapshotNotFound.
+// Returns querystats.ErrSnapshotNotFound if the snapshot is missing.
 func (s *Storage) GetSnapshotReport(ctx context.Context, id uuid.UUID) (querystats.Snapshot, error) {
 	var (
 		data        []byte
@@ -234,7 +220,6 @@ func (s *Storage) GetSnapshotReport(ctx context.Context, id uuid.UUID) (querysta
 		return querystats.Snapshot{}, fmt.Errorf("storage: unmarshal report: %w", err)
 	}
 
-	// Collect unique hashes and resolve texts.
 	hashes := make([]string, 0, len(items))
 	for _, item := range items {
 		hashes = append(hashes, item.QueryHash)
@@ -261,8 +246,7 @@ func (s *Storage) GetSnapshotReport(ctx context.Context, id uuid.UUID) (querysta
 	return querystats.Snapshot{Reports: reports, Attributed: jsonVersion >= scopedJSONVersion}, nil
 }
 
-// GetSnapshotLocks returns the raw locks_data jsonb for a snapshot. found is
-// false when the snapshot is missing or carries no lock capture.
+// found is false when the snapshot is missing or carries no lock capture.
 func (s *Storage) GetSnapshotLocks(ctx context.Context, id uuid.UUID) ([]byte, bool, error) {
 	var data []byte
 
@@ -284,7 +268,7 @@ func (s *Storage) GetSnapshotLocks(ctx context.Context, id uuid.UUID) ([]byte, b
 	return data, true, nil
 }
 
-// resolveQueryTexts fetches query texts from the same daily partition as the snapshot.
+// Texts come from the same daily partition as the snapshot.
 func (s *Storage) resolveQueryTexts(
 	ctx context.Context,
 	hashes []string,

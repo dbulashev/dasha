@@ -8,9 +8,6 @@ import (
 	"go.uber.org/zap"
 )
 
-// Collector assembles normalized Signals for a target by querying the
-// datasource, picking a provider per signal-role and rendering the matching
-// catalog expression. Signals a provider does not expose stay absent (Have=false).
 type Collector struct {
 	matcher *Matcher
 	catalog *QueryCatalog
@@ -20,20 +17,16 @@ type Collector struct {
 	exclude string // role-exclusion label fragment for per-role signals (may be empty)
 	log     *zap.Logger
 
-	// datasource names the datasource client belongs to; empty when the
-	// collector is not bound to one (see resolveOn).
+	// Empty when the collector is not bound to a datasource (see resolveOn).
 	datasource string
 }
 
-// BatchLimits bounds one glued datasource request and how many run at once.
 type BatchLimits struct {
 	MaxQueryBytes  int
 	MaxConcurrency int
 }
 
-// NewCollector wires the collector. window is the PromQL rate window string;
-// exclude is the role-exclusion label fragment (see Config.roleExclusion). Zero
-// limits take the datasource defaults. A nil logger is replaced with a no-op.
+// Zero limits take the datasource defaults; exclude: see Config.roleExclusion.
 func NewCollector(m *Matcher, c *QueryCatalog, client DatasourceClient, window, exclude string, limits BatchLimits, logger *zap.Logger) *Collector {
 	if window == "" {
 		window = "5m"
@@ -63,8 +56,6 @@ func NewCollector(m *Matcher, c *QueryCatalog, client DatasourceClient, window, 
 	}
 }
 
-// CoreSignals is the default set collected for a score. Extended as signals
-// come online (Phase 4); a provider that lacks one simply skips it.
 var CoreSignals = []SignalKind{
 	SigTotalConns, SigActiveConns, SigIdleInTx, SigMaxConns,
 	SigCacheHitRatio, SigMaxDeadRatio, SigAvgDeadRatio, SigHotUpdateRatio,
@@ -78,9 +69,7 @@ var CoreSignals = []SignalKind{
 	SigPoolerServers, SigPoolerPoolSize,
 }
 
-// PrefilterSignals ranks a fleet without SQL: every floor condition plus the
-// heaviest categories. Everything else reads as healthy, so the estimate is
-// optimistic and only good for ordering.
+// Signals not listed read as healthy: the estimate is optimistic, good only for ordering.
 var PrefilterSignals = []SignalKind{
 	SigXactsLeftWrap, SigChecksumFailRate, SigDiskUsedRatio, SigSeqExhaustionMax,
 	SigAutovacuumOff, SigTrackCountsOff,
@@ -92,7 +81,6 @@ var PrefilterSignals = []SignalKind{
 	SigPoolerServers, SigPoolerPoolSize,
 }
 
-// signalRole maps a signal to the provider-role that serves it.
 func signalRole(s SignalKind) Role {
 	switch s {
 	case SigPoolerClients, SigPoolerServers, SigPoolerPoolSize:
@@ -115,7 +103,6 @@ func providerForRole(rt ResolvedTarget, role Role) Provider {
 	}
 }
 
-// Instant collects the given signals (or CoreSignals) at time at.
 func (co *Collector) Instant(ctx context.Context, cluster, instance string, at time.Time, sigs ...SignalKind) (Signals, error) {
 	t := TargetRef{Cluster: cluster, Instance: instance}
 
@@ -127,9 +114,7 @@ func (co *Collector) Instant(ctx context.Context, cluster, instance string, at t
 	return out[t], nil
 }
 
-// InstantMany collects the given signals (or CoreSignals) for every target in
-// glued requests. A target that did not resolve or whose request failed is in
-// the error map only.
+// A target that did not resolve or whose request failed is in the error map only.
 func (co *Collector) InstantMany(ctx context.Context, targets []TargetRef, at time.Time, sigs ...SignalKind) (map[TargetRef]Signals, map[TargetRef]error) {
 	if len(sigs) == 0 {
 		sigs = CoreSignals
@@ -170,8 +155,7 @@ func (co *Collector) InstantMany(ctx context.Context, targets []TargetRef, at ti
 	return out, errs
 }
 
-// rangeKeys fetches the series of each key over r in glued requests. A key that
-// did not resolve or whose request failed is in the error map.
+// A key that did not resolve or whose request failed is in the error map.
 func (co *Collector) rangeKeys(ctx context.Context, keys []batchKey, r Range) (map[batchKey][]SeriesPoint, map[batchKey]error) {
 	items, errs := co.plan(ctx, keys)
 	pts, fails := co.batch.rangeQ(ctx, items, r)
@@ -197,8 +181,8 @@ func targetKeys(targets []TargetRef, sigs []SignalKind) []batchKey {
 	return keys
 }
 
-// plan renders the keys into batch items, one per distinct expression.
-// Uncatalogued keys are dropped; keys of an unresolved target are errors.
+// One item per distinct expression. Uncatalogued keys are dropped; keys of an
+// unresolved target are errors.
 func (co *Collector) plan(ctx context.Context, keys []batchKey) ([]batchItem, map[batchKey]error) {
 	var items []batchItem
 
@@ -247,8 +231,7 @@ func (co *Collector) plan(ctx context.Context, keys []batchKey) ([]batchItem, ma
 	return items, errs
 }
 
-// Range collects the given signals over r and aligns them into per-timestamp
-// Signals sorted ascending.
+// Signals are aligned per timestamp, sorted ascending.
 func (co *Collector) Range(ctx context.Context, cluster, instance string, r Range, sigs ...SignalKind) ([]Signals, error) {
 	rt, err := co.matcher.resolveOn(ctx, co.datasource, co.client, cluster, instance, false)
 	if err != nil {
@@ -305,8 +288,6 @@ func (co *Collector) Range(ctx context.Context, cluster, instance string, r Rang
 	return out, nil
 }
 
-// exprFor renders the catalog expression for a signal under the target's
-// role-provider, returning false when uncatalogued.
 func (co *Collector) exprFor(rt ResolvedTarget, sig SignalKind) (string, bool) {
 	role := signalRole(sig)
 	provider := providerForRole(rt, role)

@@ -12,12 +12,10 @@ import (
 	"github.com/dbulashev/dasha/internal/statlock"
 )
 
-// lockStatsVersionTimeout keeps a down host from holding every history request
-// for the full queryTimeout: the stored history is served without the version.
+// Keeps a down host from holding history requests for the full queryTimeout;
+// the stored history is served without the version.
 const lockStatsVersionTimeout = 2 * time.Second
 
-// GetLockStatsHistory serves the pg_stat_lock delta series of one host over a
-// period, one series per lock type.
 func (s *Handlers) GetLockStatsHistory(
 	ctx context.Context,
 	req serverhttp.GetLockStatsHistoryRequestObject,
@@ -55,10 +53,9 @@ func (s *Handlers) GetLockStatsHistory(
 	}, nil
 }
 
-// lockStatsSeries transposes the buckets into one series per lock type, ordered
-// by lock type so colours stay put between windows. Every series carries a point
-// for every bucket, so series align by index. pg_stat_lock lists every lock type
-// always, so a type missing from a complete bucket had no baseline: a gap.
+// Sorted so colours stay put between windows; series align by index.
+// pg_stat_lock always lists every lock type, so one missing from a complete
+// bucket had no baseline: a gap.
 func lockStatsSeries(buckets []statlock.Bucket) []serverhttp.LockStatsSeries {
 	perBucket := make([]map[string]statlock.Row, 0, len(buckets))
 	types := make([]string, 0)
@@ -107,8 +104,6 @@ func lockStatsSeries(buckets []statlock.Bucket) []serverhttp.LockStatsSeries {
 	return out
 }
 
-// lockStatsMeta reports the settings the hints have to name: their values at
-// the newest capture and whether they moved inside the period.
 func lockStatsMeta(instance string, earliest, latest *time.Time, metas []statlock.Meta) serverhttp.LockStatsHistoryMeta {
 	meta := serverhttp.LockStatsHistoryMeta{
 		Instance:   instance,

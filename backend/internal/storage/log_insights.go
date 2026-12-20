@@ -18,8 +18,7 @@ var insightsGroupColumns = []string{
 	"scan_id", "ord", "query_id", "hash", "count", "sum_ms", "max_ms", "group_row", "plan",
 }
 
-// SaveInsightsScan stores one scan with every group it found: the response
-// carries the top of the ranking, the snapshot carries the tail as well.
+// Stores every group, not only the top the response carries.
 func (s *Storage) SaveInsightsScan(ctx context.Context, scan logs.Scan, groups []insights.PlanGroup) error {
 	summary, err := json.Marshal(scan.Result)
 	if err != nil {
@@ -74,9 +73,7 @@ func (s *Storage) SaveInsightsScan(ctx context.Context, scan logs.Scan, groups [
 	return nil
 }
 
-// GetInsightsScan returns the stored summary with the same groups the scan
-// answered with: at most top of them, taken by total time and by slowest run in
-// turn.
+// Returns the groups the scan answered with: the top by total time and by slowest run in turn.
 func (s *Storage) GetInsightsScan(ctx context.Context, id uuid.UUID, top int) (logs.Scan, error) {
 	scan := logs.Scan{ID: id} //nolint:exhaustruct
 
@@ -145,7 +142,6 @@ func (s *Storage) GetInsightsScan(ctx context.Context, id uuid.UUID, top int) (l
 	return scan, nil
 }
 
-// ListInsightsGroups pages the groups of a scan without their plan trees.
 func (s *Storage) ListInsightsGroups(ctx context.Context, q logs.GroupsQuery) (logs.GroupPage, error) {
 	var (
 		page   logs.GroupPage
@@ -202,8 +198,6 @@ func (s *Storage) ListInsightsGroups(ctx context.Context, q logs.GroupsQuery) (l
 	return page, nil
 }
 
-// AllInsightsGroups returns every group of a scan without its plan tree, ranked
-// by total time.
 func (s *Storage) AllInsightsGroups(ctx context.Context, id uuid.UUID) ([]insights.GroupRow, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT group_row
@@ -239,7 +233,6 @@ func (s *Storage) AllInsightsGroups(ctx context.Context, id uuid.UUID) ([]insigh
 	return out, nil
 }
 
-// GetInsightsGroup returns one group of a scan with its plan tree.
 func (s *Storage) GetInsightsGroup(ctx context.Context, id uuid.UUID, ord int) (insights.PlanGroup, error) {
 	var row, plan []byte
 
@@ -259,8 +252,7 @@ func (s *Storage) GetInsightsGroup(ctx context.Context, id uuid.UUID, ord int) (
 	return insightsGroup(row, plan)
 }
 
-// TruncateInsightsScans drops every stored scan. Runs as the DDL role: TRUNCATE
-// needs a privilege the read-write role of a hardened install does not hold.
+// Runs as the DDL role: TRUNCATE needs a privilege a hardened read-write role lacks.
 // Table order follows SaveInsightsScan: the reverse deadlocks against a
 // concurrent save.
 func (s *Storage) TruncateInsightsScans(ctx context.Context) error {
@@ -304,8 +296,7 @@ const insightsFindingsFilter = `(NOT $3::bool
             ELSE '[]'::jsonb
         END) > 0)`
 
-// insightsGroupOrder maps the validated order of a request to SQL; ord is the
-// rank by total time, so sum needs no second column.
+// ord is the rank by total time, so sum needs no second column.
 func insightsGroupOrder(order string) string {
 	switch order {
 	case logs.GroupOrderMax:

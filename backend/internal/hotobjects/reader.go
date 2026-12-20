@@ -15,7 +15,6 @@ var (
 	ErrNoAnchors  = errors.New("hotobjects: object has no anchors")
 )
 
-// ReadStore is the stored side: snapshots, their tops and the anchors.
 // GetHotSnapshot and GetHotSnapshotBefore return nil, nil when there is none.
 type ReadStore interface {
 	GetHotSnapshot(ctx context.Context, cluster, database string, at *time.Time) (*Snapshot, error)
@@ -27,7 +26,6 @@ type ReadStore interface {
 	GetHotObjectHistory(ctx context.Context, cluster, database string, kind Kind, schema, object string, from, to time.Time) ([]HistoryEntry, error)
 }
 
-// LiveSource samples cumulative counters on a host right now.
 type LiveSource interface {
 	GetHotSampleTables(ctx context.Context, cluster, instance, database string, schema, object *string) ([]AnchorRow, *time.Time, bool, error)
 	GetHotSampleIndexes(ctx context.Context, cluster, instance, database string, schema, object *string) ([]AnchorRow, *time.Time, bool, error)
@@ -46,8 +44,7 @@ type ReportQuery struct {
 type ReportEntry struct {
 	TopEntry
 
-	// PrevRank is the rank in the preceding snapshot; nil when the object was
-	// not in its top or that snapshot could not be read.
+	// nil if the object was not in the previous top or it could not be read.
 	PrevRank   *int
 	RatePerDay float64
 }
@@ -67,7 +64,6 @@ type Percentile struct {
 }
 
 const (
-	// reportDatesLimit bounds the day-selector list.
 	reportDatesLimit   = 60
 	defaultHistoryDays = 30
 )
@@ -83,7 +79,6 @@ func NewReader(store ReadStore, live LiveSource, logger *zap.Logger) *Reader {
 	return &Reader{store: store, live: live, logger: logger, now: time.Now}
 }
 
-// Report returns one page of a stored top with trend and per-day rates.
 func (r *Reader) Report(ctx context.Context, q ReportQuery) (Report, error) {
 	snap, err := r.store.GetHotSnapshot(ctx, q.Cluster, q.Database, q.At)
 	if err != nil {
@@ -132,8 +127,7 @@ func (r *Reader) Report(ctx context.Context, q ReportQuery) (Report, error) {
 	}, nil
 }
 
-// prevRanks reads the ranks of the snapshot preceding snap. Trend arrows are
-// not worth failing the report over, so errors only reach the log.
+// Trend arrows are not worth failing the report: errors only go to the log.
 func (r *Reader) prevRanks(ctx context.Context, q ReportQuery, snap *Snapshot) map[ObjectRef]int {
 	prev, err := r.store.GetHotSnapshotBefore(ctx, q.Cluster, q.Database, snap.CapturedAt)
 	if err != nil {
@@ -158,8 +152,6 @@ func (r *Reader) prevRanks(ctx context.Context, q ReportQuery, snap *Snapshot) m
 	return ranks
 }
 
-// Percentile measures an object's live per-day rate against its anchors and
-// projects it onto the latest snapshot's tail histogram.
 func (r *Reader) Percentile(
 	ctx context.Context,
 	cluster, database string,
@@ -187,10 +179,8 @@ func (r *Reader) Percentile(
 
 	rate := r.liveRate(ctx, cluster, database, kind, ref, class, anchors)
 
-	// The histogram holds raw deltas accumulated over the snapshot window,
-	// which the schedule makes arbitrary (5 minutes on the demo lab, an hour
-	// or a day elsewhere). Scale the live per-day rate back into window units
-	// before projecting, or the comparison is off by the window/day ratio.
+	// The histogram holds deltas over the snapshot window, which depends on the
+	// schedule (minutes to a day), so scale the per-day rate to it.
 	value := rate
 	if days := snap.WindowDays(); days > 0 {
 		value = rate * days
@@ -210,9 +200,7 @@ func (r *Reader) Percentile(
 	}, nil
 }
 
-// liveRate sums per-host live deltas, each normalized by that host's own
-// anchor age. Hosts whose delta is not measurable are skipped; when all are,
-// the rate is 0 and the log says why.
+// Each host's delta is normalized by its own anchor age; unmeasurable hosts are skipped.
 func (r *Reader) liveRate(
 	ctx context.Context,
 	cluster, database string,
@@ -300,8 +288,7 @@ func sameReset(a, b *time.Time) bool {
 	}
 }
 
-// History lists the stored-top appearances of an object over the last days;
-// days <= 0 means the default month.
+// days <= 0 means defaultHistoryDays.
 func (r *Reader) History(
 	ctx context.Context,
 	cluster, database string,

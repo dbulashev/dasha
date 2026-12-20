@@ -73,7 +73,7 @@ func NewSessionManager(cfg config.AuthConfig, basePath string, logger *zap.Logge
 
 	sc := securecookie.New(hashKey, blockKey)
 	sc.MaxAge(maxAge)
-	sc.MaxLength(0) // disable internal limit; we handle size check in SetSession
+	sc.MaxLength(0) // size is checked in SetSession
 	sc.SetSerializer(jsonSerializer{})
 
 	return &SessionManager{sc: sc, maxAge: maxAge, logger: logger, basePath: basePath}
@@ -159,10 +159,8 @@ func (sm *SessionManager) ValidateAndRefresh(
 
 		newToken, err := tokenSource.Token()
 		if err != nil {
-			// Likely culprits: IdP briefly unreachable at expiry time, or a refresh
-			// token already consumed by a concurrent request under Keycloak refresh-
-			// token rotation. The error text tells them apart (network/timeout vs
-			// invalid_grant).
+			// Usually the IdP unreachable at expiry (network error) or the refresh token already
+			// used by a concurrent request under Keycloak rotation (invalid_grant).
 			sm.logger.Warn("session token refresh failed; logging user out",
 				zap.String("user", session.UserName), zap.Error(err))
 			sm.ClearSession(w, r)

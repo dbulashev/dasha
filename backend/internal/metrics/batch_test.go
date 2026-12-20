@@ -401,7 +401,6 @@ func TestCollector_InstantManyUnmappedTarget(t *testing.T) {
 	}
 }
 
-// peakClient records the peak number of concurrent instant requests.
 type peakClient struct {
 	*exprClient
 	mu        sync.Mutex

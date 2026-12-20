@@ -63,7 +63,7 @@ func TestGetStatsResetTime(t *testing.T) {
 
 	result, err := p.getStatsResetTime(ctx, vNum, pool)
 	require.NoError(t, err)
-	// May or may not have a reset time — just verify SQL executes
+	// May have no reset time; only the SQL is checked.
 	assert.NotNil(t, result)
 }
 
@@ -76,7 +76,6 @@ func TestGetPgssStatsResetTime(t *testing.T) {
 	vNum, err := p.getServerVersionNum(ctx, pool)
 	require.NoError(t, err)
 
-	// pg_stat_statements_info available since PG14
 	if vNum < 140000 {
 		t.Skip("pg_stat_statements_info requires PG14+")
 	}

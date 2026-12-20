@@ -26,7 +26,16 @@ const excludeUsersStore = useExcludeUsersStore()
 const prefs = usePrefsStore()
 const { scope, isInstanceScope } = useQueryScope()
 
-type ReportSortKey = 'total_time' | 'mean_time' | 'stddev_time' | 'calls' | 'wal' | 'rows' | 'cpu_time' | 'io_time' | 'temp_blks'
+type ReportSortKey =
+  | 'total_time'
+  | 'mean_time'
+  | 'stddev_time'
+  | 'calls'
+  | 'wal'
+  | 'rows'
+  | 'cpu_time'
+  | 'io_time'
+  | 'temp_blks'
 
 const reportSortBy = ref<ReportSortKey>('total_time')
 
@@ -54,11 +63,8 @@ const sortFieldMap: Record<ReportSortKey, keyof QueryReport> = {
   temp_blks: 'TempBlks',
 }
 
-// Exclude users filter — restore from store
 const excludeUsers = ref<string[]>(
-  clusterName.value
-    ? excludeUsersStore.getExcludeUsers(clusterName.value)
-    : [],
+  clusterName.value ? excludeUsersStore.getExcludeUsers(clusterName.value) : [],
 )
 
 watch(clusterName, () => {
@@ -74,10 +80,11 @@ watch(excludeUsers, (val) => {
 })
 
 const { items: availableUsers } = useApiLoader<string[]>(
-  () => getDatabaseUsers({
-    cluster_name: clusterName.value!,
-    instance: hostName.value!,
-  }),
+  () =>
+    getDatabaseUsers({
+      cluster_name: clusterName.value!,
+      instance: hostName.value!,
+    }),
   {
     deps: [clusterName, hostName],
     guard: () => !!clusterName.value && !!hostName.value,
@@ -86,22 +93,22 @@ const { items: availableUsers } = useApiLoader<string[]>(
 )
 
 // A deep link names one statement; the API is asked for it explicitly because the
-// report is otherwise the top of each metric, and the filter narrows the page to it.
-// Computed rather than read once: the router reuses this component when only the
-// queryid changes, and a value captured at setup would answer the previous link.
+// report is otherwise the top of each metric.
+// Computed: the router reuses this component when only the queryid changes.
 const linkedQueryId = computed(() => (route.query.queryid ? String(route.query.queryid) : ''))
 
 const isSnapshot = computed(() => props.snapshotData != null)
 
 const { items: liveItems, loading } = useApiLoader<QueryReport[]>(
-  () => getQueriesReport({
-    cluster_name: clusterName.value!,
-    instance: hostName.value!,
-    database: databaseName.value ?? undefined,
-    scope: scope.value,
-    exclude_users: excludeUsers.value.length ? excludeUsers.value : undefined,
-    queryid: linkedQueryId.value || undefined,
-  }),
+  () =>
+    getQueriesReport({
+      cluster_name: clusterName.value!,
+      instance: hostName.value!,
+      database: databaseName.value ?? undefined,
+      scope: scope.value,
+      exclude_users: excludeUsers.value.length ? excludeUsers.value : undefined,
+      queryid: linkedQueryId.value || undefined,
+    }),
   {
     deps: [clusterName, hostName, databaseName, scope, excludeUsers, isSnapshot, linkedQueryId],
     guard: () => !!clusterName.value && !!hostName.value && !isSnapshot.value,
@@ -109,7 +116,7 @@ const { items: liveItems, loading } = useApiLoader<QueryReport[]>(
   },
 )
 
-const items = computed(() => isSnapshot.value ? (props.snapshotData ?? []) : liveItems.value)
+const items = computed(() => (isSnapshot.value ? (props.snapshotData ?? []) : liveItems.value))
 
 const search = ref<string | null>(linkedQueryId.value)
 const debouncedSearch = useDebouncedRef(search, 200)
@@ -127,10 +134,11 @@ const visibleCount = ref(prefs.pageSize)
 const filteredItems = computed(() => {
   const q = (debouncedSearch.value ?? '').trim().toLowerCase()
   if (!q) return items.value
-  return items.value.filter((item) =>
-    item.Query.toLowerCase().includes(q) ||
-    String(item.QueryID).includes(q) ||
-    (item.Datname ?? '').toLowerCase().includes(q),
+  return items.value.filter(
+    (item) =>
+      item.Query.toLowerCase().includes(q) ||
+      String(item.QueryID).includes(q) ||
+      (item.Datname ?? '').toLowerCase().includes(q),
   )
 })
 
@@ -153,7 +161,6 @@ const hasNegativeCpuTime = computed(() =>
   items.value.some((row) => row.CpuTimeMs != null && row.CpuTimeMs < 0),
 )
 
-// SQL dialog
 const sqlDialogVisible = ref(false)
 const sqlDialogText = ref('')
 const sqlDialogQueryId = ref<string>('')
@@ -192,7 +199,9 @@ function plansLink(item: QueryReport) {
       <v-icon start icon="mdi-file-chart-outline" /><span>{{ t('Query Report') }}</span>
       <v-tooltip :text="t('hint.queryStats')" location="bottom">
         <template #activator="{ props }">
-          <v-icon v-bind="props" size="small" color="medium-emphasis">mdi-help-circle-outline</v-icon>
+          <v-icon v-bind="props" size="small" color="medium-emphasis"
+            >mdi-help-circle-outline</v-icon
+          >
         </template>
       </v-tooltip>
       <v-select
@@ -203,7 +212,7 @@ function plansLink(item: QueryReport) {
         variant="outlined"
         hide-details
         class="ml-4"
-        style="max-width: 220px;"
+        style="max-width: 220px"
       />
       <v-combobox
         v-if="!isSnapshot"
@@ -217,7 +226,7 @@ function plansLink(item: QueryReport) {
         chips
         closable-chips
         class="ml-4"
-        style="max-width: 350px;"
+        style="max-width: 350px"
       />
       <v-text-field
         v-model="search"
@@ -228,7 +237,7 @@ function plansLink(item: QueryReport) {
         hide-details
         clearable
         class="ml-4"
-        style="max-width: 320px;"
+        style="max-width: 320px"
       />
     </v-card-title>
     <v-card-text>

@@ -10,8 +10,6 @@ import (
 	"github.com/dbulashev/dasha/internal/dto"
 )
 
-// configStore runs the Update* callbacks synchronously, the way storage does
-// inside its transaction, and records what would have been written.
 type configStore struct {
 	cfg       Config
 	overrides map[string]map[string]any
@@ -74,8 +72,7 @@ func (l clusterList) Clusters(context.Context) ([]dto.ClusterInfo, error) {
 	return out, nil
 }
 
-// spikeOverride is valid against validDefaults (window 30s) but not against a
-// window shorter than 30s.
+// Valid against validDefaults (window 30s), not against a shorter window.
 var spikeOverride = map[string]any{"activity_spike": map[string]any{"spike_duration": "15s"}}
 
 func TestPutConfigRejectsConfigBreakingOverride(t *testing.T) {

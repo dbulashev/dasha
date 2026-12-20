@@ -15,8 +15,6 @@ import (
 
 const activityTextMaxRunes = 2000
 
-// GetActivitySample reads the non-idle sessions of one host. The caller's
-// context bounds the whole read.
 func (p *PgxPool) GetActivitySample(
 	ctx context.Context,
 	clusterName, instanceName string,
@@ -49,7 +47,7 @@ func (p *PgxPool) GetActivityAccess(ctx context.Context, clusterName, instanceNa
 	return acc, nil
 }
 
-// activityPool uses the host's default pool: pg_stat_activity is instance-wide.
+// pg_stat_activity is instance-wide, so the default pool.
 func (p *PgxPool) activityPool(ctx context.Context, clusterName, instanceName string) (*pgxpool.Pool, int, error) {
 	pool, err := p.getPoolByClusterNameAndInstance(ctx, clusterName, instanceName, "")
 	if err != nil {

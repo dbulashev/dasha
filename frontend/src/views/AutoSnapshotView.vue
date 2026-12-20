@@ -32,8 +32,6 @@ const isAdmin = computed(
 
 const tab = ref<'settings' | 'clusters' | 'history' | 'summary'>('settings')
 
-// --- Status panel ---------------------------------------------------------
-
 const status = ref<AutoSnapshotStatus | null>(null)
 const lastEvent = ref<TriggerEvent | null>(null)
 
@@ -57,8 +55,6 @@ async function loadStatus() {
   }
 }
 
-// --- Settings tab ---------------------------------------------------------
-
 const cfg = ref<AutoSnapshotConfig | null>(null)
 const cfgLoading = ref(false)
 const saveOk = ref(false)
@@ -70,7 +66,6 @@ const directionOptions = computed(() => [
   { value: 'replica_to_master', title: t('autosnapshot.direction.replicaToMaster') },
 ])
 
-// Retention is stored in bytes but edited in GiB.
 const GIB = 1024 ** 3
 const retentionGiB = computed({
   get: () => (cfg.value ? Math.round((cfg.value.RetentionBytes / GIB) * 100) / 100 : 0),
@@ -79,17 +74,17 @@ const retentionGiB = computed({
   },
 })
 
-// Go-duration validation (e.g. 30s, 5m, 1h30m).
 const durationRe = /^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$/
 const durationRule = (v: string) =>
   durationRe.test((v ?? '').trim()) || t('autosnapshot.invalidDuration')
 const positiveRule = (v: number) => (Number(v) >= 0 ? true : t('autosnapshot.mustBePositive'))
 const coldWindowRule = (v: number) =>
-  Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 90 ? true : t('autosnapshot.hot.coldWindowRange')
+  Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 90
+    ? true
+    : t('autosnapshot.hot.coldWindowRange')
 
-// Structural 5-field cron check (numbers, ranges, steps, lists; optional
-// CRON_TZ=/TZ= prefix). The backend does the authoritative parse and answers
-// 400 on anything this regex is too lenient for.
+// Structural check only; the backend parses authoritatively and answers 400
+// on anything this lets through.
 const cronTerm = String.raw`(\*(\/\d+)?|\d+(-\d+)?(\/\d+)?)`
 const cronFieldRe = new RegExp(`^${cronTerm}(,${cronTerm})*$`)
 const cronRule = (v: string) => {
@@ -97,16 +92,21 @@ const cronRule = (v: string) => {
   if (!s) return t('autosnapshot.hot.scheduleRequired')
   s = s.replace(/^(CRON_)?TZ=\S+\s+/, '')
   const fields = s.split(/\s+/)
-  if (fields.length !== 5 || !fields.every(f => cronFieldRe.test(f))) {
+  if (fields.length !== 5 || !fields.every((f) => cronFieldRe.test(f))) {
     return t('autosnapshot.hot.scheduleInvalid')
   }
   return true
 }
 
-// Parse a Go-duration string to milliseconds (returns null if unparseable).
 function goDurationToMs(v: string): number | null {
   const unit: Record<string, number> = {
-    ns: 1e-6, us: 1e-3, 'µs': 1e-3, ms: 1, s: 1000, m: 60000, h: 3600000,
+    ns: 1e-6,
+    us: 1e-3,
+    µs: 1e-3,
+    ms: 1,
+    s: 1000,
+    m: 60000,
+    h: 3600000,
   }
   const re = /(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)/g
   let total = 0
@@ -119,9 +119,8 @@ function goDurationToMs(v: string): number | null {
   return matched ? total : null
 }
 
-// Cross-field rule (autosnapshot/validation.go): the baseline window must be at
-// least twice the spike duration, or a sustained spike inflates its own baseline
-// and the crossing dies out before the duration elapses.
+// Mirrors autosnapshot/validation.go: the baseline window must be at least twice the
+// spike duration, or a sustained spike inflates its own baseline.
 const spikeDurationRule = (v: string) => {
   const spike = goDurationToMs(v)
   const window = goDurationToMs(cfg.value?.Defaults.ActivitySpike.WindowSize ?? '')
@@ -129,7 +128,7 @@ const spikeDurationRule = (v: string) => {
   return 2 * spike <= window || t('autosnapshot.spikeDurationTooLong')
 }
 
-// Backend bounds (http/autosnapshot.go): lock_probe_count 1..20, lock_probe_interval 100ms..5s.
+// Mirrors the backend bounds in http/autosnapshot.go.
 const probeCountRule = (v: number) =>
   (Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 20) ||
   t('autosnapshot.locks.probeCountRange')
@@ -156,8 +155,7 @@ async function saveConfig() {
   clearError()
   saveOk.value = false
   try {
-    // Orval's fetch resolves on HTTP errors, so the status must be checked —
-    // otherwise a 400 (rejected values) would still show "saved".
+    // Orval's fetch resolves on HTTP errors; without the status check a 400 would show "saved".
     const res = await putAutosnapshotConfig(cfg.value)
     if (res.status !== 204) {
       onError(res.status === 400 ? t('autosnapshot.saveInvalid') : `HTTP ${res.status}`)
@@ -172,8 +170,6 @@ async function saveConfig() {
   }
 }
 
-// --- History tab ----------------------------------------------------------
-
 const HISTORY_PAGE_SIZE = 15
 const filterCluster = ref('')
 const filterOutcome = ref('')
@@ -181,7 +177,7 @@ const filterTriggerType = ref('')
 const filterFrom = ref('')
 const filterTo = ref('')
 
-// Only snapshot_created and error are persisted now (skips are debug logs).
+// Only snapshot_created and error are persisted (skips are debug logs).
 const outcomeValues = ['snapshot_created', 'error']
 const triggerTypeValues = ['activity_spike', 'role_change', 'activity_drop', 'deferred']
 
@@ -192,8 +188,7 @@ const triggerTypeOptions = computed(() =>
   triggerTypeValues.map((v) => ({ value: v, title: t(triggerI18nKey(v), v) })),
 )
 
-// Server-paginated history via the shared composable (page-based prev/next,
-// hasMore = full page). Filters are deps: changing one reloads from page 1.
+// Filters are deps: changing one reloads from page 1.
 const {
   items: events,
   loading: histLoading,
@@ -206,13 +201,14 @@ const {
     if (filterCluster.value) params.cluster_name = filterCluster.value
     if (filterOutcome.value) params.outcome = filterOutcome.value
     if (filterTriggerType.value) params.trigger_type = filterTriggerType.value
-    // Day bounds are wall clock in the display zone, matching the timestamps
-    // the table renders.
+    // Day bounds are wall clock in the display zone, like the table timestamps.
     const from = filterFrom.value ? fromDateTimeInput(`${filterFrom.value}T00:00:00`) : null
     const to = filterTo.value ? fromDateTimeInput(`${filterTo.value}T23:59:59.999`) : null
     if (from) params.from = from.toISOString()
     if (to) params.to = to.toISOString()
-    return getAutosnapshotTriggerEvents(params as Parameters<typeof getAutosnapshotTriggerEvents>[0])
+    return getAutosnapshotTriggerEvents(
+      params as Parameters<typeof getAutosnapshotTriggerEvents>[0],
+    )
   },
   {
     pageSize: HISTORY_PAGE_SIZE,
@@ -228,7 +224,6 @@ function outcomeColor(o: string): string {
   return 'warning'
 }
 
-// Deep link to the snapshot in Query Report (host/db restore the context).
 function snapshotLink(item: TriggerEvent) {
   return {
     name: 'query-report',
@@ -241,8 +236,6 @@ function snapshotLink(item: TriggerEvent) {
   }
 }
 
-// Human-readable trigger_context: labelled rows, formatted values, hiding keys
-// already shown in table columns (trigger, host).
 const ctxHidden = new Set(['trigger', 'host'])
 function contextRows(ctx: Record<string, unknown> | undefined) {
   if (!ctx) return []
@@ -280,7 +273,6 @@ onMounted(() => {
       {{ t('autosnapshot.menu') }}
     </h1>
 
-    <!-- Daemon status -->
     <v-card class="mb-4">
       <v-card-text class="d-flex align-center flex-wrap ga-4">
         <v-chip
@@ -289,7 +281,9 @@ onMounted(() => {
           size="small"
           label
         >
-          {{ status?.Enabled ? t('autosnapshot.status.enabled') : t('autosnapshot.status.disabled') }}
+          {{
+            status?.Enabled ? t('autosnapshot.status.enabled') : t('autosnapshot.status.disabled')
+          }}
         </v-chip>
 
         <v-chip
@@ -298,11 +292,19 @@ onMounted(() => {
           size="small"
           label
         >
-          {{ daemonAlive ? t('autosnapshot.status.daemonActive') : t('autosnapshot.status.daemonDown') }}
+          {{
+            daemonAlive
+              ? t('autosnapshot.status.daemonActive')
+              : t('autosnapshot.status.daemonDown')
+          }}
         </v-chip>
 
-        <span v-if="daemonAlive && status?.Leader?.LastHeartbeat" class="text-caption text-medium-emphasis">
-          {{ t('autosnapshot.status.lastHeartbeat') }}: {{ fmtDateTime(status.Leader.LastHeartbeat) }}
+        <span
+          v-if="daemonAlive && status?.Leader?.LastHeartbeat"
+          class="text-caption text-medium-emphasis"
+        >
+          {{ t('autosnapshot.status.lastHeartbeat') }}:
+          {{ fmtDateTime(status.Leader.LastHeartbeat) }}
         </span>
 
         <v-spacer />
@@ -319,7 +321,8 @@ onMounted(() => {
         </span>
 
         <span v-if="status?.LastHotSnapshotAt" class="text-caption text-medium-emphasis">
-          {{ t('autosnapshot.status.lastHotSnapshot') }}: {{ fmtDateTime(status.LastHotSnapshotAt) }}
+          {{ t('autosnapshot.status.lastHotSnapshot') }}:
+          {{ fmtDateTime(status.LastHotSnapshotAt) }}
         </span>
       </v-card-text>
     </v-card>
@@ -332,7 +335,6 @@ onMounted(() => {
     </v-tabs>
 
     <v-window v-model="tab">
-      <!-- Settings -->
       <v-window-item value="settings">
         <v-skeleton-loader v-if="cfgLoading" type="card, card, card" />
 
@@ -351,233 +353,257 @@ onMounted(() => {
 
           <v-card class="mb-4">
             <v-card-text>
-              <div class="text-overline text-medium-emphasis mb-1">{{ t('autosnapshot.groupPgss') }}</div>
+              <div class="text-overline text-medium-emphasis mb-1">
+                {{ t('autosnapshot.groupPgss') }}
+              </div>
               <v-card variant="outlined" class="mb-3">
-            <v-card-title class="text-subtitle-1">{{ t('autosnapshot.globalSection') }}</v-card-title>
-            <v-card-text>
-              <div class="text-caption text-medium-emphasis mb-2">{{ t('autosnapshot.resetQueryStatsHint') }}</div>
-              <v-row dense>
-                <v-col cols="12" sm="6" md="3">
-                  <v-switch
-                    v-model="cfg.Enabled"
-                    :label="t('autosnapshot.enabled')"
-                    :disabled="!isAdmin"
-                    color="primary"
-                    density="compact"
-                    hide-details
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="3">
-                  <v-switch
-                    v-model="cfg.ResetQueryStats"
-                    :label="t('autosnapshot.resetQueryStats')"
-                    :disabled="!isAdmin"
-                    color="primary"
-                    density="compact"
-                    hide-details
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="3">
-                  <v-text-field
-                    v-model="cfg.PollInterval"
-                    :label="t('autosnapshot.pollInterval')"
-                    :disabled="!isAdmin"
-                    :rules="[durationRule]"
-                    density="compact"
-                    placeholder="30s"
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="3">
-                  <v-text-field
-                    v-model="cfg.MaxSnapshotFrequency"
-                    :label="t('autosnapshot.maxFrequency')"
-                    :disabled="!isAdmin"
-                    :rules="[durationRule]"
-                    density="compact"
-                    placeholder="1h"
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="3">
-                  <v-text-field
-                    v-model.number="cfg.MinBaselineActive"
-                    :label="t('autosnapshot.minBaseline')"
-                    :disabled="!isAdmin"
-                    :rules="[positiveRule]"
-                    type="number"
-                    density="compact"
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="3">
-                  <v-text-field
-                    v-model.number="retentionGiB"
-                    :label="t('autosnapshot.retentionGiB')"
-                    :disabled="!isAdmin"
-                    :rules="[positiveRule]"
-                    :hint="t('autosnapshot.retentionBytesHint')"
-                    type="number"
-                    density="compact"
-                    persistent-hint
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="3">
-                  <v-text-field
-                    v-model.number="cfg.RetentionMinDays"
-                    :label="t('autosnapshot.retentionMinDays')"
-                    :disabled="!isAdmin"
-                    :rules="[positiveRule]"
-                    type="number"
-                    density="compact"
-                  />
-                </v-col>
-              </v-row>
-            </v-card-text>
-          </v-card>
+                <v-card-title class="text-subtitle-1">{{
+                  t('autosnapshot.globalSection')
+                }}</v-card-title>
+                <v-card-text>
+                  <div class="text-caption text-medium-emphasis mb-2">
+                    {{ t('autosnapshot.resetQueryStatsHint') }}
+                  </div>
+                  <v-row dense>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-switch
+                        v-model="cfg.Enabled"
+                        :label="t('autosnapshot.enabled')"
+                        :disabled="!isAdmin"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-switch
+                        v-model="cfg.ResetQueryStats"
+                        :label="t('autosnapshot.resetQueryStats')"
+                        :disabled="!isAdmin"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-text-field
+                        v-model="cfg.PollInterval"
+                        :label="t('autosnapshot.pollInterval')"
+                        :disabled="!isAdmin"
+                        :rules="[durationRule]"
+                        density="compact"
+                        placeholder="30s"
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-text-field
+                        v-model="cfg.MaxSnapshotFrequency"
+                        :label="t('autosnapshot.maxFrequency')"
+                        :disabled="!isAdmin"
+                        :rules="[durationRule]"
+                        density="compact"
+                        placeholder="1h"
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-text-field
+                        v-model.number="cfg.MinBaselineActive"
+                        :label="t('autosnapshot.minBaseline')"
+                        :disabled="!isAdmin"
+                        :rules="[positiveRule]"
+                        type="number"
+                        density="compact"
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-text-field
+                        v-model.number="retentionGiB"
+                        :label="t('autosnapshot.retentionGiB')"
+                        :disabled="!isAdmin"
+                        :rules="[positiveRule]"
+                        :hint="t('autosnapshot.retentionBytesHint')"
+                        type="number"
+                        density="compact"
+                        persistent-hint
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-text-field
+                        v-model.number="cfg.RetentionMinDays"
+                        :label="t('autosnapshot.retentionMinDays')"
+                        :disabled="!isAdmin"
+                        :rules="[positiveRule]"
+                        type="number"
+                        density="compact"
+                      />
+                    </v-col>
+                  </v-row>
+                </v-card-text>
+              </v-card>
 
-          <v-card variant="outlined" class="mb-3">
-            <v-card-title class="text-subtitle-1">{{ t('autosnapshot.activitySpike') }}</v-card-title>
-            <v-card-text>
-              <div class="text-caption text-medium-emphasis mb-2">{{ t('autosnapshot.spikeFieldsHint') }}</div>
-              <v-row dense>
-                <v-col cols="12" sm="6" md="3">
-                  <v-switch
-                    v-model="cfg.Defaults.ActivitySpike.Enabled"
-                    :label="t('autosnapshot.enabled')"
-                    :disabled="!isAdmin"
-                    color="primary"
-                    density="compact"
-                    hide-details
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="3">
-                  <v-text-field
-                    v-model="cfg.Defaults.ActivitySpike.WindowSize"
-                    :label="t('autosnapshot.windowSize')"
-                    :disabled="!isAdmin"
-                    :rules="[durationRule]"
-                    density="compact"
-                    placeholder="30m"
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="3">
-                  <v-text-field
-                    v-model.number="cfg.Defaults.ActivitySpike.ActiveThresholdPct"
-                    :label="t('autosnapshot.thresholdPct')"
-                    :disabled="!isAdmin"
-                    :rules="[positiveRule]"
-                    type="number"
-                    density="compact"
-                    suffix="%"
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="3">
-                  <v-text-field
-                    v-model="cfg.Defaults.ActivitySpike.SpikeDuration"
-                    :label="t('autosnapshot.spikeDuration')"
-                    :disabled="!isAdmin"
-                    :rules="[durationRule, spikeDurationRule]"
-                    density="compact"
-                    placeholder="2m"
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="3">
-                  <v-text-field
-                    v-model="cfg.Defaults.ActivitySpike.RecoveryDuration"
-                    :label="t('autosnapshot.recoveryDuration')"
-                    :disabled="!isAdmin"
-                    :rules="[durationRule]"
-                    density="compact"
-                    placeholder="0s"
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="3">
-                  <v-text-field
-                    v-model="cfg.Defaults.ActivitySpike.DeferredInterval"
-                    :label="t('autosnapshot.deferredInterval')"
-                    :disabled="!isAdmin"
-                    :rules="[durationRule]"
-                    density="compact"
-                    placeholder="0s"
-                  />
-                </v-col>
-              </v-row>
-            </v-card-text>
-          </v-card>
+              <v-card variant="outlined" class="mb-3">
+                <v-card-title class="text-subtitle-1">{{
+                  t('autosnapshot.activitySpike')
+                }}</v-card-title>
+                <v-card-text>
+                  <div class="text-caption text-medium-emphasis mb-2">
+                    {{ t('autosnapshot.spikeFieldsHint') }}
+                  </div>
+                  <v-row dense>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-switch
+                        v-model="cfg.Defaults.ActivitySpike.Enabled"
+                        :label="t('autosnapshot.enabled')"
+                        :disabled="!isAdmin"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-text-field
+                        v-model="cfg.Defaults.ActivitySpike.WindowSize"
+                        :label="t('autosnapshot.windowSize')"
+                        :disabled="!isAdmin"
+                        :rules="[durationRule]"
+                        density="compact"
+                        placeholder="30m"
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-text-field
+                        v-model.number="cfg.Defaults.ActivitySpike.ActiveThresholdPct"
+                        :label="t('autosnapshot.thresholdPct')"
+                        :disabled="!isAdmin"
+                        :rules="[positiveRule]"
+                        type="number"
+                        density="compact"
+                        suffix="%"
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-text-field
+                        v-model="cfg.Defaults.ActivitySpike.SpikeDuration"
+                        :label="t('autosnapshot.spikeDuration')"
+                        :disabled="!isAdmin"
+                        :rules="[durationRule, spikeDurationRule]"
+                        density="compact"
+                        placeholder="2m"
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-text-field
+                        v-model="cfg.Defaults.ActivitySpike.RecoveryDuration"
+                        :label="t('autosnapshot.recoveryDuration')"
+                        :disabled="!isAdmin"
+                        :rules="[durationRule]"
+                        density="compact"
+                        placeholder="0s"
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-text-field
+                        v-model="cfg.Defaults.ActivitySpike.DeferredInterval"
+                        :label="t('autosnapshot.deferredInterval')"
+                        :disabled="!isAdmin"
+                        :rules="[durationRule]"
+                        density="compact"
+                        placeholder="0s"
+                      />
+                    </v-col>
+                  </v-row>
+                </v-card-text>
+              </v-card>
 
-          <v-card variant="outlined" class="mb-3">
-            <v-card-title class="text-subtitle-1">{{ t('autosnapshot.locks.title') }}</v-card-title>
-            <v-card-text>
-              <div class="text-caption text-medium-emphasis mb-2">{{ t('autosnapshot.locks.hint') }}</div>
-              <v-row dense>
-                <v-col cols="12" sm="6" md="3">
-                  <v-switch
-                    v-model="cfg.CaptureLocks"
-                    :label="t('autosnapshot.locks.capture')"
-                    :disabled="!isAdmin"
-                    color="primary"
-                    density="compact"
-                    hide-details
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="3">
-                  <v-text-field
-                    v-model.number="cfg.LockProbeCount"
-                    :label="t('autosnapshot.locks.probeCount')"
-                    :disabled="!isAdmin || !cfg.CaptureLocks"
-                    :rules="[probeCountRule]"
-                    type="number"
-                    density="compact"
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="3">
-                  <v-text-field
-                    v-model="cfg.LockProbeInterval"
-                    :label="t('autosnapshot.locks.probeInterval')"
-                    :disabled="!isAdmin || !cfg.CaptureLocks"
-                    :rules="[durationRule, probeIntervalRule]"
-                    density="compact"
-                    placeholder="500ms"
-                  />
-                </v-col>
-              </v-row>
-            </v-card-text>
-          </v-card>
+              <v-card variant="outlined" class="mb-3">
+                <v-card-title class="text-subtitle-1">{{
+                  t('autosnapshot.locks.title')
+                }}</v-card-title>
+                <v-card-text>
+                  <div class="text-caption text-medium-emphasis mb-2">
+                    {{ t('autosnapshot.locks.hint') }}
+                  </div>
+                  <v-row dense>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-switch
+                        v-model="cfg.CaptureLocks"
+                        :label="t('autosnapshot.locks.capture')"
+                        :disabled="!isAdmin"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-text-field
+                        v-model.number="cfg.LockProbeCount"
+                        :label="t('autosnapshot.locks.probeCount')"
+                        :disabled="!isAdmin || !cfg.CaptureLocks"
+                        :rules="[probeCountRule]"
+                        type="number"
+                        density="compact"
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-text-field
+                        v-model="cfg.LockProbeInterval"
+                        :label="t('autosnapshot.locks.probeInterval')"
+                        :disabled="!isAdmin || !cfg.CaptureLocks"
+                        :rules="[durationRule, probeIntervalRule]"
+                        density="compact"
+                        placeholder="500ms"
+                      />
+                    </v-col>
+                  </v-row>
+                </v-card-text>
+              </v-card>
 
-          <v-card variant="outlined">
-            <v-card-title class="text-subtitle-1">{{ t('autosnapshot.roleChange') }}</v-card-title>
-            <v-card-text>
-              <v-row dense>
-                <v-col cols="12" sm="6" md="3">
-                  <v-switch
-                    v-model="cfg.Defaults.RoleChange.Enabled"
-                    :label="t('autosnapshot.enabled')"
-                    :disabled="!isAdmin"
-                    color="primary"
-                    density="compact"
-                    hide-details
-                  />
-                </v-col>
-                <v-col cols="12" sm="6" md="4">
-                  <v-select
-                    v-model="cfg.Defaults.RoleChange.Direction"
-                    :items="directionOptions"
-                    :label="t('autosnapshot.direction.label')"
-                    :disabled="!isAdmin"
-                    density="compact"
-                    hide-details
-                  />
-                </v-col>
-              </v-row>
-            </v-card-text>
+              <v-card variant="outlined">
+                <v-card-title class="text-subtitle-1">{{
+                  t('autosnapshot.roleChange')
+                }}</v-card-title>
+                <v-card-text>
+                  <v-row dense>
+                    <v-col cols="12" sm="6" md="3">
+                      <v-switch
+                        v-model="cfg.Defaults.RoleChange.Enabled"
+                        :label="t('autosnapshot.enabled')"
+                        :disabled="!isAdmin"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6" md="4">
+                      <v-select
+                        v-model="cfg.Defaults.RoleChange.Direction"
+                        :items="directionOptions"
+                        :label="t('autosnapshot.direction.label')"
+                        :disabled="!isAdmin"
+                        density="compact"
+                        hide-details
+                      />
+                    </v-col>
+                  </v-row>
+                </v-card-text>
               </v-card>
 
               <v-divider class="my-4" />
-              <div class="text-overline text-medium-emphasis mb-1">{{ t('autosnapshot.groupHot') }}</div>
+              <div class="text-overline text-medium-emphasis mb-1">
+                {{ t('autosnapshot.groupHot') }}
+              </div>
 
               <v-card variant="outlined">
-                <v-card-title class="text-subtitle-1">{{ t('autosnapshot.hot.title') }}</v-card-title>
+                <v-card-title class="text-subtitle-1">{{
+                  t('autosnapshot.hot.title')
+                }}</v-card-title>
                 <v-card-text>
-                  <div class="text-caption text-medium-emphasis mb-1">{{ t('autosnapshot.hot.hint') }}</div>
-                  <div class="text-caption text-medium-emphasis mb-2">{{ t('autosnapshot.hot.fieldsHint') }}</div>
+                  <div class="text-caption text-medium-emphasis mb-1">
+                    {{ t('autosnapshot.hot.hint') }}
+                  </div>
+                  <div class="text-caption text-medium-emphasis mb-2">
+                    {{ t('autosnapshot.hot.fieldsHint') }}
+                  </div>
                   <v-row dense>
                     <v-col cols="12" sm="6" md="3">
                       <v-switch
@@ -636,13 +662,21 @@ onMounted(() => {
               </v-card>
 
               <v-divider class="my-4" />
-              <div class="text-overline text-medium-emphasis mb-1">{{ t('autosnapshot.groupIo') }}</div>
+              <div class="text-overline text-medium-emphasis mb-1">
+                {{ t('autosnapshot.groupIo') }}
+              </div>
 
               <v-card variant="outlined">
-                <v-card-title class="text-subtitle-1">{{ t('autosnapshot.io.title') }}</v-card-title>
+                <v-card-title class="text-subtitle-1">{{
+                  t('autosnapshot.io.title')
+                }}</v-card-title>
                 <v-card-text>
-                  <div class="text-caption text-medium-emphasis mb-1">{{ t('autosnapshot.io.hint') }}</div>
-                  <div class="text-caption text-medium-emphasis mb-2">{{ t('autosnapshot.io.fieldsHint') }}</div>
+                  <div class="text-caption text-medium-emphasis mb-1">
+                    {{ t('autosnapshot.io.hint') }}
+                  </div>
+                  <div class="text-caption text-medium-emphasis mb-2">
+                    {{ t('autosnapshot.io.fieldsHint') }}
+                  </div>
                   <v-row dense>
                     <v-col cols="12" sm="6" md="4">
                       <v-switch
@@ -692,12 +726,10 @@ onMounted(() => {
         </v-form>
       </v-window-item>
 
-      <!-- Clusters -->
       <v-window-item value="clusters">
         <AutoSnapshotClustersTab />
       </v-window-item>
 
-      <!-- History -->
       <v-window-item value="history">
         <v-card>
           <v-card-text class="pb-0">
@@ -796,12 +828,18 @@ onMounted(() => {
                       :key="row.label"
                       class="d-flex text-body-2"
                     >
-                      <span class="text-medium-emphasis" style="min-width: 220px">{{ row.label }}</span>
+                      <span class="text-medium-emphasis" style="min-width: 220px">{{
+                        row.label
+                      }}</span>
                       <span>{{ row.value }}</span>
                     </div>
                   </template>
-                  <span v-else class="text-medium-emphasis">{{ t('autosnapshot.history.noContext') }}</span>
-                  <div v-if="item.ErrorMessage" class="mt-2 text-error">{{ item.ErrorMessage }}</div>
+                  <span v-else class="text-medium-emphasis">{{
+                    t('autosnapshot.history.noContext')
+                  }}</span>
+                  <div v-if="item.ErrorMessage" class="mt-2 text-error">
+                    {{ item.ErrorMessage }}
+                  </div>
                 </td>
               </tr>
             </template>
@@ -811,7 +849,6 @@ onMounted(() => {
         </v-card>
       </v-window-item>
 
-      <!-- Summary -->
       <v-window-item value="summary">
         <AutoSnapshotSummaryTab />
       </v-window-item>

@@ -21,8 +21,7 @@ const (
 
 var errNoTargets = errors.New("no hosts to query")
 
-// Target is one server to list databases on. Database is the bootstrap
-// database the connection opens, not a database to monitor.
+// Database is the bootstrap database the connection opens, not one to monitor.
 type Target struct {
 	Host     string
 	Port     string
@@ -31,10 +30,8 @@ type Target struct {
 	Database string
 }
 
-// Lister matches ListDatabases; tests substitute it.
 type Lister func(ctx context.Context, t Target) ([]string, error)
 
-// ListDatabases connects to t and lists the databases the role may connect to.
 func ListDatabases(ctx context.Context, t Target) ([]string, error) {
 	connCfg, err := pgx.ParseConfig(t.dsn())
 	if err != nil {
@@ -91,9 +88,8 @@ func ListDatabases(ctx context.Context, t Target) ([]string, error) {
 	return names, nil
 }
 
-// ListFirst tries targets starting at start and returns the names and the index
-// of the target that answered. The error, if every target failed, is the last
-// one, prefixed with its host.
+// Returns the index of the target that answered. If every target failed, the
+// error is the last one, prefixed with its host.
 func ListFirst(ctx context.Context, list Lister, targets []Target, start int) ([]string, int, error) {
 	if len(targets) == 0 {
 		return nil, 0, errNoTargets

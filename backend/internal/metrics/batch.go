@@ -12,7 +12,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// TargetRef names a Dasha instance.
 type TargetRef struct{ Cluster, Instance string }
 
 type batchKey struct {
@@ -20,7 +19,7 @@ type batchKey struct {
 	Signal SignalKind
 }
 
-// batchItem is one catalog expression shared by every key that renders to it.
+// One catalog expression shared by every key that renders to it.
 type batchItem struct {
 	Expr string
 	Keys []batchKey
@@ -34,7 +33,7 @@ type batchFailure struct {
 // batchLabel tags each glued term; catalog expressions must not produce it.
 const batchLabel = "dasha_q"
 
-// batcher's sem bounds concurrent requests across all its calls.
+// sem bounds concurrent requests across all calls.
 type batcher struct {
 	client   DatasourceClient
 	maxBytes int
@@ -119,7 +118,6 @@ func (r batchReq) item(labels map[string]string) (batchItem, bool) {
 	return r.items[i], true
 }
 
-// each runs fn for every packed request, each holding a slot of b.sem.
 func (b *batcher) each(ctx context.Context, items []batchItem, fn func(context.Context, batchReq) error) []batchFailure {
 	var (
 		wg    sync.WaitGroup

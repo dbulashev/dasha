@@ -9,11 +9,9 @@ import (
 	"github.com/dbulashev/dasha/internal/config"
 )
 
-// FieldMap binds the roles Dasha displays and filters on to the field names of
-// one stream.
 type FieldMap struct {
-	// Timestamp and Host are never part of a preset: PostgreSQL writes neither
-	// into the log, the delivery agent names them.
+	// Timestamp and Host are never in a preset: the delivery agent names them,
+	// PostgreSQL writes neither.
 	Timestamp string
 	Severity  string
 	Text      string
@@ -21,37 +19,30 @@ type FieldMap struct {
 	Database  string
 	User      string
 	PID       string
-	// QueryID is optional: PostgreSQL writes the statement identifier only
-	// with compute_query_id on, and a pooler log never carries it.
+	// Optional: written only with compute_query_id on, never by a pooler.
 	QueryID string
-	// SQLState is optional; a jsonlog record omits it for 00000.
+	// Optional; jsonlog omits it for 00000.
 	SQLState string
-	// Mask lists the free-text fields whose values pass through sanitize.SQL()
-	// before leaving the backend.
+	// Values pass through sanitize.SQL() before leaving the backend.
 	Mask []string
-	// Severities are the accepted values in the casing the source stores them.
+	// In the casing the source stores them.
 	Severities []string
-	// KeywordFields maps a field to the field an exact-match filter must use
-	// when the store indexes the field as analyzed text.
+	// Field an exact-match filter must use when the store indexes the field as
+	// analyzed text.
 	KeywordFields map[string]string
-	// HostMatch selects how a cluster host name is matched against the host
-	// field of the source.
-	HostMatch string
+	HostMatch     string
 }
 
-// Host matching modes.
 const (
 	HostMatchExact  = "exact"
 	HostMatchSuffix = "suffix"
 )
 
-// Empty reports whether the map is unset.
 func (m FieldMap) Empty() bool {
 	return m.Text == ""
 }
 
-// Keyword returns the field an exact-match filter must use for field. Without
-// an override the field is assumed to be indexed as keyword already.
+// Without an override the field is assumed to be indexed as keyword already.
 func (m FieldMap) Keyword(field string) string {
 	if kw, ok := m.KeywordFields[field]; ok && kw != "" {
 		return kw
@@ -60,8 +51,6 @@ func (m FieldMap) Keyword(field string) string {
 	return field
 }
 
-// CanonicalSeverity matches a user-supplied severity against the accepted
-// values, ignoring case, and returns the spelling the source uses.
 func (m FieldMap) CanonicalSeverity(raw string) (string, bool) {
 	for _, v := range m.Severities {
 		if strings.EqualFold(v, raw) {
@@ -104,8 +93,8 @@ var presets = map[string]FieldMap{
 		Mask:       []string{"text"},
 		Severities: []string{"debug", "info", "warning", "error", "fatal"},
 	},
-	// pgbouncer writes plain text lines; the roles below are the field names of
-	// the reference parser in demo/opensearch/parsers-pg.conf.
+	// pgbouncer writes plain text; these are the fields of the reference parser
+	// in demo/opensearch/parsers-pg.conf.
 	PresetPgBouncer: {
 		Severity:   "level",
 		Text:       "msg",
@@ -115,8 +104,7 @@ var presets = map[string]FieldMap{
 	},
 }
 
-// Preset names of the supported log formats. PresetNone leaves every role to
-// the configuration.
+// PresetNone leaves every role to the configuration.
 const (
 	PresetCSVLog    = "csvlog"
 	PresetJSONLog   = "jsonlog"
@@ -129,7 +117,6 @@ var pgSeverities = []string{
 	"DEBUG", "LOG", "INFO", "NOTICE", "WARNING", "ERROR", "FATAL", "PANIC",
 }
 
-// Preset returns a copy of a named preset.
 func Preset(name string) (FieldMap, bool) {
 	fm, ok := presets[name]
 	if !ok {
@@ -142,7 +129,6 @@ func Preset(name string) (FieldMap, bool) {
 	return fm, true
 }
 
-// Role names reported by a source check.
 const (
 	RoleTimestamp = "timestamp"
 	RoleSeverity  = "severity"
@@ -155,7 +141,6 @@ const (
 	RoleSQLState  = "sql_state"
 )
 
-// Roles returns the configured role-to-field pairs, skipping unset roles.
 func (m FieldMap) Roles() map[string]string {
 	roles := make(map[string]string, 9)
 
@@ -178,8 +163,6 @@ func (m FieldMap) Roles() map[string]string {
 	return roles
 }
 
-// FieldMapFromConfig applies the configured overrides on top of a preset and
-// checks that every role Dasha needs is bound to a field.
 func FieldMapFromConfig(c config.LogFieldMapConfig) (FieldMap, error) {
 	fm := FieldMap{}
 
@@ -258,10 +241,8 @@ func FieldMapFromConfig(c config.LogFieldMapConfig) (FieldMap, error) {
 	return fm, nil
 }
 
-// resolveMask expands the configured mask onto the field names records really
-// carry: the text field is always sanitized, and a bare entry also covers the
-// same field nested beside the text field, so a text of "pg.message" masks
-// "pg.detail" as well as "detail".
+// The text field is always masked, and a bare entry also covers the same field
+// beside the text field: text "pg.message" masks "pg.detail" as well as "detail".
 func resolveMask(fm FieldMap) []string {
 	prefix := ""
 	if i := strings.LastIndex(fm.Text, "."); i >= 0 {

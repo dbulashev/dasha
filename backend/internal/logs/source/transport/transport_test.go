@@ -74,8 +74,6 @@ func TestStatusClassification(t *testing.T) {
 	}
 }
 
-// TestCallFallsBackOnlyOnTransportFailure: an address that cannot be reached
-// moves on to the next, a store that answers with an error does not.
 func TestCallFallsBackOnlyOnTransportFailure(t *testing.T) {
 	t.Parallel()
 
@@ -170,8 +168,6 @@ func TestRequestCarriesCredentialsAndHeaders(t *testing.T) {
 	}
 }
 
-// TestRedirectIsNotFollowed: credentials must not be replayed to whatever a
-// redirect points at.
 func TestRedirectIsNotFollowed(t *testing.T) {
 	t.Parallel()
 

@@ -14,12 +14,10 @@ import (
 	"github.com/dbulashev/dasha/internal/storage"
 )
 
-// fakePATStore is an in-memory patStore that counts calls so the resolver's
-// caching and last_used throttling can be observed without a database.
 type fakePATStore struct {
 	mu sync.Mutex
 
-	identity *storage.APITokenIdentity // returned when found
+	identity *storage.APITokenIdentity
 	found    bool
 	err      error
 
@@ -58,7 +56,7 @@ func newResolver(store patStore, ttl, touchEvery time.Duration) *patResolver {
 		logger:     zap.NewNop(),
 		ttl:        ttl,
 		touchEvery: touchEvery,
-		lookups:    rate.NewLimiter(rate.Inf, 0), // no throttle in unit tests
+		lookups:    rate.NewLimiter(rate.Inf, 0),
 		cache:      make(map[string]*patEntry),
 	}
 }
@@ -103,7 +101,7 @@ func TestResolveToken_MapsIdentityAndMarksMethod(t *testing.T) {
 func TestResolveToken_RevokedOrExpiredRejected(t *testing.T) {
 	t.Parallel()
 
-	// found=false models a revoked or expired token (ResolveAPIToken filters those).
+	// ResolveAPIToken filters revoked and expired tokens out.
 	store := &fakePATStore{found: false}
 	r := newResolver(store, time.Minute, time.Minute)
 
@@ -132,7 +130,6 @@ func TestResolveToken_CacheAvoidsSecondDBHit(t *testing.T) {
 	if resolve != 1 {
 		t.Errorf("resolveCalls = %d, want 1 (cached)", resolve)
 	}
-	// One touch on first use; throttle (1h) suppresses the rest.
 	if touch != 1 {
 		t.Errorf("touchCalls = %d, want 1 (throttled)", touch)
 	}
@@ -142,12 +139,12 @@ func TestResolveToken_ExpiredCacheReQueries(t *testing.T) {
 	t.Parallel()
 
 	store := &fakePATStore{found: true, identity: &storage.APITokenIdentity{Subject: "a@b", Role: "viewer"}}
-	r := newResolver(store, time.Nanosecond, time.Hour) // TTL elapses immediately
+	r := newResolver(store, time.Nanosecond, time.Hour)
 
 	secret, _, _, _ := pat.Generate()
 
 	r.ResolveToken(context.Background(), secret)
-	time.Sleep(time.Millisecond) // let the entry expire
+	time.Sleep(time.Millisecond)
 	r.ResolveToken(context.Background(), secret)
 
 	if resolve, _ := store.counts(); resolve != 2 {
@@ -182,7 +179,7 @@ func TestResolveToken_NegativeResultCached(t *testing.T) {
 	t.Parallel()
 
 	store := &fakePATStore{found: false}
-	// Long negative window via touch interval is irrelevant; patNegativeTTL gates it.
+	// Negative entries live for patNegativeTTL, not ttl.
 	r := newResolver(store, time.Minute, time.Minute)
 
 	secret, _, _, _ := pat.Generate()
@@ -206,13 +203,13 @@ func TestResolveToken_CacheCappedAtTokenExpiry(t *testing.T) {
 		found:    true,
 		identity: &storage.APITokenIdentity{Subject: "a@b", Role: "viewer", ExpiresAt: &soon},
 	}
-	// TTL is long, but the token expires in 20ms — the cache must not outlive it.
+	// The token expires long before the TTL.
 	r := newResolver(store, time.Hour, time.Hour)
 
 	secret, _, _, _ := pat.Generate()
 
 	r.ResolveToken(context.Background(), secret)
-	time.Sleep(40 * time.Millisecond) // token (and thus the cache entry) has expired
+	time.Sleep(40 * time.Millisecond)
 	r.ResolveToken(context.Background(), secret)
 
 	if resolve, _ := store.counts(); resolve != 2 {

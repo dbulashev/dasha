@@ -23,16 +23,9 @@ func (s *Handlers) GetAuthInfo(
 	}
 
 	enableReset := s.cfg.EnableQueryStatsReset
-	// PATs belong to an individually-identifiable OIDC principal (shared static
-	// tokens cannot mint them) and require the api_tokens table to be migrated
-	// (else minting 500s and PAT auth fails closed). Only advertise the feature
-	// when both hold, so the frontend does not offer an unusable dialog.
-	//
-	// The auth.pat_min_role gate is NOT folded into pat_enabled: this route sits
-	// in the SkipAuth list (it must answer before login), so no caller identity
-	// exists here. The minimum role ships as its own field and the client checks
-	// it against the role it knows from /auth/me; the server-side enforcement
-	// lives in CreatePersonalToken, where the identity is guaranteed.
+	// PATs need an OIDC principal and a migrated api_tokens table (Ready).
+	// pat_min_role is not folded in: this route skips auth, so there is no caller
+	// here; CreatePersonalToken enforces it.
 	patEnabled := s.cfg.Auth.Mode == config.AuthModeOIDC && s.pats != nil && s.pats.Ready(ctx)
 	patMinRole := serverhttp.AuthInfoPatMinRole(s.cfg.Auth.PATMinRole)
 	activityWindow := s.cfg.Activity.WindowMinutes

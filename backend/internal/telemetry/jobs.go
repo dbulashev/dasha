@@ -32,11 +32,8 @@ var (
 	}, []string{"task"})
 )
 
-// A run of a job cut short by the shutdown of the process says nothing about
-// the job. Each helper takes the process context, not a per-run one with its
-// own deadline, and records nothing once that context is done.
-
-// JobOK records a run of job that finished without an error.
+// The helpers take the process context, not a per-run one, and record nothing
+// once it is done: a run cut short by shutdown says nothing about the job.
 func JobOK(ctx context.Context, job string) {
 	if ctx.Err() != nil {
 		return
@@ -45,7 +42,6 @@ func JobOK(ctx context.Context, job string) {
 	jobLastSuccess.WithLabelValues(job).Set(float64(time.Now().UnixNano()) / 1e9)
 }
 
-// JobFailed records a run of job that ended with an error.
 func JobFailed(ctx context.Context, job string) {
 	if ctx.Err() != nil {
 		return
@@ -54,7 +50,6 @@ func JobFailed(ctx context.Context, job string) {
 	jobErrors.WithLabelValues(job).Inc()
 }
 
-// JobDone records a run of job by its error.
 func JobDone(ctx context.Context, job string, err error) {
 	if err != nil {
 		JobFailed(ctx, job)

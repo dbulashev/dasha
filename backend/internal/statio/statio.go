@@ -1,5 +1,4 @@
-// Package statio is the domain model of the I/O section: raw cumulative
-// pg_stat_io slices captured per host, the deltas between adjacent captures,
+// Package statio models pg_stat_io captures per host, the deltas between them
 // and their aggregation into a bounded number of chart points.
 package statio
 
@@ -10,45 +9,38 @@ import (
 	"time"
 )
 
-// MinVersionNum is the first PostgreSQL version that has pg_stat_io.
 const MinVersionNum = 160000
 
-// ErrUnsupportedVersion marks a host older than MinVersionNum, which has no
-// pg_stat_io at all — a deployment fact, not a failure.
+// A deployment fact, not a failure.
 var ErrUnsupportedVersion = errors.New("pg_stat_io requires PostgreSQL 16 or newer")
 
-// Key identifies one cell of the pg_stat_io matrix. A grouped series leaves the
-// dimensions it was summed over empty.
+// A grouped series leaves the dimensions it was summed over empty.
 type Key struct {
 	BackendType string `json:"backend_type,omitempty"`
 	Object      string `json:"object,omitempty"`
 	Context     string `json:"context,omitempty"`
 }
 
-// Row is one matrix cell. Values are counts, plus times in milliseconds when
-// track_io_timing is on.
+// Values are counts, plus times in milliseconds when track_io_timing is on.
 type Row struct {
 	Key
 	Values map[string]int64
 }
 
-// Snapshot is one host's raw cumulative pg_stat_io slice.
+// Counters are cumulative.
 type Snapshot struct {
 	CapturedAt time.Time
 	VersionNum int
-	// OpBytes is the fixed operation size PG 16/17 report per row; PG 18+ carry
-	// byte counters instead and leave this nil.
+	// Set on PG 16/17 only; PG 18+ report byte counters instead.
 	OpBytes       *int
 	TrackIOTiming bool
-	// The 'wal' object rows (PostgreSQL 18 and newer) time themselves by this
-	// setting, not by TrackIOTiming.
+	// The 'wal' object rows (PG 18+) are timed by this setting, not by TrackIOTiming.
 	TrackWALIOTiming bool
 	StatsReset       *time.Time
 	Rows             []Row
 }
 
-// Meta is one capture's header: what a read plan needs before any matrix body
-// is fetched.
+// Capture header, readable without the matrix body.
 type Meta struct {
 	CapturedAt    time.Time
 	VersionNum    int
@@ -68,39 +60,32 @@ func (s Snapshot) Meta() Meta {
 	}
 }
 
-// Interval is the delta between two adjacent snapshots of one host.
 type Interval struct {
 	From     time.Time
 	To       time.Time
 	Duration time.Duration
-	// Complete is false when the epoch broke between the two captures: the
-	// bounds still describe the gap, but no values are carried.
+	// False when the epoch broke: the bounds still describe the gap, Rows stay empty.
 	Complete bool
 	Rows     []Row
 }
 
-// Bucket is a run of adjacent intervals summed into one point of a series.
 type Bucket struct {
 	From time.Time
 	To   time.Time
-	// Duration sums only the complete intervals — the denominator of any rate
-	// derived from Rows.
+	// Only complete intervals: the denominator of any rate derived from Rows.
 	Duration time.Duration
-	// Partial marks a bucket that could not measure all of its own span: the
-	// consumer draws a gap, not a zero.
+	// The bucket could not measure its whole span: draw a gap, not a zero.
 	Partial bool
 	Rows    []Row
 }
 
-// Span is a run of consecutive measurable captures inside one bucket, named by
-// its two ends. The counters are cumulative, so the run's total is the
-// difference of the ends and the captures between them are never read.
+// Run of measurable captures inside one bucket. Counters are cumulative, so the
+// total is the difference of the ends and the captures between them are never read.
 type Span struct {
 	From time.Time
 	To   time.Time
 }
 
-// BucketPlan is one point of a series resolved from capture headers alone.
 type BucketPlan struct {
 	From     time.Time
 	To       time.Time
@@ -109,22 +94,18 @@ type BucketPlan struct {
 	Spans    []Span
 }
 
-// Plan is the whole series of a history request: its buckets and, through them,
-// the only captures that have to be loaded.
 type Plan struct {
 	Buckets []BucketPlan
 }
 
-// byteCounters maps an operation counter to the byte counter derived from it on
-// PG 16/17, where pg_stat_io reports a single op_bytes instead.
+// PG 16/17 report a single op_bytes instead of byte counters.
 var byteCounters = map[string]string{
 	"reads":   "read_bytes",
 	"writes":  "write_bytes",
 	"extends": "extend_bytes",
 }
 
-// Normalized fills in the byte counters PG 18 reports natively, so nothing above
-// this layer has to know the server version.
+// Fills in the byte counters PG 18 reports natively.
 func (s Snapshot) Normalized() Snapshot {
 	if s.OpBytes == nil || *s.OpBytes <= 0 {
 		return s
@@ -155,9 +136,7 @@ func (s Snapshot) Normalized() Snapshot {
 	return s
 }
 
-// Delta measures the interval between two adjacent snapshots of one host. The
-// returned bool is the interval's completeness; an incomplete interval still
-// carries its bounds so the consumer can draw the gap.
+// An incomplete interval still carries its bounds so the consumer can draw the gap.
 func Delta(prev, cur Snapshot) (Interval, bool) {
 	iv := Interval{
 		From:     prev.CapturedAt,
@@ -179,9 +158,8 @@ func Delta(prev, cur Snapshot) (Interval, bool) {
 	for _, c := range cur.Normalized().Rows {
 		b, ok := base[c.Key]
 		if !ok {
-			// The row has no baseline in this interval (a new backend type
-			// after a restart, a WAL row after an upgrade) — skip the row, not
-			// the interval.
+			// No baseline (new backend type after a restart, WAL row after an
+			// upgrade): skip the row, not the interval.
 			continue
 		}
 
@@ -213,9 +191,8 @@ func Delta(prev, cur Snapshot) (Interval, bool) {
 	return iv, true
 }
 
-// SameEpoch reports whether the two captures describe one continuous run of the
-// same server: a major upgrade changes both the columns and the row set, and
-// stats_reset marks a restart or a pg_stat_reset_shared of the view.
+// A major upgrade changes the columns and the row set; stats_reset marks a
+// restart or a pg_stat_reset_shared of the view.
 func SameEpoch(prev, cur Meta) bool {
 	if prev.VersionNum/10000 != cur.VersionNum/10000 {
 		return false
@@ -231,8 +208,6 @@ func SameEpoch(prev, cur Meta) bool {
 	}
 }
 
-// metaIntervals measures every adjacent pair of a chronological header slice:
-// the bounds of each interval and whether it is measurable, without its values.
 func metaIntervals(metas []Meta) []Interval {
 	if len(metas) < 2 {
 		return nil
@@ -256,8 +231,7 @@ func metaIntervals(metas []Meta) []Interval {
 	return out
 }
 
-// groupIntervals splits a chronological interval slice into at most points
-// contiguous groups of equal duration; a group with no interval is dropped.
+// At most points groups of equal duration; empty groups are dropped.
 func groupIntervals(intervals []Interval, points int) [][]Interval {
 	if len(intervals) == 0 {
 		return nil
@@ -287,11 +261,9 @@ func groupIntervals(intervals []Interval, points int) [][]Interval {
 	groups := make([][]Interval, points)
 
 	for _, iv := range intervals {
-		// An interval lands in the group holding its midpoint. Its upper bound
-		// would sit exactly on a group edge whenever the capture schedule
-		// divides the span evenly, and every such interval would fall into the
-		// next group; the midpoint also places an over-long interval (a missed
-		// capture) where it actually spent its time.
+		// By midpoint: upper bounds land exactly on group edges when the schedule
+		// divides the span evenly, and a missed capture's long interval goes
+		// where it spent its time.
 		idx := int(iv.From.Add(iv.To.Sub(iv.From)/2).Sub(start) / width)
 		if idx >= points {
 			idx = points - 1
@@ -315,9 +287,6 @@ func groupIntervals(intervals []Interval, points int) [][]Interval {
 	return out
 }
 
-// PlanBuckets lays out the series of a history request from capture headers
-// alone, so a month-wide window costs the same handful of matrix reads as an
-// hour-wide one.
 func PlanBuckets(metas []Meta, points int) Plan {
 	groups := groupIntervals(metaIntervals(metas), points)
 
@@ -329,9 +298,7 @@ func PlanBuckets(metas []Meta, points int) Plan {
 	return Plan{Buckets: buckets}
 }
 
-// planOf folds one group of intervals into a point. Only measurable intervals
-// contribute duration; an unmeasurable one ends the current span and is
-// reported as Partial rather than diluted into the sum.
+// An unmeasurable interval breaks the span and marks Partial instead of diluting the rate.
 func planOf(group []Interval) BucketPlan {
 	p := BucketPlan{From: group[0].From, To: group[len(group)-1].To}
 	openSpan := -1
@@ -359,8 +326,7 @@ func planOf(group []Interval) BucketPlan {
 	return p
 }
 
-// At lists every capture the plan has to load, chronologically and without
-// repeats: neighbouring buckets share the capture on their boundary.
+// Neighbouring buckets share the capture on their boundary.
 func (p Plan) At() []time.Time {
 	out := make([]time.Time, 0, len(p.Buckets)+1)
 	seen := make(map[int64]struct{}, len(p.Buckets)+1)
@@ -382,10 +348,8 @@ func (p Plan) At() []time.Time {
 	return out
 }
 
-// Assemble fills a plan with the captures it asked for. A span whose ends turn
-// out not to be comparable — a reset the headers did not show — is dropped from
-// its bucket along with its duration, so the rates the bucket carries stay the
-// rates of what it actually measured.
+// A span whose ends are not comparable (a reset the headers missed) is dropped
+// with its duration, so the bucket's rates cover only what it measured.
 func (p Plan) Assemble(snaps []Snapshot) []Bucket {
 	byTime := make(map[int64]Snapshot, len(snaps))
 	for _, s := range snaps {
@@ -434,7 +398,7 @@ func spanDelta(byTime map[int64]Snapshot, s Span) (Interval, bool) {
 	return Delta(from, to)
 }
 
-// Filter narrows the matrix before grouping; an empty field matches everything.
+// An empty field matches everything.
 type Filter struct {
 	BackendType string
 	Object      string
@@ -453,7 +417,7 @@ func (f Filter) match(k Key) bool {
 	return f.Context == "" || f.Context == k.Context
 }
 
-// GroupBy names the dimensions a series keeps; the rest are summed over.
+// Dimensions a series keeps; the rest are summed over.
 type GroupBy string
 
 const (
@@ -475,7 +439,6 @@ func (g GroupBy) project(k Key) Key {
 	}
 }
 
-// Reduce filters the matrix and sums it down to the requested grouping.
 func Reduce(rows []Row, f Filter, by GroupBy) []Row {
 	acc := map[Key]map[string]int64{}
 

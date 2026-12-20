@@ -12,8 +12,7 @@ import (
 	"github.com/dbulashev/dasha/internal/httpx"
 )
 
-// Not parallel: the counters are global and other tests reject requests too.
-// Parallel tests start only after the sequential ones are done.
+// Not parallel: the counters are global, and parallel tests start only after sequential ones.
 func TestRejectionsAreCounted(t *testing.T) {
 	enforcer, err := NewCasbinEnforcer()
 	if err != nil {

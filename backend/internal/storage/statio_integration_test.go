@@ -14,8 +14,6 @@ import (
 	"github.com/dbulashev/dasha/internal/testinfra"
 )
 
-// newIOTestStorage returns a Storage with the io partition group and the
-// current day's partitions created.
 func newIOTestStorage(t *testing.T) *Storage {
 	t.Helper()
 
@@ -96,8 +94,6 @@ func TestIOSnapshotRoundTrip(t *testing.T) {
 	assert.EqualValues(t, 75*8192, buckets[0].Rows[0].Values["read_bytes"])
 }
 
-// A window must start from the capture before it, otherwise its first interval
-// would have no baseline and vanish.
 func TestGetIOSnapshotMetasIncludeTheBaselineBeforeTheWindow(t *testing.T) {
 	s := newIOTestStorage(t)
 	ctx := t.Context()
@@ -114,8 +110,6 @@ func TestGetIOSnapshotMetasIncludeTheBaselineBeforeTheWindow(t *testing.T) {
 	assert.True(t, metas[0].CapturedAt.Before(now.Add(-10*time.Minute)))
 }
 
-// A bucketed window reads the captures bounding its buckets and leaves the ones
-// between them in the table.
 func TestGetIOSnapshotsAtLoadsOnlyThePlannedCaptures(t *testing.T) {
 	s := newIOTestStorage(t)
 	ctx := t.Context()
@@ -189,7 +183,6 @@ func TestLastIOSnapshotAtAndRange(t *testing.T) {
 	assert.WithinDuration(t, oldest, *earliest, time.Second)
 	assert.WithinDuration(t, newest, *latest, time.Second)
 
-	// A host that was never captured has no range at all.
 	earliest, latest, err = s.IOSnapshotRange(ctx, "c1", "absent")
 	require.NoError(t, err)
 	assert.Nil(t, earliest)

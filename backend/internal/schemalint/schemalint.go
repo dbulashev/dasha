@@ -1,10 +1,9 @@
-// Package schemalint turns raw catalog rows into a list of schema defects.
-// It holds no database access: the repository reads the rows, this package
-// decides what is a finding, how severe it is and how findings roll up.
+// Package schemalint turns catalog rows into schema findings; it has no
+// database access, the repository reads the rows.
 package schemalint
 
-// Level is the severity of a finding. Three levels only — a fourth would compete
-// with the HIGH/MEDIUM/LOW scale health-score recommendations already use.
+// Three levels only: a fourth would compete with the HIGH/MEDIUM/LOW scale of
+// health-score recommendations.
 type Level string
 
 const (
@@ -13,7 +12,6 @@ const (
 	LevelNotice  Level = "notice"
 )
 
-// Object types a finding can point at.
 const (
 	ObjectTypeSequence   = "sequence"
 	ObjectTypeRelation   = "relation"
@@ -23,8 +21,7 @@ const (
 	ObjectTypeIndex      = "index"
 )
 
-// Check codes. Texts live in the frontend i18n bundle under
-// schemaLint.checks.<code>.*, keyed by these — SQL carries no prose.
+// Texts live in the frontend i18n bundle under schemaLint.checks.<code>.*.
 const (
 	CodeSequenceExhaustion     = "sequence_exhaustion"
 	CodeNoPrimaryKey           = "no_primary_key"
@@ -45,7 +42,6 @@ const (
 	CodeBtreeOnArray           = "btree_on_array"
 )
 
-// Finding is one detected defect.
 type Finding struct {
 	Code         string
 	Level        Level
@@ -56,9 +52,7 @@ type Finding struct {
 	RelatedRoute string
 }
 
-// Params carries the numbers and names a finding's phrasing quotes. Which fields
-// are set depends on Code — the same reason_code/reason_params split the
-// unused-index report uses.
+// Values quoted by the finding's text; which fields are set depends on Code.
 type Params struct {
 	UsedPct         *float64
 	LastValue       *int64
@@ -68,15 +62,14 @@ type Params struct {
 	Owner           string // schema owner, for public_create_privilege
 	Column          string // attribute the finding is about, when it is not the whole relation
 	ColumnType      string // declared type of that attribute
-	Constraint      string // constraint the finding is about
+	Constraint      string
 	ReferencedBy    string // schema.table on the other side of a foreign key
-	Index           string // index the finding is about
+	Index           string
 	OtherObject     string // the second object of a pair (similar index, similar key)
 	Partitions      int    // >0 when children were collapsed into this row
 	UniqueNullable  bool   // a unique index exists but is nullable → not a replica identity
 }
 
-// SkipReason explains why a check produced no findings.
 type SkipReason string
 
 const (
@@ -86,36 +79,28 @@ const (
 	SkipError                  SkipReason = "error"
 )
 
-// Skip records a check that did not run, or ran without being able to see
-// everything. Reported next to the findings so a missing check never reads as a
-// clean result.
+// A check that did not run or could not see everything; reported so a missing
+// check never reads as a clean result.
 type Skip struct {
 	Code   string
 	Reason SkipReason
-	// Detail is a technical marker only — a SQLSTATE or "timeout". Prose belongs
-	// in the frontend i18n bundle, so anything a user reads is rendered there.
+	// Technical marker only (SQLSTATE or "timeout"); prose lives in the frontend i18n.
 	Detail string
-	// Count is how many objects the check could not look at, when it can say.
+	// Objects the check could not look at, when known.
 	Count int
 }
 
-// DatabaseSummary is one database's line in the instance-wide overview. Schema
-// defects live in a database, not in a cluster, so the per-database report alone
-// cannot answer "what is the state of this instance".
 type DatabaseSummary struct {
 	Database string
 	Error    int
 	Warning  int
 	Notice   int
-	// Skipped counts checks that did not run in this database. Zero findings
-	// with a non-zero Skipped is not a clean schema, it is an unchecked one.
+	// Zero findings with non-zero Skipped is an unchecked schema, not a clean one.
 	Skipped int
-	// Failed marks a database that could not be read at all. It is not zero
-	// findings — reporting it as clean would be a lie.
+	// The database could not be read at all; not the same as zero findings.
 	Failed bool
 }
 
-// Report is the finished answer for one database.
 type Report struct {
 	Findings   []Finding
 	Skipped    []Skip
@@ -124,9 +109,7 @@ type Report struct {
 	DurationMs int64
 }
 
-// NotRun counts the checks that produced no result for a reason other than the
-// operator switching them off — what the summary has to carry so that zero
-// findings cannot be read as a clean schema.
+// Checks without a result for any reason other than being disabled.
 func (r Report) NotRun() int {
 	n := 0
 
@@ -139,7 +122,6 @@ func (r Report) NotRun() int {
 	return n
 }
 
-// levelRank orders severities for sorting and for stepping a level up.
 func levelRank(l Level) int {
 	switch l {
 	case LevelError:
@@ -153,8 +135,6 @@ func levelRank(l Level) int {
 	}
 }
 
-// raise moves a level one step towards error. Used for defects whose blast
-// radius is larger than the check's own numbers suggest (an int4 owner column).
 func raise(l Level) Level {
 	switch l {
 	case LevelNotice:

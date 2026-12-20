@@ -97,14 +97,12 @@ func TestMergeSchemaLintInputs_OnlyMergesRows(t *testing.T) {
 		t.Errorf("rows must be appended, got %d sequences and %d unlogged", len(dst.Sequences), len(dst.Unlogged))
 	}
 
-	// Skips, version and truncation are decided by the caller: a merged skip
-	// would let a failed query add its rows AND its "did not run" note.
+	// A merged skip would let a failed query add its rows and its "did not run" note.
 	if len(dst.Skipped) != 1 || dst.ServerVersionNum != 160000 || dst.Truncated {
 		t.Errorf("only row slices may be merged, got %+v", dst.Skipped)
 	}
 
-	// The roots map is read once per report rather than per query, so it is the
-	// caller's too — merging it here would hide where it actually comes from.
+	// Read once per report rather than per query, so it is the caller's.
 	if len(dst.PartitionRoots) != 1 {
 		t.Errorf("the partition roots map is caller-owned, got %d entries", len(dst.PartitionRoots))
 	}

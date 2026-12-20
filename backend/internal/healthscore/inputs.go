@@ -10,8 +10,7 @@ import (
 	"github.com/dbulashev/dasha/internal/metrics"
 )
 
-// inputsHold is how long one read serves the card and the recommendations,
-// which the UI requests together.
+// One read serves the card and the recommendations, which the UI requests together.
 const inputsHold = 5 * time.Second
 
 type inputsKey struct {
@@ -19,8 +18,7 @@ type inputsKey struct {
 	database string
 }
 
-// inputs is everything one score reads from outside. metrics is nil when the
-// datasource is off or not consulted (database drill-down).
+// metrics is nil when the datasource is off or not consulted (database drill-down).
 type inputs struct {
 	metrics  *metrics.RawResult
 	snap     *dto.HealthScoreMetrics
@@ -36,9 +34,8 @@ type inputsFlight struct {
 	in   inputs
 }
 
-// read runs the datasource, the catalog snapshot and the sequence headroom
-// concurrently. The headroom is read on standbys too, before in_recovery is
-// known; the repository caches it per database.
+// The headroom is read on standbys too, before in_recovery is known; the
+// repository caches it per database.
 func (s *Scorer) read(ctx context.Context, t metrics.TargetRef, database string, pre *metrics.RawResult) inputs {
 	in := inputs{metrics: pre}
 
@@ -65,9 +62,8 @@ func (s *Scorer) read(ctx context.Context, t metrics.TargetRef, database string,
 	return in
 }
 
-// coalescedInputs shares one read per key between concurrent callers and for
-// inputsHold after it completes. The read is detached from the first caller's
-// cancellation; a caller that gives up gets its own context error.
+// The read is detached from the first caller's cancellation; a caller that
+// gives up gets its own context error.
 func (s *Scorer) coalescedInputs(ctx context.Context, t metrics.TargetRef, database string) inputs {
 	key := inputsKey{target: t, database: database}
 

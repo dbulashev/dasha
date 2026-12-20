@@ -5,15 +5,13 @@ import (
 	"strings"
 )
 
-// Reasons a plan body yields no tree. They travel to the API as codes, the way
-// Index Advisor reports its skipped statements.
+// API codes for a body that yields no tree.
 const (
 	CodeUnsupportedFormat = "unsupported_plan_format"
 	CodeEmptyPlan         = "empty_plan"
 	CodeParseError        = "parse_error"
 )
 
-// Error is a refusal to parse, carrying the code the caller reports.
 type Error struct {
 	Code   string
 	Detail string
@@ -31,10 +29,8 @@ func parseErrorf(format string, args ...any) *Error {
 	return &Error{Code: CodeParseError, Detail: fmt.Sprintf(format, args...)}
 }
 
-// DetectFormat decides the format from the body alone. The order of the checks
-// is part of the contract: text and yaml both open with "Query Text: ", so yaml
-// has to be recognised explicitly instead of falling through to text, where the
-// text parser would quietly return a one-node tree.
+// Check order matters: text and yaml both open with "Query Text: ", and on yaml
+// the text parser would quietly return a one-node tree.
 func DetectFormat(body string) (Format, error) {
 	trimmed := strings.TrimLeft(body, " \t\r\n")
 	if trimmed == "" {
@@ -77,7 +73,6 @@ func isYAML(body string) bool {
 	return false
 }
 
-// Parse detects the format and parses accordingly.
 func Parse(body string, src Source) (Plan, error) {
 	format, err := DetectFormat(body)
 	if err != nil {

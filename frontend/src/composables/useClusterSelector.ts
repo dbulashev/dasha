@@ -22,24 +22,22 @@ export function useClusterSelector() {
   const selectedHost = ref<string | null>(null)
   const selectedDb = ref<string | null>(null)
 
-  // Flag to prevent circular URL ↔ state updates
+  // Prevents circular URL ↔ state updates.
   const isSyncing = ref(false)
 
-  // --- Options ---
   const clusterNames = computed(() =>
-    (clusterStore.clusterList?.map(c => c.name).filter(Boolean) as string[] ?? []).sort(),
+    ((clusterStore.clusterList?.map((c) => c.name).filter(Boolean) as string[]) ?? []).sort(),
   )
 
   const hostOptions = computed(() =>
-    hostItems(clusterStore.clusterList?.find(c => c.name === selectedCluster.value)),
+    hostItems(clusterStore.clusterList?.find((c) => c.name === selectedCluster.value)),
   )
 
   const dbOptions = computed(() => {
-    const c = clusterStore.clusterList?.find(c => c.name === selectedCluster.value)
+    const c = clusterStore.clusterList?.find((c) => c.name === selectedCluster.value)
     return [...(c?.databases ?? [])].sort()
   })
 
-  // --- Helpers ---
   function resolveHost(desired: string | null, hosts: string[]): string | null {
     if (desired && hosts.includes(desired)) return desired
     return hosts[0] ?? null
@@ -52,15 +50,13 @@ export function useClusterSelector() {
 
   function findSimilar(needle: string, haystack: string[], max = 3): string[] {
     const lower = needle.toLowerCase()
-    // Substring match first
-    const substring = haystack.filter(s => {
+    const substring = haystack.filter((s) => {
       const sl = s.toLowerCase()
       return sl.includes(lower) || lower.includes(sl)
     })
     if (substring.length) return substring.slice(0, max)
-    // Fallback: common prefix (at least 2 chars)
     return haystack
-      .filter(s => {
+      .filter((s) => {
         const sl = s.toLowerCase()
         let i = 0
         while (i < sl.length && i < lower.length && sl[i] === lower[i]) i++
@@ -75,8 +71,8 @@ export function useClusterSelector() {
     const targetDb = selectedDb.value
     if (!targetHost && hostOptions.value.length > 0) return
 
-    // On cluster change, drop cluster-specific query params (schema, table, snapshot, etc.).
-    // On host/db change, preserve them so user stays on the same view.
+    // A cluster change drops cluster-specific query params (schema, table, snapshot);
+    // a host/db change keeps them so the user stays on the same view.
     const extraQuery = clearExtras
       ? {}
       : (() => {
@@ -95,7 +91,7 @@ export function useClusterSelector() {
     })
   }
 
-  // --- Sync URL → state (returns false if URL points to unknown cluster/host) ---
+  // Returns false if the URL points to an unknown cluster/host.
   function syncStateFromUrl(): boolean {
     if (!clusterStore.clusterList?.length) return false
 
@@ -107,7 +103,6 @@ export function useClusterSelector() {
 
     const names = clusterNames.value
 
-    // Cluster not found → show 404
     if (urlCluster && !names.includes(urlCluster)) {
       isSyncing.value = false
       const similar = findSimilar(urlCluster, names)
@@ -121,15 +116,14 @@ export function useClusterSelector() {
       return false
     }
 
-    selectedCluster.value = urlCluster ?? (names[0] ?? null)
+    selectedCluster.value = urlCluster ?? names[0] ?? null
 
     if (selectedCluster.value) {
-      const cluster = clusterStore.clusterList?.find(c => c.name === selectedCluster.value)
+      const cluster = clusterStore.clusterList?.find((c) => c.name === selectedCluster.value)
       if (cluster) {
-        const hosts = cluster.instances?.map(i => i.host_name).filter(Boolean) as string[] ?? []
+        const hosts = (cluster.instances?.map((i) => i.host_name).filter(Boolean) as string[]) ?? []
         const dbs = cluster.databases ?? []
 
-        // Host not found → show 404
         if (urlHost && !hosts.includes(urlHost)) {
           isSyncing.value = false
           const similar = findSimilar(urlHost, hosts)
@@ -153,7 +147,6 @@ export function useClusterSelector() {
     return true
   }
 
-  // --- Load clusters ---
   async function loadClusters() {
     await router.isReady()
 
@@ -170,7 +163,9 @@ export function useClusterSelector() {
       const res = await getClusters()
       const data = assertOk(res) ?? []
       if (!data.length) {
-        onNotice(t('No clusters available. Check backend configuration or wait for service discovery.'))
+        onNotice(
+          t('No clusters available. Check backend configuration or wait for service discovery.'),
+        )
         clusterStore.invalidateCache()
         return
       }
@@ -189,8 +184,6 @@ export function useClusterSelector() {
 
   onMounted(loadClusters)
 
-  // --- Watchers ---
-  // URL → state (external navigation)
   watch(
     () => [route.params.clustername, route.query.host, route.query.db],
     () => {
@@ -200,7 +193,6 @@ export function useClusterSelector() {
     { deep: true },
   )
 
-  // Cluster change by user → reset host/db
   watch(selectedCluster, (newCluster, oldCluster) => {
     if (!initialized.value || isSyncing.value || !newCluster) return
     if (newCluster === oldCluster) return
@@ -210,19 +202,20 @@ export function useClusterSelector() {
       return
     }
 
-    const cluster = clusterStore.clusterList?.find(c => c.name === newCluster)
+    const cluster = clusterStore.clusterList?.find((c) => c.name === newCluster)
     if (!cluster) return
 
     isSyncing.value = true
     selectedHost.value = defaultHost(cluster)
     selectedDb.value = defaultDb(cluster)
     pushToUrl(true)
-    // Keep isSyncing=true past watcher flush to suppress the [selectedHost, selectedDb]
-    // watcher that would otherwise fire pushToUrl() without clearExtras and re-add schema/table.
-    nextTick(() => { isSyncing.value = false })
+    // Keeps isSyncing=true past the watcher flush: the [selectedHost, selectedDb]
+    // watcher would otherwise call pushToUrl() without clearExtras and re-add schema/table.
+    nextTick(() => {
+      isSyncing.value = false
+    })
   })
 
-  // Host or DB change by user → update URL
   watch([selectedHost, selectedDb], () => {
     if (!initialized.value || isSyncing.value) return
     if (!selectedCluster.value) return

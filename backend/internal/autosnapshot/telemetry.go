@@ -22,9 +22,8 @@ const (
 	partitionsHot       = "hot"
 )
 
-// The unlabelled daemon metrics are registered by NewDaemon rather than on
-// import: the API process links this package too, and a leader gauge of 0 there
-// would read as a replica waiting for the lock.
+// Registered by NewDaemon, not on import: the API process links this package too,
+// and a leader gauge of 0 there would read as a replica waiting for the lock.
 //
 //nolint:gochecknoglobals
 var (
@@ -89,7 +88,6 @@ func observeTick(start time.Time) {
 	setTimestamp(lastTickTimestamp, end)
 }
 
-// tickFailed skips failures caused by the shutdown of the process.
 func tickFailed(ctx context.Context) {
 	if ctx.Err() == nil {
 		tickErrors.Inc()

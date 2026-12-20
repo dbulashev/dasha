@@ -64,7 +64,6 @@ func commented(table, name, comment string) colKey {
 	return colKey{table: table, name: name, comment: comment}
 }
 
-// Criteria 4–8: sources, inheritance, partitions, extensions, exclude_schemas.
 func TestColumnCatalog_Sources(t *testing.T) {
 	t.Parallel()
 
@@ -136,7 +135,7 @@ func TestColumnCatalog_Sources(t *testing.T) {
 	assert.Contains(t, all, nullCol("tmp_x.a", "tmp_col"))
 }
 
-// Criterion 5: partitions without own comments add no rows and no noticeable cost.
+// Partitions without own comments add no rows and no noticeable cost.
 func TestColumnCatalog_ManyPartitions(t *testing.T) {
 	t.Parallel()
 

@@ -8,7 +8,6 @@ import (
 	"github.com/dbulashev/dasha/internal/dto"
 )
 
-// fakeProber replays a scripted sequence of probe results / errors.
 type fakeProber struct {
 	results [][]dto.QueryBlocked
 	errs    []error

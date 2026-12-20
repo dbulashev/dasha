@@ -47,8 +47,7 @@ var (
 	vmBatchers = registerBatcherCollector(telemetry.Registry)
 )
 
-// vmStatus reduces a datasource request outcome to a label. A non-200 answer
-// keeps its class, except 429 and 503: the datasource pushing back on load.
+// A non-200 answer keeps its class, except 429 and 503: the datasource pushing back on load.
 // 1xx and 3xx never reach here, http.Client follows redirects.
 func vmStatus(err error) string {
 	if err == nil {
@@ -86,7 +85,6 @@ func vmStatus(err error) string {
 	return statusError
 }
 
-// instrumentedClient times every datasource request and counts its outcome.
 type instrumentedClient struct {
 	inner                  DatasourceClient
 	instant, rng           prometheus.Observer
@@ -121,14 +119,12 @@ func (c instrumentedClient) QueryRange(ctx context.Context, expr string, r Range
 	return out, err
 }
 
-// instrument counts b's splits and exposes its semaphore under datasource.
 func (b *batcher) instrument(datasource string) {
 	b.rejects = vmRejected.WithLabelValues(datasource)
 	vmBatchers.set(datasource, b)
 }
 
-// batcherCollector reports the occupancy of each datasource's semaphore. A
-// newer Service replaces the batchers of the same datasource names.
+// A newer Service replaces the batchers of the same datasource names.
 //
 // The descriptors are fields: see poolCollector in internal/repository.
 type batcherCollector struct {

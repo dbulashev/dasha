@@ -17,9 +17,8 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/source"
 )
 
-// replayProvider hands the seeded set back without pushing anything down,
-// which the source contract allows: a provider may only narrow. It is the
-// reference the store-backed provider is compared against.
+// Reference that pushes nothing down, which the contract allows: a provider
+// may only narrow.
 type replayProvider struct {
 	fields  source.FieldMap
 	records []source.Record
@@ -71,9 +70,8 @@ func (p *replayProvider) Fields(stream string) source.FieldMap {
 	return p.fields
 }
 
-// Stream applies severity and host itself: those two the logs service leaves
-// to the source, so the reference has to answer them the same way the store
-// does.
+// The logs service leaves severity and host to the source, so the reference
+// applies them itself.
 func (p *replayProvider) Stream(_ context.Context, sp source.StreamParams, fn func(source.Record) bool) error {
 	matching := make([]source.Record, 0, len(p.records))
 
@@ -153,8 +151,7 @@ func testSearch(pageSize int) logs.SearchQuery {
 	}
 }
 
-// searchAll follows the page tokens to the end, so the cursor takes part in
-// the comparison.
+// Follows the page tokens so the cursor takes part in the comparison.
 func searchAll(t *testing.T, s logs.Service, q logs.SearchQuery) []logs.Entry {
 	t.Helper()
 
@@ -184,8 +181,6 @@ func searchAll(t *testing.T, s logs.Service, q logs.SearchQuery) []logs.Entry {
 	return nil
 }
 
-// TestSearchSemanticsDoNotDependOnTheSource: the same set answered by the
-// store and by a provider that pushes nothing down gives the same results.
 func TestSearchSemanticsDoNotDependOnTheSource(t *testing.T) {
 	store := testProvider(nil)
 	reference := newReplayProvider(t, store.Fields(source.StreamPostgreSQL), seedRecords())
@@ -268,8 +263,6 @@ func dedupKeys(entries []logs.Entry) []string {
 	return out
 }
 
-// TestPushedTextDropsNoRecord: a message, database or user filter the store
-// runs itself answers the same as the reference that filters after reading.
 func TestPushedTextDropsNoRecord(t *testing.T) {
 	store := testProvider(nil)
 	reference := newReplayProvider(t, store.Fields(source.StreamPostgreSQL), corpusRecords())

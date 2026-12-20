@@ -43,11 +43,9 @@ type MaintenanceAutovacuumSummary struct {
 type AutovacuumSummarySource string
 
 const (
-	// AutovacuumSummarySourceScores counts tables by pg_stat_autovacuum_scores,
-	// system catalogs included.
+	// pg_stat_autovacuum_scores, system catalogs included.
 	AutovacuumSummarySourceScores AutovacuumSummarySource = "scores"
-	// AutovacuumSummarySourceFormula re-derives autovacuum's trigger formula
-	// over pg_stat_user_tables.
+	// Autovacuum's trigger formula over pg_stat_user_tables.
 	AutovacuumSummarySourceFormula AutovacuumSummarySource = "formula"
 )
 
@@ -69,8 +67,7 @@ type MaintenanceAutovacuumQueueRow struct {
 	DoVacuum          bool
 	DoAnalyze         bool
 	ForWraparound     bool
-	// Dominant names the component with the largest value; nil when every
-	// component is zero.
+	// nil when every component is zero.
 	Dominant *AutovacuumScoreComponent
 }
 
@@ -85,8 +82,6 @@ const (
 	AutovacuumScoreAnalyze      AutovacuumScoreComponent = "analyze"
 )
 
-// DominantComponent picks the component with the largest value; ties go to the
-// one listed first in the constants above.
 func (r MaintenanceAutovacuumQueueRow) DominantComponent() *AutovacuumScoreComponent {
 	components := [...]struct {
 		name  AutovacuumScoreComponent

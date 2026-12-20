@@ -2,9 +2,8 @@ package dto
 
 import "time"
 
-// Scope selects whether a pg_stat_statements-backed answer covers the named
-// database only or the whole instance. The view is per-database but its
-// contents are instance-wide, so both are legitimate readings of the same data.
+// pg_stat_statements is a per-database view with instance-wide contents, so both
+// scopes are valid readings of the same data.
 const (
 	ScopeDatabase = "database"
 	ScopeInstance = "instance"
@@ -70,11 +69,8 @@ type QueryTop10ChartItem struct {
 	Pct     float64
 }
 
-// QueryStatsStatus describes the query-statistics extension of one connection.
-// Source is always filled: with nothing installed it names the one worth
-// installing here. Restricted means the role lacks the privileges of
-// pg_read_all_stats, and the view then hides the identifier and the text of
-// every statement of another user.
+// Source is always filled: with nothing installed it names the one worth installing.
+// Restricted: no pg_read_all_stats, so other users' statements have no queryid and text.
 type QueryStatsStatus struct {
 	Available  bool
 	Enabled    bool
@@ -83,11 +79,8 @@ type QueryStatsStatus struct {
 	Source     string
 }
 
-// QueryReport is one aggregated pg_stat_statements entry of a single database.
-// Shares come in two flavours: the *Pct fields are shares within Datname, the
-// *PctInstance ones within the whole instance. Both are computed before the
-// report is truncated to the per-database top, so both stay exact in a stored
-// snapshot; the API exposes whichever matches the requested scope.
+// *Pct are shares within Datname, *PctInstance within the instance; both are computed
+// before truncation to the top, so they stay exact in a stored snapshot.
 type QueryReport struct {
 	QueryID                      int64
 	Query                        string

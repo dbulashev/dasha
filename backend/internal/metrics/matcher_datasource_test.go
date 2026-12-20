@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// countingMeta counts lookups to check when the matcher consults discovery.
 type countingMeta struct {
 	fakeMeta
 	calls int

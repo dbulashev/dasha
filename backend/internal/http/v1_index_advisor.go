@@ -15,15 +15,12 @@ import (
 
 const defaultIndexAdvisorLimit = 30
 
-// GetIndexesAdvisor serves the index candidate report for one database, built
-// from the workload of every host of the cluster.
 func (s *Handlers) GetIndexesAdvisor(
 	ctx context.Context,
 	req serverhttp.GetIndexesAdvisorRequestObject,
 ) (serverhttp.GetIndexesAdvisorResponseObject, error) {
-	// A disabled feature answers 404 rather than an empty report: an empty
-	// candidate list is a statement about the database, and this one would be a
-	// statement about the configuration. The two must not look alike.
+	// 404, not an empty report: an empty candidate list is a statement about the
+	// database, not about the configuration.
 	if !s.cfg.IndexAdvisor.IsEnabled() {
 		return serverhttp.GetIndexesAdvisor404Response{}, nil
 	}
@@ -43,8 +40,8 @@ func (s *Handlers) GetIndexesAdvisor(
 		return nil, fmt.Errorf("GetIndexesAdvisor | %w", err)
 	}
 
-	// Candidates are ranked against each other over the whole workload, so the
-	// page is cut after the ranking — and total keeps the count the ranking saw.
+	// Candidates are ranked over the whole workload, so the page is cut after
+	// ranking and total is the ranked count.
 	total := len(report.Candidates)
 	limit, offset := paginationDefaults(req.Params.Limit, req.Params.Offset, defaultIndexAdvisorLimit)
 
@@ -90,9 +87,8 @@ func indexAdvisorCandidate(c indexadvisor.Candidate) serverhttp.IndexAdvisorCand
 	}
 }
 
-// indexAdvisorEvidence carries the counts only once something looked at the
-// plans. An unsearched candidate answers with the state alone: zeros beside it
-// would read as "no plans scan this table", which is the other answer entirely.
+// An unsearched candidate gets the state alone: zeros would read as "no plans
+// scan this table".
 func indexAdvisorEvidence(e indexadvisor.Evidence) serverhttp.IndexAdvisorEvidence {
 	state := e.State
 	if state == "" {
@@ -124,8 +120,8 @@ func indexAdvisorCovered(q indexadvisor.CoveredQuery) serverhttp.IndexAdvisorCov
 		ids = append(ids, strconv.FormatInt(id, 10))
 	}
 
-	// Same reason as the list above: a queryid past 2^53 loses digits the moment
-	// a browser parses it as a number.
+	// Strings, as in the list above: a queryid past 2^53 loses digits once a
+	// browser parses it as a number.
 	byHost := make(map[string]string, len(q.QueryIDByHost))
 	for host, id := range q.QueryIDByHost {
 		byHost[host] = strconv.FormatInt(id, 10)
@@ -149,8 +145,7 @@ func indexAdvisorWarning(w indexadvisor.Warning) serverhttp.IndexAdvisorWarning 
 		Names:  nil,
 	}
 
-	// params is optional, and a warning that quotes no numbers leaves it absent
-	// rather than serializing an empty object.
+	// Absent rather than an empty object when the warning quotes no numbers.
 	if len(w.Params) > 0 {
 		out.Params = shortcut.Ptr(w.Params)
 	}

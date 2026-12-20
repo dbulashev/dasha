@@ -34,8 +34,8 @@ func (s *Handlers) GetHealthScoreDatabases(
 		return nil, fmt.Errorf("GetHealthScoreDatabases | Weights | %w", err)
 	}
 
-	// Mirror the instance-level behaviour: drop maintenance per-DB on
-	// standbys, where autovacuum / ANALYZE do not run.
+	// Standbys run no autovacuum or ANALYZE, so maintenance is dropped per DB
+	// as at instance level.
 	info, err := s.repo.GetInstanceInfo(ctx, req.Params.ClusterName, req.Params.Instance)
 	if err != nil {
 		return nil, fmt.Errorf("GetHealthScoreDatabases | GetInstanceInfo | %w", err)
@@ -103,10 +103,7 @@ func (s *Handlers) GetHealthScoreDatabases(
 	}, nil
 }
 
-// defaultHealthScoreDetailLimit is the page size for the inline recommendation
-// detail tables; it matches the frontend DEFAULT_PAGE_SIZE so has-more paging
-// over the full result set works (the lists can be long, e.g. every table with
-// a high dead-tuple ratio).
+// Must match the frontend DEFAULT_PAGE_SIZE for has-more paging to work.
 const defaultHealthScoreDetailLimit = 15
 
 func (s *Handlers) GetHealthScoreXidWraparoundDatabases(

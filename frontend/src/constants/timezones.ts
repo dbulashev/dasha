@@ -1,12 +1,8 @@
 /**
- * Time zones offered in settings: UTC plus the IANA zones covering Russia's
- * eleven offsets (UTC+2..UTC+12), which is the fleet this dashboard is aimed at.
+ * UTC plus the IANA zones covering Russia's eleven offsets (UTC+2..UTC+12).
  *
- * Zones are listed by IANA id rather than a translated city name: the ids are
- * what PostgreSQL itself (timezone GUC, AT TIME ZONE) and the server logs use, so
- * an operator can match them without a mental lookup table — and they need no
- * translation. Offsets are not hardcoded; they are derived from the runtime's
- * tz database, so a future change to Russian zones cannot leave a stale label.
+ * Listed by IANA id, as PostgreSQL (timezone GUC, AT TIME ZONE) and the server
+ * logs name them. Offsets come from the runtime's tz database, not hardcoded.
  */
 export const TIME_ZONES = [
   'UTC',
@@ -27,11 +23,9 @@ export const TIME_ZONES = [
 const validity = new Map<string, boolean>()
 
 /**
- * Whether the runtime knows this zone. The setting is persisted in localStorage,
- * so it can outlive this list (a hand-edited value, or a zone dropped in a later
- * release) — and an unknown zone makes Intl throw RangeError, which would take
- * down every table that renders a timestamp. Callers check first and fall back to
- * local time. Results are cached: this runs on each formatted cell.
+ * The setting is persisted in localStorage and can outlive this list, and an
+ * unknown zone makes Intl throw RangeError. Callers check first and fall back to
+ * local time. Cached: this runs on each formatted cell.
  */
 export function isValidTimeZone(timeZone: string): boolean {
   const cached = validity.get(timeZone)
@@ -77,10 +71,8 @@ function wallClockFormat(timeZone: string): Intl.DateTimeFormat | null {
 }
 
 /**
- * Offset of a zone from UTC at the given instant, in milliseconds
- * (Europe/Moscow → +10800000). Taken from the tz database rather than
- * hardcoded, so DST and past offset changes are handled; an unknown zone gives
- * 0 (UTC) instead of throwing.
+ * Offset from UTC at the given instant, in milliseconds (Europe/Moscow →
+ * +10800000). An unknown zone gives 0 instead of throwing.
  */
 export function zoneOffsetMs(timeZone: string, at: Date): number {
   const fmt = wallClockFormat(timeZone)
@@ -88,7 +80,14 @@ export function zoneOffsetMs(timeZone: string, at: Date): number {
 
   const parts = fmt.formatToParts(at)
   const num = (type: string) => Number(parts.find((p) => p.type === type)?.value)
-  const wall = Date.UTC(num('year'), num('month') - 1, num('day'), num('hour'), num('minute'), num('second'))
+  const wall = Date.UTC(
+    num('year'),
+    num('month') - 1,
+    num('day'),
+    num('hour'),
+    num('minute'),
+    num('second'),
+  )
   if (isNaN(wall)) return 0
 
   // formatToParts carries no milliseconds — compare against the whole second.
@@ -96,9 +95,8 @@ export function zoneOffsetMs(timeZone: string, at: Date): number {
 }
 
 /**
- * Short offset label for a zone ("GMT+3"), read from the tz database. Returns an
- * empty string if the runtime does not know the zone, so a caller can fall back
- * to showing the bare id instead of a broken label.
+ * Short offset label ("GMT+3"). Empty for an unknown zone, so a caller can fall
+ * back to the bare id.
  */
 export function tzOffsetLabel(timeZone: string, at: Date = new Date()): string {
   try {
@@ -113,7 +111,7 @@ export function tzOffsetLabel(timeZone: string, at: Date = new Date()): string {
   }
 }
 
-/** "Europe/Moscow (GMT+3)" — the id an operator recognises, plus its current offset. */
+/** "Europe/Moscow (GMT+3)" */
 export function tzTitle(timeZone: string): string {
   const offset = tzOffsetLabel(timeZone)
 
@@ -121,9 +119,8 @@ export function tzTitle(timeZone: string): string {
 }
 
 /**
- * Suffix appended to a rendered timestamp so a reader always knows which zone it
- * is in. UTC keeps its own name; other zones show the offset, which is shorter
- * and less ambiguous than an abbreviation (MSK vs MSD, etc.).
+ * UTC keeps its own name; other zones show the offset, which is less ambiguous
+ * than an abbreviation (MSK vs MSD).
  */
 export function tzSuffix(timeZone: string): string {
   if (timeZone === 'UTC') return ' UTC'

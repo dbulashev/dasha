@@ -7,14 +7,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// promptTexts holds every language-dependent string of the server: the
-// instructions sent at initialization and the playbook text of each prompt.
-// Two complete sets (en/ru), no machine translation at runtime; tool names,
-// schemas and results stay English regardless. The playbooks are deliberately
-// linear — numbered steps, one tool per step, an interpretation criterion on
-// each — because weak models lose branching scenarios. Criteria duplicate the
-// dasha://kb resources on purpose: a client without resource support still
-// gets a self-sufficient playbook.
+// Two complete en/ru sets, no runtime translation; tool names, schemas and results stay English.
+// Playbooks are linear because weak models lose branching scenarios; criteria duplicate
+// dasha://kb so a client without resource support still gets a self-sufficient playbook.
 type promptTexts struct {
 	instructions string
 
@@ -25,7 +20,6 @@ type promptTexts struct {
 	fleet       string
 }
 
-// textsFor returns the language's text set, falling back to English.
 func textsFor(lang string) promptTexts {
 	if t, ok := texts[lang]; ok {
 		return t
@@ -218,7 +212,6 @@ A result that opens with a {"shaped":…} block was narrowed: the block says wha
 	},
 }
 
-// arg reads one prompt argument (empty when absent).
 func arg(req *mcp.GetPromptRequest, key string) string {
 	if req.Params == nil {
 		return ""
@@ -239,9 +232,6 @@ func dbSuffix(db string) string {
 	return ""
 }
 
-// userPrompt wraps an instruction as a single user message — a conversation seed
-// that tells the model which tools to call, in what order, and how to interpret
-// each step's result.
 func userPrompt(desc, text string) (*mcp.GetPromptResult, error) {
 	return &mcp.GetPromptResult{
 		Description: desc,
@@ -258,9 +248,7 @@ func clusterInstanceArgs() []*mcp.PromptArgument {
 	}
 }
 
-// registerPrompts registers the five playbook prompts using the given text set.
-// Prompt names and descriptions stay English (metadata, like tool schemas);
-// only the playbook message text is localized.
+// Names and descriptions stay English (metadata, like tool schemas).
 func registerPrompts(s *mcp.Server, t promptTexts) {
 	s.AddPrompt(&mcp.Prompt{
 		Name:        "diagnose_cluster",

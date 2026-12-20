@@ -20,9 +20,8 @@ import (
 	"github.com/dbulashev/dasha/internal/storage"
 )
 
-// provideServices registers the domain services. Scorer, Fleet and Sampler
-// keep caches and concurrency limits, so every consumer has to share one
-// instance. All of them need ProvideStorage to have run.
+// Scorer, Fleet and Sampler keep caches and concurrency limits, so consumers must
+// share one instance. All of them need ProvideStorage to have run.
 func provideServices(i *do.Injector) {
 	do.Provide(i, func(i *do.Injector) (*healthscore.Scorer, error) {
 		cfg := do.MustInvoke[*config.Config](i)
@@ -60,14 +59,11 @@ func provideServices(i *do.Injector) {
 	})
 }
 
-// HandlerServices returns the services behind the HTTP handlers. It has to run
-// after ProvideStorage.
+// Must run after ProvideStorage.
 func (c *Container) HandlerServices() dashahttp.Services {
 	return do.MustInvoke[dashahttp.Services](c.i)
 }
 
-// newHandlerServices leaves the storage-backed services nil when storage is
-// not configured.
 func newHandlerServices(i *do.Injector) dashahttp.Services {
 	cfg := do.MustInvoke[*config.Config](i)
 	repo := do.MustInvoke[repository.Repository](i)

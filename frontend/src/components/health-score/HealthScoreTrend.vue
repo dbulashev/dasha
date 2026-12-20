@@ -36,8 +36,7 @@ const loading = ref(false)
 const unavailable = ref(false)
 const history = ref<HealthScoreHistory | null>(null)
 
-// Monotonic nonce: rapid watch triggers (e.g. range switches) can race, so each
-// call captures an id and only the latest response is allowed to mutate state.
+// Rapid triggers race; only the latest response may mutate state.
 let requestId = 0
 
 async function load() {
@@ -60,13 +59,11 @@ async function load() {
     if (id !== requestId) return
     history.value = assertOk<HealthScoreHistory>(res)
   } catch {
-    // 404 / error: metrics datasource not configured or target unmapped — the
-    // trend is supplementary, so degrade gracefully instead of erroring the view.
+    // Metrics datasource not configured or target unmapped; the trend is supplementary.
     if (id !== requestId) return
     history.value = null
     unavailable.value = true
   } finally {
-    // Only the latest in-flight request clears the spinner.
     if (id === requestId) loading.value = false
   }
 }

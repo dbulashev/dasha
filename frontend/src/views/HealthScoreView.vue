@@ -58,9 +58,8 @@ const { items: data, loading } = useApiLoader<HealthScore | null>(
       <v-card-text>
         <v-skeleton-loader v-if="loading" type="heading, text@3" />
         <template v-else-if="data && Array.isArray(data.categories)">
-          <!-- Without this the gauge sits at a green score built from no data at
-               all, and the Databases table below (always SQL) looks like it
-               contradicts it. -->
+          <!-- Without this the gauge shows a green score built from no data, and the
+               always-SQL Databases table below seems to contradict it. -->
           <v-alert
             v-if="data.metrics_degraded"
             type="warning"
@@ -82,8 +81,7 @@ const { items: data, loading } = useApiLoader<HealthScore | null>(
       </v-card-text>
     </v-card>
 
-    <!-- The trend is metrics-only; skip it under the SQL snapshot source so it
-         doesn't fire a request that 404s when no datasource is configured. -->
+    <!-- Metrics-only; under the SQL snapshot source it would fire a request that 404s. -->
     <HealthScoreTrend v-if="data?.source === 'metrics'" class="mb-4" />
 
     <HealthScoreDatabases class="mb-4" />

@@ -54,8 +54,7 @@ const (
 	RecoveryStateUnsupportedVersion RecoveryState = "unsupported_version"
 )
 
-// ReplicationRecovery is pg_stat_recovery (PG 19+). Every field but State is
-// nil unless State is ok.
+// pg_stat_recovery, PG 19+. Every field but State is nil unless State is ok.
 type ReplicationRecovery struct {
 	State                 RecoveryState
 	PauseState            *string

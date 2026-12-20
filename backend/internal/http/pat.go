@@ -44,8 +44,6 @@ func (s *Handlers) ListPersonalTokens(
 	return out, nil
 }
 
-// includeRevoked reads the optional include_revoked flag, defaulting to false so
-// an omitted parameter keeps revoked tokens out of the listing.
 func includeRevoked(v *bool) bool {
 	return v != nil && *v
 }

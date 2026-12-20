@@ -17,24 +17,18 @@ var (
 	errFolderIDRequired      = errors.New("folder_id is required")
 )
 
-// Provider discovers PostgreSQL clusters in one Yandex Cloud folder.
 type Provider struct {
 	folderName string
 	folderID   string
 	username   string
 	password   string
 	interval   time.Duration
-	// prefixName qualifies cluster names with the folder name, which only makes
-	// sense when more than one folder is configured.
 	prefixName bool
 	sdk        *SDK
 	filters    []filter.Filter
 	logger     *zap.Logger
 }
 
-// NewProvider decodes a yandex-mdb discovery block and prepares the folder's SDK.
-// The SDK is also stored in registry (when non-nil) so that other components —
-// e.g. the logs service — reuse the same credentials.
 func NewProvider(
 	folderName string,
 	raw map[string]any,
@@ -117,12 +111,10 @@ func NewProvider(
 	}, nil
 }
 
-// Interval returns the configured refresh interval.
 func (p *Provider) Interval() time.Duration {
 	return p.interval
 }
 
-// Discover lists the folder's clusters through the Yandex Cloud API.
 func (p *Provider) Discover(ctx context.Context) ([]config.Cluster, error) {
 	ycClusters, err := p.sdk.GetPostgreSQLClusters(ctx, p.folderID, p.filters, p.logger)
 	if err != nil {

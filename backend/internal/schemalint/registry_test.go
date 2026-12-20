@@ -91,8 +91,7 @@ func TestPlan_SkipsChecksBelowTheirMinVersion(t *testing.T) {
 	}
 
 	for _, c := range registry {
-		// A check switched off in the config is reported as such; the version is
-		// only the reason for the ones that would otherwise have run.
+		// Disabled wins over the version as the skip reason.
 		want := SkipUnsupportedVersion
 		if !c.DefaultEnabled {
 			want = SkipDisabled
@@ -105,8 +104,7 @@ func TestPlan_SkipsChecksBelowTheirMinVersion(t *testing.T) {
 }
 
 func TestPlan_UnknownVersionRunsEverything(t *testing.T) {
-	// Version 0 means "not determined" — better to run and let the query fail
-	// into a skip than to silently report nothing.
+	// 0 means "not determined": run and let a query fail into a skip.
 	plans, _ := Plan(Config{}, 0)
 	if len(plans) == 0 {
 		t.Error("an unknown server version must not disable every check")

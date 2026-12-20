@@ -16,9 +16,6 @@ import (
 	"github.com/dbulashev/dasha/internal/config"
 )
 
-// oidcState holds the data derived from OIDC discovery. It is nil until the
-// first successful discovery and is published atomically, so the provider shell
-// can exist before the IdP is reachable and become usable later via retry.
 type oidcState struct {
 	verifier      *oidc.IDTokenVerifier
 	oauth2Cfg     oauth2.Config
@@ -26,9 +23,8 @@ type oidcState struct {
 	revocationURL string
 }
 
-// OIDCProvider wraps OIDC discovery behind an atomically-published state, so a
-// transient failure at startup (slow/unreachable IdP) does not require a restart:
-// discovery is retried in the background until it succeeds.
+// state stays nil until discovery succeeds; it is retried in the background,
+// so an unreachable IdP at startup needs no restart.
 type OIDCProvider struct {
 	cfg           config.OIDCConfig
 	roleClaim     string
@@ -43,10 +39,7 @@ const (
 	oidcDiscoveryTimeout = 15 * time.Second
 )
 
-// NewOIDCProvider builds the provider and attempts OIDC discovery. It always
-// returns a non-nil shell: when discovery fails it keeps retrying in the
-// background until the IdP is reachable, so SSO self-heals without a restart.
-// ctx (the service lifetime) cancels the retry loop.
+// Non-nil even when discovery fails; ctx cancels the background retry.
 func NewOIDCProvider(ctx context.Context, cfg config.OIDCConfig, basePath string, logger *zap.Logger) *OIDCProvider {
 	roleClaim := cfg.RoleClaim
 	if roleClaim == "" {
@@ -75,13 +68,10 @@ func NewOIDCProvider(ctx context.Context, cfg config.OIDCConfig, basePath string
 	return p
 }
 
-// Ready reports whether OIDC discovery has completed and logins can be served.
 func (p *OIDCProvider) Ready() bool {
 	return p.state.Load() != nil
 }
 
-// discover runs one time-bounded discovery attempt and, on success, publishes
-// the derived state.
 func (p *OIDCProvider) discover(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, oidcDiscoveryTimeout)
 	defer cancel()
@@ -123,8 +113,6 @@ func (p *OIDCProvider) discover(ctx context.Context) error {
 	return nil
 }
 
-// retryInit re-attempts discovery on a fixed interval until it succeeds or ctx
-// is cancelled.
 func (p *OIDCProvider) retryInit(ctx context.Context) {
 	ticker := time.NewTicker(oidcRetryInterval)
 	defer ticker.Stop()
@@ -154,8 +142,7 @@ func (p *OIDCProvider) VerifyIDToken(ctx context.Context, rawIDToken string) (*o
 	return s.verifier.Verify(ctx, rawIDToken) //nolint:wrapcheck
 }
 
-// AuthCodeURL returns the IdP authorization URL, or "" when discovery has not
-// completed yet (callers gate on Ready()).
+// Callers gate on Ready().
 func (p *OIDCProvider) AuthCodeURL(state string) string {
 	s := p.state.Load()
 	if s == nil {
@@ -165,7 +152,6 @@ func (p *OIDCProvider) AuthCodeURL(state string) string {
 	return s.oauth2Cfg.AuthCodeURL(state)
 }
 
-// Exchange swaps an authorization code for tokens, erroring when not ready.
 func (p *OIDCProvider) Exchange(ctx context.Context, code string) (*oauth2.Token, error) {
 	s := p.state.Load()
 	if s == nil {
@@ -179,7 +165,6 @@ func (p *OIDCProvider) DenyUnmapped() bool {
 	return p.cfg.DenyUnmapped
 }
 
-// ExtractRole resolves the Dasha role; ok is false when deny_unmapped rejects the user.
 func (p *OIDCProvider) ExtractRole(claims map[string]any) (role string, ok bool) {
 	role, mapped := extractRoleFromClaims(claims, p.roleClaim, p.roleMapping)
 
@@ -200,8 +185,7 @@ func (p *OIDCProvider) ExtractRole(claims map[string]any) (role string, ok bool)
 	return role, true
 }
 
-// TokenSource returns a refreshing token source, or nil when discovery has not
-// completed yet (callers must nil-check).
+// Nil before discovery; callers must nil-check.
 func (p *OIDCProvider) TokenSource(ctx context.Context, refreshToken string) oauth2.TokenSource {
 	s := p.state.Load()
 	if s == nil {
@@ -280,7 +264,7 @@ func extractRoleFromClaims(claims map[string]any, claimPath string, roleMapping 
 	}
 
 	if len(roleMapping) > 0 {
-		// Use explicit mapping: first match with highest privilege wins.
+		// Admin wins over viewer regardless of claim order.
 		for _, r := range roles {
 			s, ok := r.(string)
 			if !ok {
@@ -292,7 +276,6 @@ func extractRoleFromClaims(claims map[string]any, claimPath string, roleMapping 
 			}
 		}
 
-		// Check for viewer mappings (admin takes priority, so check separately).
 		for _, r := range roles {
 			s, ok := r.(string)
 			if !ok {
@@ -307,7 +290,6 @@ func extractRoleFromClaims(claims map[string]any, claimPath string, roleMapping 
 		return defaultRole, false
 	}
 
-	// Default behavior: look for "admin" in claim values.
 	for _, r := range roles {
 		if s, ok := r.(string); ok && s == config.RoleAdmin {
 			return config.RoleAdmin, false

@@ -10,31 +10,24 @@ import (
 	pgq "github.com/wasilibs/go-pgquery"
 )
 
-// Defaults. MaxQueryBytes matches the size beyond which a normalized statement
-// stops being a query anyone hand-wrote (generated IN lists, mostly) and starts
-// being a parser stress test.
+// Longer normalized texts are generated (mostly IN lists), not hand-written queries.
 const (
 	DefaultMaxQueryBytes = 100 * 1024
 	DefaultCacheSize     = 1000
 )
 
-// insufficientPrivilege is what pg_stat_statements returns instead of the text
-// when the caller may not see it.
+// Shown by pg_stat_statements instead of a text the caller may not see.
 const insufficientPrivilege = "<insufficient privilege>"
 
-// truncationMark is the tail pg_stat_statements leaves when it clips a statement
-// that outgrew track_activity_query_size.
+// Left by pg_stat_statements when a text outgrows track_activity_query_size.
 const truncationMark = "..."
 
-// Config tunes the parser. Zero fields fall back to the defaults.
+// Zero fields fall back to the defaults.
 type Config struct {
 	MaxQueryBytes int
 	CacheSize     int
-	// MaxParallel bounds concurrent parses, and one is the right default: the
-	// library builds a whole wazero runtime and compiles the libpg_query module
-	// for every parse that finds its pool empty, then keeps it for the life of
-	// the process. Parsing itself is cheap, so serializing costs a report far
-	// less than a second compiled module costs the host.
+	// Defaults to 1: every parse that finds the library's pool empty compiles
+	// another libpg_query module and keeps it for the process lifetime.
 	MaxParallel int
 }
 
@@ -54,8 +47,6 @@ func (c Config) withDefaults() Config {
 	return c
 }
 
-// Error carries the reason code for a text that produced no Statement, so a
-// caller can count causes instead of collecting free-form parser messages.
 type Error struct {
 	Code string
 	err  error
@@ -71,8 +62,6 @@ func (e *Error) Error() string {
 
 func (e *Error) Unwrap() error { return e.err }
 
-// ReasonOf reports the reason code behind err, falling back to a parse error for
-// anything the parser did not classify itself.
 func ReasonOf(err error) string {
 	if perr, ok := errors.AsType[*Error](err); ok {
 		return perr.Code
@@ -87,14 +76,9 @@ type parser struct {
 	cfg     Config
 	cache   *lru
 	fpCache *lru
-	// sem bounds how many statements are in the WASM parser at once. The library
-	// keeps an unbounded pool of parser instances and builds a fresh wazero
-	// runtime whenever the pool is empty, so unbounded concurrency would leave
-	// one compiled module per in-flight parse alive for the process lifetime.
-	sem chan struct{}
+	sem     chan struct{}
 }
 
-// New builds a Parser. It is safe for concurrent use and holds no database state.
 func New(cfg Config) Parser {
 	cfg = cfg.withDefaults()
 
@@ -106,9 +90,7 @@ func New(cfg Config) Parser {
 	}
 }
 
-// Parse describes one statement. Texts that cannot yield candidates — blank,
-// oversized, clipped by pg_stat_statements, or rejected by the grammar — come
-// back as *Error with a reason code, never as a partial Statement: half of a
+// Unusable texts come back as *Error, never as a partial Statement: half of a
 // clipped WHERE clause would produce a confidently wrong index.
 func (p *parser) Parse(sql string) (Statement, error) {
 	key := sha256.Sum256([]byte(sql))
@@ -169,8 +151,7 @@ func (p *parser) precheck(sql string) error {
 	return nil
 }
 
-// Fingerprint hashes the structure of a statement: two texts differing only in
-// constants, parameter numbering or whitespace share a fingerprint.
+// Texts differing only in constants, parameter numbering or whitespace share a fingerprint.
 func (p *parser) Fingerprint(sql string) (string, error) {
 	key := sha256.Sum256([]byte(sql))
 	if e, ok := p.fpCache.get(key); ok {

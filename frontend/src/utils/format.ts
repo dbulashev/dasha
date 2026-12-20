@@ -31,7 +31,9 @@ export function fmtMs(ms: number | null | undefined, t: TFunc): string {
     const m = Math.floor(Math.abs(ms) / 60000)
     const s = Math.floor((Math.abs(ms) % 60000) / 1000)
     const sign = ms < 0 ? '-' : ''
-    return s > 0 ? `${sign}${m} ${t('time.min')} ${s} ${t('time.sec')}` : `${sign}${m} ${t('time.min')}`
+    return s > 0
+      ? `${sign}${m} ${t('time.min')} ${s} ${t('time.sec')}`
+      : `${sign}${m} ${t('time.min')}`
   }
   if (Math.abs(ms) >= 1000) return `${(ms / 1000).toFixed(1)} ${t('time.sec')}`
   if (Math.abs(ms) >= 1) return `${ms.toFixed(1)} ${t('time.ms')}`
@@ -67,7 +69,10 @@ export function fmtPct(v: number | null | undefined, decimals = 1): string {
 // Fixed decimals in the language the user picked: 10,43 in ru and de, 10.43 in en.
 export function fmtDecimal(v: number, decimals: number): string {
   const locale = useLocaleStore().currentLocale().replace('_', '-')
-  return v.toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+  return v.toLocaleString(locale, {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })
 }
 
 export function fmtInt(v: number | null | undefined): string {
@@ -75,9 +80,7 @@ export function fmtInt(v: number | null | undefined): string {
   return v.toLocaleString()
 }
 
-// fmtCompact shortens large counters with k/M/B suffixes (locale-independent,
-// matching the fmtBytes style). Values below 10k stay exact — precision only
-// gets dropped where the digits stop being readable.
+// k/M/B suffixes, locale-independent; values below 10k stay exact.
 export function fmtCompact(v: number | null | undefined): string {
   if (v == null) return '—'
   const abs = Math.abs(v)
@@ -103,15 +106,8 @@ function trimZero(s: string): string {
   return s.endsWith('.0') ? s.slice(0, -2) : s
 }
 
-/**
- * Intl settings for every rendered timestamp: the language the user picked (not
- * the browser's, which is what a bare toLocaleString() would use) and their
- * timezone choice. Reading the stores here — rather than passing them in — keeps
- * the ~30 call sites unchanged, and the reactive reads still re-render templates
- * when either setting changes.
- */
-// The persisted zone, or 'local' when it is unset or no longer valid — never a
-// value that would make Intl throw.
+// The persisted zone, or 'local' when it is unset or no longer valid, so Intl
+// never throws.
 function activeZone(): string {
   const tz = usePrefsStore().timezone
 
@@ -130,28 +126,21 @@ function dateIntl(): { locale: string; options: Intl.DateTimeFormatOptions } {
   return { locale, options }
 }
 
-// Timestamps in a fixed zone are labelled with it, because a bare number in a
-// different zone than the reader expects is worse than no number at all. The
-// local zone needs no label: it is what an unlabelled time already means.
+// Only a fixed zone is labelled; an unlabelled time already means local.
 function zoneSuffix(): string {
   const tz = activeZone()
 
   return tz === 'local' ? '' : tzSuffix(tz)
 }
 
-/**
- * Suffix a form label with the display zone ("From (GMT+3)"). Dates a user types
- * need the same labelling as the ones we render: a bare "10:00" in a field says
- * nothing about which zone it will be read in.
- */
+/** Suffix a form label with the display zone: "From (GMT+3)". */
 export function withZoneLabel(label: string): string {
   const zone = zoneSuffix().trim()
 
   return zone ? `${label} (${zone})` : label
 }
 
-// Offset of the display zone at a given instant; 'local' means the browser's own
-// offset, which is what an unqualified Date already uses.
+// 'local' is the browser's own offset.
 function zoneOffsetAt(at: Date): number {
   const tz = activeZone()
 
@@ -160,18 +149,14 @@ function zoneOffsetAt(at: Date): number {
 
 /**
  * Wall clock of an instant in the display zone, as the `YYYY-MM-DDTHH:mm:ss`
- * value a `date`/`datetime-local` input takes. Native date inputs only ever
- * speak the browser's zone, so a range picked next to timestamps rendered in a
- * fixed zone would otherwise mean a different moment than it shows.
+ * value a `date`/`datetime-local` input takes. Native inputs only speak the
+ * browser's zone.
  */
 export function toDateTimeInput(at: Date): string {
   return new Date(at.getTime() + zoneOffsetAt(at)).toISOString().slice(0, 19)
 }
 
-/**
- * Inverse of toDateTimeInput: a wall clock typed into such an input, read in the
- * display zone. Returns null for an unparsable value (including an empty field).
- */
+/** Inverse of toDateTimeInput; null for an unparsable or empty value. */
 export function fromDateTimeInput(value: string): Date | null {
   const wall = Date.parse(`${value}Z`)
   if (isNaN(wall)) return null
@@ -191,10 +176,7 @@ function parseDate(iso: string | null | undefined): Date | null {
   return d
 }
 
-/**
- * Format an ISO timestamp in the user's language and timezone. Returns `empty`
- * for missing/unparsable values and for epoch-zero placeholders.
- */
+/** Returns `empty` for missing/unparsable values and epoch-zero placeholders. */
 export function fmtDateTime(iso: string | null | undefined, empty = '—'): string {
   const d = parseDate(iso)
   if (!d) return empty
@@ -202,7 +184,6 @@ export function fmtDateTime(iso: string | null | undefined, empty = '—'): stri
   return d.toLocaleString(locale, options) + zoneSuffix()
 }
 
-/** Date-only variant of fmtDateTime (no clock time). */
 export function fmtDate(iso: string | null | undefined, empty = '—'): string {
   const d = parseDate(iso)
   if (!d) return empty
@@ -210,11 +191,7 @@ export function fmtDate(iso: string | null | undefined, empty = '—'): string {
   return d.toLocaleDateString(locale, options) + zoneSuffix()
 }
 
-/**
- * Compact axis label for time-series charts. `withDate` adds day/month for spans
- * longer than a day. Follows the same timezone setting as the tables, so chart
- * ticks and rows cannot disagree about what "10:00" means.
- */
+/** `withDate` adds day/month for spans longer than a day. */
 export function fmtChartTime(value: string | number | Date, withDate: boolean): string {
   const d = value instanceof Date ? value : new Date(value)
   if (isNaN(d.getTime())) return ''
@@ -226,11 +203,7 @@ export function fmtChartTime(value: string | number | Date, withDate: boolean): 
   return d.toLocaleString(locale, { ...time, month: '2-digit', day: '2-digit' })
 }
 
-/**
- * Length of a time window ("2 дн 3 ч 10 мин"): the pg_stat_statements
- * accumulation window (last stats reset → snapshot) or a hot-snapshot delta
- * window. It is a span, never the age of the snapshot itself.
- */
+/** Length of a window ("2 дн 3 ч 10 мин"), never the age of the snapshot itself. */
 export function fmtWindow(
   from: string | null | undefined,
   to: string | null | undefined,
@@ -259,10 +232,8 @@ export function fmtWindow(
 }
 
 /**
- * Round a number to at most `decimals` places, dropping trailing zeros
- * (5 → 5, 90.22492448754167 → 90.22, 4.571607 → 4.57). Non-finite numbers and
- * non-number values pass through unchanged, so it is safe to map over a mixed
- * context object of strings/booleans/numbers (e.g. a recommendation's context).
+ * Rounds to at most `decimals` places, dropping trailing zeros (90.2249 → 90.22).
+ * Non-finite and non-number values pass through, so it is safe to map over mixed objects.
  */
 export function fmtNum(value: unknown, decimals = 2): unknown {
   if (typeof value !== 'number' || !Number.isFinite(value)) return value
@@ -277,10 +248,15 @@ export function fmtRowCount(n: number): string {
   return n.toLocaleString()
 }
 
-/** Axis label with seconds, for charts whose bars are seconds wide. */
+/** Axis label with seconds. */
 export function fmtClockTime(value: number): string {
   const d = new Date(value)
   if (isNaN(d.getTime())) return ''
   const { locale, options } = dateIntl()
-  return d.toLocaleTimeString(locale, { ...options, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return d.toLocaleTimeString(locale, {
+    ...options,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
 }

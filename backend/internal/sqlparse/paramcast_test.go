@@ -2,9 +2,8 @@ package sqlparse
 
 import "testing"
 
-// Every sql here is what pg_stat_statements stores for a statement written with
-// a `type 'literal'` constant, and every want is valid SQL — TestParseAcceptsTypePrefixedParams
-// runs the same corpus through the grammar.
+// sql is how pg_stat_statements stores a `type 'literal'` constant; want must be
+// valid SQL, TestParseAcceptsTypePrefixedParams checks it.
 var typePrefixedCorpus = []struct {
 	name string
 	sql  string
@@ -92,8 +91,6 @@ func TestRestoreParamCastsRewritesTypePrefixedParams(t *testing.T) {
 	}
 }
 
-// A keyword in front of a parameter has the same shape as a type name and is the
-// one thing this rewrite must never touch.
 func TestRestoreParamCastsLeavesValidSqlAlone(t *testing.T) {
 	cases := []struct {
 		name string
@@ -129,8 +126,6 @@ func TestRestoreParamCastsIsIdempotent(t *testing.T) {
 	}
 }
 
-// The grammar is the only judge of whether the rewrite produced SQL, and Parse
-// is what has to accept the text pg_stat_statements actually stores.
 func TestParseAcceptsTypePrefixedParams(t *testing.T) {
 	p := New(Config{})
 
@@ -147,8 +142,6 @@ func TestParseAcceptsTypePrefixedParams(t *testing.T) {
 	}
 }
 
-// The cast lands on the parameter, so the predicate stays a plain range on the
-// column and still yields an index candidate.
 func TestParseKeepsColumnUsageAfterRestore(t *testing.T) {
 	p := New(Config{})
 

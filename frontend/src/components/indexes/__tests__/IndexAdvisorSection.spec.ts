@@ -172,8 +172,7 @@ describe('IndexAdvisorSection', () => {
     resolves(report({ candidates: [candidate()], total: 1 }))
     const wrapper = await render()
 
-    // The covered statements live in the expanded row; the toggle is the only
-    // button a collapsed row has.
+    // The toggle is the only button a collapsed row has.
     await wrapper.find('tbody tr button').trigger('click')
     await flushPromises()
 
@@ -187,8 +186,7 @@ describe('IndexAdvisorSection', () => {
     expect(wrapper.text()).toContain(enUS.indexes.advisor.noCandidates)
   })
 
-  // The count stays visible whatever is folded — hiding it is what would let an
-  // empty candidate list read as a clean bill of health.
+  // Hiding the count would let an empty candidate list read as a clean bill of health.
   it('shows the unparsed count without being expanded', async () => {
     resolves(
       report({
@@ -227,8 +225,7 @@ describe('IndexAdvisorSection', () => {
     )
     const wrapper = await render()
 
-    // Dasha's own catalog queries are an outcome, not a gap: the count is still
-    // stated, but nothing here is worth a warning.
+    // Dasha's own catalog queries are an outcome, not a gap: counted, but no warning.
     expect(wrapper.text()).toContain('26')
     expect(wrapper.find('.v-alert.text-warning').exists()).toBe(false)
 
@@ -247,8 +244,7 @@ describe('IndexAdvisorSection', () => {
 
     expect(wrapper.text()).toContain('orders') // the row still rendered
 
-    // Warnings live only in the expanded row now — the column was dropped as a
-    // duplicate of what the expansion already spells out.
+    // Warnings live only in the expanded row.
     await wrapper.find('tbody tr button').trigger('click')
     await flushPromises()
 
@@ -317,7 +313,9 @@ describe('IndexAdvisorSection', () => {
 
     expect(wrapper.text()).toContain('replica-3')
     // Not the same statement as unreachable: the host is up, its load is invisible.
-    expect(wrapper.text()).not.toContain(enUS.indexes.advisor.unreachable.split('{hosts}')[0].trim())
+    expect(wrapper.text()).not.toContain(
+      enUS.indexes.advisor.unreachable.split('{hosts}')[0].trim(),
+    )
   })
 
   it('shows which hosts a covered statement actually runs on', async () => {
@@ -331,19 +329,19 @@ describe('IndexAdvisorSection', () => {
   })
 
   async function openDetails(wrapper: Awaited<ReturnType<typeof render>>) {
-    const link = wrapper.findAll('a').find(a => a.text() === enUS.indexes.advisor.details)
+    const link = wrapper.findAll('a').find((a) => a.text() === enUS.indexes.advisor.details)
     if (!link) throw new Error('details toggle not rendered')
     await link.trigger('click')
     await flushPromises()
   }
 
-  // Helper: the covered statements live in the expanded row, behind the only
-  // button a collapsed row has.
+  // The covered statements live in the expanded row, behind the only button a
+  // collapsed row has.
   async function expandedLinks(wrapper: Awaited<ReturnType<typeof render>>) {
     await wrapper.find('tbody tr button').trigger('click')
     await flushPromises()
 
-    return wrapper.findAll('a[data-to]').map(a => a.attributes('data-to') ?? '')
+    return wrapper.findAll('a[data-to]').map((a) => a.attributes('data-to') ?? '')
   }
 
   it('opens the query report on a host the statement actually runs on', async () => {
@@ -355,7 +353,7 @@ describe('IndexAdvisorSection', () => {
     resolves(report({ candidates: [c], total: 1 }))
 
     const links = await expandedLinks(await render())
-    const link = links.find(l => l.includes('-5881493265671377279'))
+    const link = links.find((l) => l.includes('-5881493265671377279'))
 
     expect(link).toBeDefined()
     expect(link).toContain('replica-9')
@@ -366,7 +364,7 @@ describe('IndexAdvisorSection', () => {
     resolves(report({ candidates: [candidate()], total: 1 }))
 
     const links = await expandedLinks(await render())
-    const link = links.find(l => l.includes('-5881493265671377279'))
+    const link = links.find((l) => l.includes('-5881493265671377279'))
 
     // host1 is among the statement's hosts, so switching the user to host2 would
     // be a surprise with nothing to gain.
@@ -384,7 +382,7 @@ describe('IndexAdvisorSection', () => {
     resolves(report({ candidates: [c], total: 1 }))
 
     const links = await expandedLinks(await render())
-    const link = links.find(l => l.includes('query-report'))
+    const link = links.find((l) => l.includes('query-report'))
 
     expect(link).toBeDefined()
     // host1 is selected, and on host1 the statement is 222 — not the 111 that

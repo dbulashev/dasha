@@ -75,7 +75,6 @@ export function heatColor(intensity: number, dark: boolean): string {
   return `rgba(${rgb}, ${(0.06 + 0.34 * clamped).toFixed(3)})`
 }
 
-// One cell of the matrix over the selected window.
 export interface MatrixRow {
   backend_type: string
   object: string
@@ -96,10 +95,7 @@ export function sumValues(rows: MatrixRow[], metric: string): number {
   return rows.reduce((acc, r) => acc + (r.values[metric] ?? 0), 0)
 }
 
-export function sumBy(
-  rows: MatrixRow[],
-  key: (r: MatrixRow) => string,
-): Map<string, MatrixRow[]> {
+export function sumBy(rows: MatrixRow[], key: (r: MatrixRow) => string): Map<string, MatrixRow[]> {
   const out = new Map<string, MatrixRow[]>()
   for (const r of rows) {
     const k = key(r)
@@ -127,8 +123,8 @@ const TIME_UNITS: Record<string, string> = {
   h: 'h',
 }
 
-// Rate over the window: operations per second, or milliseconds of I/O per second
-// observed. The time rate can exceed 1 s/s — counters are summed across backends.
+// Operations per second, or milliseconds of I/O per second. The time rate can
+// exceed 1 s/s: counters are summed across backends.
 export function fmtMetricRate(value: number, seconds: number, mode: MetricMode): string {
   if (seconds <= 0) return '—'
 
@@ -139,7 +135,6 @@ export function fmtMetricRate(value: number, seconds: number, mode: MetricMode):
   return `${fmtScaled(perSecond, scale)} ${TIME_UNITS[scale.unit]}/s`
 }
 
-// A wide window puts I/O totals in the hours; the unit follows the magnitude.
 export function fmtIoTime(ms: number): string {
   const scale = pickTimeScale(ms)
   return `${fmtScaled(ms, scale)} ${TIME_UNITS[scale.unit]}`

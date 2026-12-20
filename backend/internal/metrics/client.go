@@ -14,39 +14,33 @@ import (
 	"go.uber.org/zap"
 )
 
-// Range is an inclusive time window with a step for range queries.
 type Range struct {
 	Start time.Time
 	End   time.Time
 	Step  time.Duration
 }
 
-// Sample is one labelled value at a point in time (instant query result).
 type Sample struct {
 	Labels map[string]string
 	Value  float64
 	Time   time.Time
 }
 
-// SeriesPoint is one value at a point in time within a Series.
 type SeriesPoint struct {
 	Time  time.Time
 	Value float64
 }
 
-// Series is a labelled time series (range query result).
 type Series struct {
 	Labels map[string]string
 	Points []SeriesPoint
 }
 
-// DatasourceClient queries a Prometheus/VictoriaMetrics-compatible TSDB.
 type DatasourceClient interface {
 	QueryInstant(ctx context.Context, expr string, at time.Time) ([]Sample, error)
 	QueryRange(ctx context.Context, expr string, r Range) ([]Series, error)
 }
 
-// StatusError is a non-200 answer from the datasource.
 type StatusError struct {
 	Code int
 	Body string
@@ -56,7 +50,6 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("metrics: datasource returned %d: %s", e.Code, e.Body)
 }
 
-// VMClient is the HTTP implementation of DatasourceClient.
 type VMClient struct {
 	baseURL string
 	auth    AuthConfig
@@ -64,9 +57,6 @@ type VMClient struct {
 	logger  *zap.Logger
 }
 
-// NewVMClient builds a client for the configured datasource. A nil logger is
-// replaced with a no-op; with debug logging on, every query (and its matched
-// series count) is logged so wrong selectors are obvious.
 func NewVMClient(cfg DatasourceConfig, logger *zap.Logger) *VMClient {
 	timeout := cfg.Timeout
 	if timeout <= 0 {
@@ -85,7 +75,6 @@ func NewVMClient(cfg DatasourceConfig, logger *zap.Logger) *VMClient {
 	}
 }
 
-// apiResponse is the Prometheus HTTP API envelope.
 type apiResponse struct {
 	Status    string          `json:"status"`
 	ErrorType string          `json:"errorType"`
@@ -191,7 +180,6 @@ func (c *VMClient) QueryRange(ctx context.Context, expr string, r Range) ([]Seri
 	return out, nil
 }
 
-// do POSTs the form-encoded query and returns the decoded data envelope.
 func (c *VMClient) do(ctx context.Context, path string, q url.Values) (apiResponseData, error) {
 	var zero apiResponseData
 
@@ -240,7 +228,7 @@ func (c *VMClient) do(ctx context.Context, path string, q url.Values) (apiRespon
 	return ar.Data, nil
 }
 
-// parseScalarPair decodes a Prometheus [<unix-seconds>, "<value>"] tuple.
+// Decodes a Prometheus [<unix-seconds>, "<value>"] tuple.
 func parseScalarPair(pair []any) (time.Time, float64, error) {
 	if len(pair) != 2 {
 		return time.Time{}, 0, fmt.Errorf("metrics: malformed sample tuple of len %d", len(pair))

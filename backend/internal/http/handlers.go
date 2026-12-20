@@ -16,7 +16,6 @@ import (
 	"github.com/dbulashev/dasha/internal/statlock"
 )
 
-// Handlers holds the HTTP handler dependencies used by the server.
 type Handlers struct {
 	cfg       *config.Config
 	repo      repository.Repository
@@ -39,8 +38,8 @@ type Handlers struct {
 	lockHistory        *statlock.HistoryReader
 }
 
-// Services are built in internal/deps. The storage-backed ones are nil when
-// storage is not configured, and their endpoints answer 501.
+// Built in internal/deps. The storage-backed ones are nil without storage, and
+// their endpoints answer 501.
 type Services struct {
 	Scorer     *healthscore.Scorer
 	Fleet      *healthscore.Fleet
@@ -59,7 +58,6 @@ type Services struct {
 	LockHistory        *statlock.HistoryReader
 }
 
-// NewDashaHandlers constructs a new Handlers instance from its dependencies.
 func NewDashaHandlers(
 	cfg *config.Config, repo repository.Repository, ms *metrics.Service, logsSvc logs.Service, svc Services,
 ) *Handlers {
@@ -82,8 +80,6 @@ func NewDashaHandlers(
 	}
 }
 
-// maxLimit caps a client-supplied pagination limit so a SQL LIMIT can never be
-// handed a negative or absurdly large value regardless of what the client sends.
 const maxLimit = 1000
 
 func paginationDefaults(limitPtr, offsetPtr *int, defaultLimit int) (int, int) {
@@ -92,8 +88,6 @@ func paginationDefaults(limitPtr, offsetPtr *int, defaultLimit int) (int, int) {
 		limit = *limitPtr
 	}
 
-	// Clamp to a sane range: a non-positive limit falls back to the per-endpoint
-	// default, and an oversized one is capped so the SQL LIMIT stays bounded.
 	if limit <= 0 {
 		limit = defaultLimit
 	}
@@ -107,7 +101,6 @@ func paginationDefaults(limitPtr, offsetPtr *int, defaultLimit int) (int, int) {
 		offset = *offsetPtr
 	}
 
-	// A negative offset is meaningless to SQL OFFSET; floor it at zero.
 	if offset < 0 {
 		offset = 0
 	}
@@ -115,8 +108,7 @@ func paginationDefaults(limitPtr, offsetPtr *int, defaultLimit int) (int, int) {
 	return limit, offset
 }
 
-// emptyIfNil keeps a JSON array an array: a nil slice serializes as null, and a
-// client reading a list should not have to handle both spellings of "none".
+// A nil slice serializes as null.
 func emptyIfNil[T any](items []T) []T {
 	if items == nil {
 		return []T{}
@@ -125,11 +117,8 @@ func emptyIfNil[T any](items []T) []T {
 	return items
 }
 
-// pageOf cuts one page out of a slice, for endpoints that compute the whole
-// result before they can filter or count it and so cannot push LIMIT into SQL.
 func pageOf[T any](items []T, limit, offset int) []T {
-	// Empty, not nil: a page past the end is still an array to whoever reads the
-	// JSON, and the helper should not depend on its caller mapping the result.
+	// Empty, not nil, so it serializes as an array.
 	if offset >= len(items) {
 		return []T{}
 	}

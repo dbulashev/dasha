@@ -9,8 +9,7 @@ import (
 //go:embed fragments/cold_tables.sql
 var coldTablesFragment string
 
-// ColdCTE renders the cold-table CTEs (cold_target … cold_rel) reading the
-// schema, table and writes arrays from $first, $first+1 and $first+2.
+// The schema, table and writes arrays are read from $first, $first+1 and $first+2.
 func ColdCTE(first int) string {
 	return strings.NewReplacer(
 		"$SCHEMAS", "$"+strconv.Itoa(first),

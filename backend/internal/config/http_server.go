@@ -15,12 +15,9 @@ const (
 	maxHTTPServerTimeout = 10 * time.Minute
 )
 
-// HTTPServerConfig bounds the API server's socket reads and writes. ReadTimeout
-// covers only reading the request (headers and body); net/http clears the read
-// deadline before the handler runs. WriteTimeout runs from the end of the headers
-// to the end of the response, so a long page (a bloated pg_stat_statements) needs
-// it raised. Neither cancels the handler: the request context is cancelled only
-// when the client closes the connection.
+// ReadTimeout covers only reading the request; net/http clears the read deadline
+// before the handler runs. WriteTimeout runs from the end of the headers to the
+// end of the response, so a long page needs it raised. Neither cancels the handler.
 type HTTPServerConfig struct {
 	ReadTimeout       time.Duration `mapstructure:"read_timeout"`
 	ReadHeaderTimeout time.Duration `mapstructure:"read_header_timeout"`
@@ -68,8 +65,7 @@ func (c HTTPServerConfig) Validate() error {
 	return nil
 }
 
-// WriteCutsRead reports a write deadline shorter than the read deadline: a body
-// that read_timeout still accepts can use up the time left to write the response.
+// A body that read_timeout still accepts can use up the time left to write the response.
 func (c HTTPServerConfig) WriteCutsRead() bool {
 	return c.WriteTimeout < c.ReadTimeout
 }

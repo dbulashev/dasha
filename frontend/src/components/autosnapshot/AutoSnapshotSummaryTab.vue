@@ -14,7 +14,7 @@ ChartJS.register(ArcElement, Tooltip, Legend)
 const { t } = useI18n()
 const { onError } = useViewError()
 
-// Global, no cluster context — load once on mount (matches the clusters tab).
+// Global, no cluster context: loaded once.
 const items = ref<ClusterSnapshotSummary[]>([])
 const loading = ref(false)
 const loaded = ref(false)
@@ -46,7 +46,7 @@ const headers = computed(() => [
 
 const totalSnapshots = computed(() => items.value.reduce((s, c) => s + c.Snapshots, 0))
 
-// Deterministic HSL color per cluster name (stable slice colors across reloads).
+// Derived from the name so slice colors are stable across reloads.
 function colorForCluster(name: string): string {
   let hash = 0
   for (let i = 0; i < name.length; i++) {
@@ -103,12 +103,7 @@ const chartOptions = computed(() => ({
       <v-card-text>
         <v-row align="start">
           <v-col cols="12" md="8">
-            <v-data-table
-              :headers="headers"
-              :items="items"
-              :loading="loading"
-              density="compact"
-            >
+            <v-data-table :headers="headers" :items="items" :loading="loading" density="compact">
               <template #item.ActivitySpike="{ item }">
                 <span :class="{ 'text-warning font-weight-medium': item.ActivitySpike > 0 }">
                   {{ item.ActivitySpike }}

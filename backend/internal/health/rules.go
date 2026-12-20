@@ -8,13 +8,11 @@ import (
 	"github.com/dbulashev/dasha/internal/schemalint"
 )
 
-// freePctOf converts the consumed ratio this engine measures (0..1) into the
-// percent-of-values-free that the schema-lint thresholds are stated in.
+// Schema-lint thresholds are in percent free; this engine measures the consumed ratio, 0..1.
 func freePctOf(usedRatio float64) float64 {
 	return 100 * (1 - usedRatio)
 }
 
-// severityForLevel maps a schema-lint level onto the score engine's severities.
 func severityForLevel(l schemalint.Level) Severity {
 	switch l {
 	case schemalint.LevelError:
@@ -26,7 +24,6 @@ func severityForLevel(l schemalint.Level) Severity {
 	}
 }
 
-// Severity is the importance of a triggered rule.
 type Severity string
 
 const (
@@ -35,9 +32,7 @@ const (
 	SeverityLow    Severity = "LOW"
 )
 
-// Category is one of the fixed health-score dimensions. Values are the stable
-// wire/DB keys (JSON "category", health_score_weights columns), so renaming one
-// requires a migration; converted to string only at those boundaries.
+// Values are the wire/DB keys (JSON "category", health_score_weights columns): renaming needs a migration.
 type Category string
 
 const (
@@ -51,8 +46,6 @@ const (
 	CategoryLocks         Category = "locks"
 )
 
-// CategoryStrings converts a category slice to plain strings for the wire/DTO
-// boundary, where the generated API types use string.
 func CategoryStrings(cs []Category) []string {
 	out := make([]string, len(cs))
 	for i, c := range cs {
@@ -62,7 +55,6 @@ func CategoryStrings(cs []Category) []string {
 	return out
 }
 
-// severityRank lets us sort severities deterministically (HIGH first).
 func severityRank(s Severity) int {
 	switch s {
 	case SeverityHigh:
@@ -76,12 +68,8 @@ func severityRank(s Severity) int {
 	}
 }
 
-// Hit is the runtime trigger output for one rule.
-//
-// Database is set only by rules that can pin an otherwise instance-wide finding
-// to one database (the session holding the horizon, for instance); everything
-// else leaves it empty and Evaluate fills in the snapshot's database for rules
-// whose metrics are per-database anyway.
+// Database is set only by rules that can pin a finding to one database (the session holding the horizon);
+// see databaseOf for the rest.
 type Hit struct {
 	Severity    Severity
 	MetricValue float64
@@ -89,13 +77,8 @@ type Hit struct {
 	Context     map[string]any
 }
 
-// Rule defines an automatic diagnosis check. The Evaluate function inspects raw
-// metrics and returns a Hit with the resulting severity, or nil when the rule
-// has not triggered.
-//
-// Texts (title, short description, instructions, SQL) are not stored here;
-// they live in the frontend i18n bundle under
-// healthScore.recommendations.<id>.*, keyed by ID.
+// Texts (title, description, instructions, SQL) live in the frontend i18n bundle under
+// healthScore.recommendations.<id>.*.
 type Rule struct {
 	ID           string
 	Category     Category
@@ -105,12 +88,7 @@ type Rule struct {
 	Evaluate func(RawMetrics) *Hit
 }
 
-// Recommendation is one rule's evaluation result, ready to ship over the API.
-//
-// Database names the database the finding belongs to; empty means the finding
-// is instance-wide and no single database owns it. It lets the UI label each
-// recommendation and open the related page against the right database instead
-// of whatever is currently selected.
+// Database is empty for an instance-wide finding.
 type Recommendation struct {
 	RuleID       string         `json:"rule_id"`
 	Category     Category       `json:"category"`
@@ -122,8 +100,7 @@ type Recommendation struct {
 	Advisory     bool           `json:"advisory,omitempty"`
 }
 
-// instanceOnlyCategories lists categories that have no meaning at the
-// per-database drilldown level. Used to filter rules when database != "".
+// Categories that have no meaning at the per-database level; skipped when database != "".
 var instanceOnlyCategories = map[Category]bool{
 	CategoryConnections:   true,
 	CategoryReplication:   true,
@@ -132,23 +109,13 @@ var instanceOnlyCategories = map[Category]bool{
 	CategoryLocks:         true,
 }
 
-// metricsInstanceWideRules lists the rules that sit in a per-database category
-// but whose metric, in a metrics-backed snapshot, is a datasource aggregate over
-// every database (the PromQL catalog wraps them in sum()/max()). Naming
-// RawMetrics.Database for those would point at the one database the catalog
-// snapshot happened to be read from, which has nothing to do with the finding.
-// The same rules read per-database catalog values in snapshot mode and keep
-// their attribution there — hence the RawMetrics.MetricsInstanceWide guard.
-// A rule listed here still keeps its attribution when the datasource did not
-// carry the signal and the value came from the SQL snapshot after all; the
-// caller flags those via RawMetrics.MarkSnapshotBacked.
+// Rules in a per-database category whose metrics-backed value is a datasource aggregate over every database
+// (sum()/max() in the PromQL catalog), so attributing RawMetrics.Database would be wrong.
+// Not applied when RawMetrics.MetricsInstanceWide is false (snapshot mode is per-database) or the rule is in
+// RawMetrics.SnapshotBackedRules (MarkSnapshotBacked).
 //
-// Rules fed by facts overlayCatalogFacts writes back from the SQL snapshot
-// (bloat count, vacuum queue, newpage ratio, relfrozenxid, planner stats) are
-// deliberately absent: those stay per-database in both modes.
-//
-// sequence_exhaustion is absent for a different reason — its SQL fallback is
-// instance-wide too, so it needs the stronger rule below rather than this one.
+// Rules fed by overlayCatalogFacts stay per-database in both modes; sequence_exhaustion is in
+// instanceScopeAggregateRules instead.
 var metricsInstanceWideRules = map[string]bool{
 	"low_cache_hit_ratio":  true, // SigCacheHitRatio
 	"high_max_dead_ratio":  true, // SigMaxDeadRatio
@@ -161,29 +128,17 @@ var metricsInstanceWideRules = map[string]bool{
 	"seq_scan_regression":  true, // SigSeqScanRate vs baseline
 }
 
-// instanceScopeAggregateRules lists the rules whose value covers every database
-// of the instance whenever the evaluation is not database-scoped — in *both*
-// modes, so this outranks metricsInstanceWideRules. The per-database drill-down
-// reads the selected database alone, and there they keep their attribution.
+// Rules whose value covers every database when the evaluation is not database-scoped, in both modes;
+// outranks metricsInstanceWideRules.
 var instanceScopeAggregateRules = map[string]bool{
-	// repository.GetSequenceHeadroom sweeps every pool of the instance and
-	// returns the worst when called without a database, which is what the
-	// instance-scope handler does; the datasource series is a max() as well.
+	// GetSequenceHeadroom sweeps every pool and returns the worst when called without a database;
+	// the datasource series is a max() as well.
 	"sequence_exhaustion": true,
 }
 
-// Evaluate runs all rules against the given metrics and returns triggered
-// recommendations, sorted by severity (HIGH first) and then by rule ID for
-// stable output.
-//
-// If databaseScoped is true, instance-only categories (connections, replication,
-// horizon, wal_checkpoint, locks) are skipped — they have no meaning at the
-// per-database level.
-//
-// When m.InRecovery is true, all maintenance rules are skipped — standbys
-// cannot run autovacuum/ANALYZE, so the metrics reflect the primary state and
-// any action belongs there. Mirrors the maintenance-weight drop in
-// CalculateWithWeights.
+// Sorted by severity (HIGH first), then rule ID.
+// Instance-only categories are skipped when databaseScoped; maintenance rules are skipped when m.InRecovery
+// (standbys cannot vacuum; mirrors the maintenance-weight drop in CalculateWithWeights).
 func Evaluate(m RawMetrics, databaseScoped bool) []Recommendation {
 	out := make([]Recommendation, 0, len(Registry))
 
@@ -224,12 +179,8 @@ func Evaluate(m RawMetrics, databaseScoped bool) []Recommendation {
 	return out
 }
 
-// databaseOf resolves which database a triggered rule belongs to: the one the
-// rule pinned itself (a specific session), otherwise the snapshot's database
-// for rules whose metrics are per-database. Instance-wide categories stay
-// empty — no single database owns them — and so do the rules whose value spans
-// the whole instance, either always (instanceScopeAggregateRules) or because a
-// datasource supplied it (metricsInstanceWideRules).
+// A database pinned by the rule wins. Instance-wide categories and rules whose value spans the instance
+// (instanceScopeAggregateRules, metricsInstanceWideRules) get ""; the rest get the snapshot's database.
 func databaseOf(m RawMetrics, r Rule, hit *Hit, databaseScoped bool) string {
 	if hit.Database != "" {
 		return hit.Database
@@ -250,8 +201,6 @@ func databaseOf(m RawMetrics, r Rule, hit *Hit, databaseScoped bool) string {
 	return m.Database
 }
 
-// Registry is the catalog of all rules, in declaration order.
-// Severity thresholds match the design caterogy table.
 var Registry = []Rule{
 	{
 		ID: "high_connection_ratio", Category: CategoryConnections, RelatedRoute: "/queries",
@@ -280,8 +229,7 @@ var Registry = []Rule{
 	{
 		ID: "idle_in_transaction", Category: CategoryConnections, RelatedRoute: "/queries",
 		Evaluate: func(m RawMetrics) *Hit {
-			// Loose thresholds: on busy OLTP 1 idle in tx >30s is a regular blip,
-			// not a sustained issue. HIGH 10 catches real connection-leak storms.
+			// Loose: on busy OLTP one idle-in-tx >30s is a regular blip; HIGH 10 catches connection-leak storms.
 			sev := severityFor(m.IdleInTransaction, 10, 5, 2)
 			if sev == "" {
 				return nil
@@ -316,9 +264,7 @@ var Registry = []Rule{
 
 			r := m.CacheHitRatio
 
-			// Relaxed thresholds: classic 99/95/90 over-triggers on OLAP
-			// workloads with large sequential scans (cold cache is normal).
-			// OLTP users who want strict scoring can raise the Performance weight.
+			// Relaxed from 99/95/90: those over-trigger on OLAP with large sequential scans.
 			sev := severityForBelow(r, 85, 90, 95)
 			if sev == "" {
 				return nil
@@ -330,8 +276,7 @@ var Registry = []Rule{
 	{
 		ID: "high_max_dead_ratio", Category: CategoryStorage, RelatedRoute: "/tables",
 		Evaluate: func(m RawMetrics) *Hit {
-			// HIGH lowered from 50% to 30%: on OLTP with a working autovacuum
-			// bloat rarely passes 5%, so 30% is already a serious deviation.
+			// On OLTP with a working autovacuum bloat rarely passes 5%, so 30% is serious.
 			sev := severityFor(m.MaxDeadRatio, 30, 20, 10)
 			if sev == "" {
 				return nil
@@ -343,8 +288,7 @@ var Registry = []Rule{
 	{
 		ID: "high_avg_dead_ratio", Category: CategoryStorage, RelatedRoute: "/tables",
 		Evaluate: func(m RawMetrics) *Hit {
-			// MED raised from 10% to 15%: 5-15% average dead ratio is normal
-			// background for active OLTP.
+			// 5-15% average dead ratio is normal background for active OLTP.
 			sev := severityFor(m.AvgDeadRatio, 25, 15, 5)
 			if sev == "" {
 				return nil
@@ -412,10 +356,9 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Thresholds aligned with PG mechanics (see "PostgreSQL Internals" §7.3):
-		// 150M = vacuum_freeze_table_age (aggressive freeze starts here),
-		// 200M = autovacuum_freeze_max_age (emergency autovacuum kicks in),
-		// 1.6B = vacuum_failsafe_age (failsafe mode skips index cleanup).
+		// 150M = vacuum_freeze_table_age (aggressive freeze starts),
+		// 200M = autovacuum_freeze_max_age (emergency autovacuum),
+		// 1.6B = vacuum_failsafe_age (failsafe skips index cleanup).
 		ID: "xid_wraparound_risk", Category: CategoryMaintenance, RelatedRoute: "/maintenance",
 		Evaluate: func(m RawMetrics) *Hit {
 			sev := severityFor(m.MaxXidAge, xidFailsafeAge, xidFreezeMaxAge, xidFreezeTableAge)
@@ -431,10 +374,7 @@ var Registry = []Rule{
 		Evaluate: func(m RawMetrics) *Hit {
 			days := m.MaxOverdueVacuumAgeHours / 24
 
-			// Age of the oldest table actually due for vacuum (the queue). Tables
-			// not over their autovacuum threshold never count, so read-mostly /
-			// static tables no longer false-positive. 7/21/60 days catches real
-			// autovacuum stalls.
+			// Age of the oldest table actually due for vacuum (the queue); tables under their autovacuum threshold never count.
 			sev := severityFor(days, 60, 21, 7)
 			if sev == "" {
 				return nil
@@ -444,8 +384,7 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Tables eligible for autovacuum right now (dead-tuple or insert trigger,
-		// reloption-aware). A deep queue means autovacuum is outpaced.
+		// Tables eligible for autovacuum right now (dead-tuple or insert trigger, reloption-aware).
 		ID: "vacuum_backlog", Category: CategoryMaintenance, RelatedRoute: "/maintenance",
 		Evaluate: func(m RawMetrics) *Hit {
 			sev := severityFor(m.VacuumBacklogTables, 30, 15, 6)
@@ -468,7 +407,6 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Without autovacuum, dead tuples accumulate indefinitely. Critical.
 		ID: "autovacuum_disabled", Category: CategoryMaintenance, RelatedRoute: "/maintenance",
 		Evaluate: func(m RawMetrics) *Hit {
 			if m.AutovacuumEnabled {
@@ -479,7 +417,7 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Without track_counts autovacuum can't decide which tables to clean — even if enabled.
+		// Without track_counts autovacuum can't decide which tables to clean, even if enabled.
 		ID: "track_counts_disabled", Category: CategoryMaintenance, RelatedRoute: "/maintenance",
 		Evaluate: func(m RawMetrics) *Hit {
 			if m.TrackCountsEnabled {
@@ -490,7 +428,6 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Disabled autovacuum on individual tables is suspicious; usually unintentional.
 		ID: "tables_with_autovacuum_off", Category: CategoryMaintenance, RelatedRoute: "/maintenance",
 		Evaluate: func(m RawMetrics) *Hit {
 			if m.TablesWithAutovacuumOff <= 0 {
@@ -501,9 +438,7 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Per-table relfrozenxid age; uses the same thresholds as xid_wraparound_risk
-		// because the underlying PG mechanics are identical. Cold tables are rated by
-		// their own freeze threshold; the worse tier wins.
+		// Same thresholds as xid_wraparound_risk; cold tables are rated by their own freeze threshold, the worse tier wins.
 		ID: "relfrozenxid_age_outlier", Category: CategoryMaintenance, RelatedRoute: "/maintenance",
 		Evaluate: func(m RawMetrics) *Hit {
 			sev := severityFor(m.MaxRelfrozenxidAge, xidFailsafeAge, xidFreezeMaxAge, xidFreezeTableAge)
@@ -538,8 +473,7 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Horizon held by a long-running transaction prevents vacuum from cleaning
-		// dead versions even on healthy tables (see "PostgreSQL Internals" §4.5, §6.2).
+		// A long-running transaction holding the horizon blocks vacuum even on healthy tables.
 		ID: "horizon_lag_xids", Category: CategoryHorizon, RelatedRoute: "/queries",
 		Evaluate: func(m RawMetrics) *Hit {
 			lag := float64(m.HorizonLagXids)
@@ -553,8 +487,7 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Frequent requested checkpoints indicate max_wal_size is too small or a load spike.
-		// Needs minimum sample to avoid noise on freshly-started instances.
+		// Needs a minimum sample (10 checkpoints) to avoid noise on freshly started instances.
 		ID: "requested_checkpoint_ratio", Category: CategoryWalCheckpoint, RelatedRoute: "/maintenance",
 		Evaluate: func(m RawMetrics) *Hit {
 			total := m.TimedCheckpoints + m.RequestedCheckpoints
@@ -564,8 +497,7 @@ var Registry = []Rule{
 
 			ratio := float64(m.RequestedCheckpoints) / float64(total)
 
-			// HIGH lowered from 30% to 20%: 20% of checkpoints being unplanned
-			// already indicates max_wal_size is undersized for current write rate.
+			// 20% unplanned checkpoints already means max_wal_size is undersized.
 			sev := severityFor(ratio, 0.20, 0.10, 0.05)
 			if sev == "" {
 				return nil
@@ -582,8 +514,6 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// track_io_timing exposes per-block IO timings in EXPLAIN ANALYZE
-		// and pg_stat_statements. Recommended on; minimal overhead on modern OS.
 		ID: "track_io_timing_disabled", Category: CategoryPerformance, RelatedRoute: "/settings",
 		Evaluate: func(m RawMetrics) *Hit {
 			if m.TrackIoTimingEnabled {
@@ -594,14 +524,10 @@ var Registry = []Rule{
 		},
 	},
 
-	// === Locks (P2) ===
 	{
-		// Number of backends actively blocked on a heavyweight lock right now.
-		// Snapshot-level — high values indicate active contention.
 		ID: "active_lock_waiters", Category: CategoryLocks, RelatedRoute: "/locks",
 		Evaluate: func(m RawMetrics) *Hit {
-			// LOW lowered to 1: on a healthy DB lock-waiters are 0 almost
-			// always. A single waiter is already worth a heads-up.
+			// A healthy DB almost always has 0 waiters.
 			sev := severityFor(m.ActiveLockWaiters, 10, 3, 1)
 			if sev == "" {
 				return nil
@@ -611,8 +537,6 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Longest time a process has been waiting on a lock. Sustained high
-		// values suggest blocking transactions to investigate via pg_blocking_pids.
 		ID: "longest_lock_wait_seconds", Category: CategoryLocks, RelatedRoute: "/locks",
 		Evaluate: func(m RawMetrics) *Hit {
 			sec := m.LongestLockWaitSeconds
@@ -626,13 +550,10 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// pg_locks rows in `granted = false` state — backends waiting in the queue.
-		// Different from active_lock_waiters: counts each ungranted lock, not just
-		// blocked processes (one process may wait for multiple locks).
+		// Counts each ungranted pg_locks row, not blocked processes (one process may wait for several locks).
 		ID: "ungranted_locks", Category: CategoryLocks, RelatedRoute: "/locks",
 		Evaluate: func(m RawMetrics) *Hit {
-			// Tightened (was 3/10/20): healthy OLTP keeps ungranted = 0 almost
-			// always; even 2 waiting locks is worth surfacing.
+			// Healthy OLTP keeps ungranted = 0 almost always.
 			sev := severityFor(m.UngrantedLocks, 15, 5, 2)
 			if sev == "" {
 				return nil
@@ -642,17 +563,10 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Cumulative deadlocks counter from pg_stat_database since last reset.
-		// Any deadlock is a sign of application-level locking order issues.
-		// Without history we can't compute a rate — context.stats_reset helps
-		// the user interpret the value.
+		// Cumulative counter since the pg_stat_database reset; context.stats_reset helps interpret it.
 		ID: "deadlocks_rate", Category: CategoryLocks, RelatedRoute: "/locks",
 		Evaluate: func(m RawMetrics) *Hit {
-			// Absolute counter since pg_stat_database_reset: without per-day
-			// normalisation any threshold above 0 is uptime-dependent
-			// (fresh clusters look clean, long-running ones look catastrophic).
-			// Surface as LOW only — «есть deadlocks, посмотри логи»; absolute
-			// MED/HIGH gradations would be misleading without history.
+			// Without per-day normalisation any threshold above 0 depends on uptime, so LOW only.
 			if m.DeadlocksTotal <= 0 {
 				return nil
 			}
@@ -661,9 +575,8 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Heavy lock pool saturation: total pg_locks rows vs the configured
-		// capacity (max_locks_per_transaction × max_connections). Approaching
-		// the limit risks "out of shared memory" errors on lock acquisition.
+		// Total pg_locks rows vs max_locks_per_transaction × max_connections; near the limit
+		// lock acquisition fails with "out of shared memory".
 		ID: "lock_pool_saturation", Category: CategoryLocks, RelatedRoute: "/locks",
 		Evaluate: func(m RawMetrics) *Hit {
 			if m.MaxLocksPerTransaction <= 0 || m.MaxConnections <= 0 {
@@ -693,18 +606,13 @@ var Registry = []Rule{
 		},
 	},
 
-	// === Minor (P3) ===
 	{
-		// Low HOT-update ratio means most UPDATEs allocate new tuples that
-		// require updating all indexes — leading to index bloat and extra
-		// dead versions. Healthy OLTP usually keeps HOT ratio above 0.8.
-		// Inverted severity: lower ratio = worse.
+		// Healthy OLTP usually keeps the HOT ratio above 0.8.
 		ID: "low_hot_update_ratio", Category: CategoryStorage, RelatedRoute: "/tables",
 		Evaluate: func(m RawMetrics) *Hit {
 			r := m.HotUpdateRatio
 
-			// HIGH raised from <30% to <50%: below half-HOT means most UPDATEs
-			// allocate fresh tuples and update every index — significant bloat.
+			// Below half-HOT most UPDATEs allocate fresh tuples and update every index.
 			sev := severityForBelow(r, 0.50, 0.65, 0.80)
 			if sev == "" {
 				return nil
@@ -714,9 +622,7 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// HOT-chain ruptures: an UPDATE could not stay on the same page so a
-		// new tuple was put elsewhere. Only meaningful on PG 16+; the
-		// 170000/ template returns 0 on older versions and the rule stays silent.
+		// Only meaningful on PG 16+; the 170000/ template returns 0 on older versions, so the rule stays silent.
 		ID: "high_newpage_update_ratio", Category: CategoryStorage, RelatedRoute: "/tables",
 		Evaluate: func(m RawMetrics) *Hit {
 			r := m.NewpageUpdateRatio
@@ -730,8 +636,6 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Tables that significantly diverged from their last ANALYZE — the
-		// planner is making decisions on stale statistics.
 		ID: "stale_planner_stats", Category: CategoryMaintenance, RelatedRoute: "/maintenance",
 		Evaluate: func(m RawMetrics) *Hit {
 			sev := severityFor(m.StalePlannerStatsTables, 10, 5, 3)
@@ -743,8 +647,7 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// wal_level=minimal forbids streaming replication. If replicas are
-		// actually connected, the configuration is internally inconsistent.
+		// wal_level=minimal forbids streaming replication.
 		ID: "wal_level_minimal_with_replicas", Category: CategoryWalCheckpoint, RelatedRoute: "/replication",
 		Evaluate: func(m RawMetrics) *Hit {
 			if m.WalLevel != "minimal" || m.ReplicaCount == 0 {
@@ -759,7 +662,6 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// wal_level=logical without any active logical slot is wasted overhead.
 		// Skipped on managed platforms where wal_level is not user-configurable.
 		ID: "wal_level_logical_without_publications", Category: CategoryWalCheckpoint, RelatedRoute: "/replication",
 		Evaluate: func(m RawMetrics) *Hit {
@@ -773,7 +675,6 @@ var Registry = []Rule{
 
 	// === Metrics-backed only (host/pooler saturation, data integrity) ===
 	{
-		// Data-page checksum failures: corruption surfaced by the storage layer.
 		// Any non-zero rate is critical and also drives the score floor.
 		ID: "checksum_failures", Category: CategoryStorage, RelatedRoute: "/home",
 		Evaluate: func(m RawMetrics) *Hit {
@@ -785,8 +686,7 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Host CPU saturation: 15-min load average relative to the vCPU count.
-		// > 1 means the run queue exceeds the cores; sustained values hurt latency.
+		// 15-min load average per vCPU; > 1 means the run queue exceeds the cores.
 		ID: "host_cpu_saturation", Category: CategoryConnections, RelatedRoute: "/queries",
 		Evaluate: func(m RawMetrics) *Hit {
 			if m.NumVCPU <= 0 {
@@ -804,8 +704,6 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Connection pooler saturation: server-side connections vs pool capacity.
-		// Approaching the limit queues clients and adds latency.
 		ID: "pooler_saturation", Category: CategoryConnections, RelatedRoute: "/connections",
 		Evaluate: func(m RawMetrics) *Hit {
 			if m.PoolerPoolSize <= 0 {
@@ -823,18 +721,12 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Sequence / ID-space exhaustion: a sequence approaching its type limit
-		// (e.g. int4 PK). Overflow stops writes — plan a migration to bigint.
-		// Rule-only by design; the critical floor handles the near-overflow case.
-		// Fed either by the metrics datasource or by the schema-lint report, so
-		// the rule fires in both scoring modes.
+		// Rule-only: the critical floor handles near-overflow. Fed by the metrics datasource or the schema-lint
+		// report, so it fires in both scoring modes.
 		ID: "sequence_exhaustion", Category: CategoryStorage, RelatedRoute: "/schema-lint",
 		Evaluate: func(m RawMetrics) *Hit {
-			// Severity comes from the schema-lint classifier itself rather than
-			// from restated numbers, so both sides share the thresholds and the
-			// boundaries. They can still differ by one step: the page raises the
-			// level for a sequence owned by an int4 column, and the ratio here
-			// carries no column type to raise on.
+			// Severity comes from the schema-lint classifier so both share thresholds. It can differ by one step:
+			// the page raises the level for an int4-owned sequence, the ratio here has no column type.
 			level, found := schemalint.LevelForFreePct(freePctOf(m.SequenceExhaustionMax), m.SequenceThresholds)
 			if !found {
 				return nil
@@ -844,8 +736,7 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Query latency regressed above its seasonal baseline (metrics-only).
-		// Workload-agnostic: compares to this instance's own usual latency.
+		// Metrics-only; compared to this instance's own seasonal baseline.
 		ID: "latency_regression", Category: CategoryPerformance, RelatedRoute: "/queries",
 		Evaluate: func(m RawMetrics) *Hit {
 			sev := severityFor(m.LatencyRegressionRatio, 6, 3, 1.5)
@@ -857,9 +748,7 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Sequential-scan activity regressed above its seasonal baseline
-		// (metrics-only). A rise in tuples read by seq scans signals indexes
-		// going unused or stale planner stats — run ANALYZE / review indexes.
+		// Metrics-only; a rise in tuples read by seq scans signals unused indexes or stale planner stats.
 		ID: "seq_scan_regression", Category: CategoryPerformance, RelatedRoute: "/indexes-usage",
 		Evaluate: func(m RawMetrics) *Hit {
 			sev := severityFor(m.SeqScanRegressionRatio, 6, 3, 1.5)
@@ -871,8 +760,7 @@ var Registry = []Rule{
 		},
 	},
 	{
-		// Host disk almost full (metrics-only). Free space running low risks
-		// write failures; >=90% also drives the critical floor.
+		// Metrics-only; >=90% also drives the critical floor.
 		ID: "host_disk_space", Category: CategoryStorage, RelatedRoute: "/tables",
 		Evaluate: func(m RawMetrics) *Hit {
 			sev := severityFor(m.DiskUsedRatio, diskUsedCritical, 0.80, 0.70)
@@ -885,8 +773,7 @@ var Registry = []Rule{
 	},
 }
 
-// severityFor ladders a metric against descending High/Med/Low thresholds
-// (higher value = worse), returning "" when it is below all of them.
+// Thresholds descend (higher value = worse); "" when below all of them.
 func severityFor[T cmp.Ordered](v, high, med, low T) Severity {
 	switch {
 	case v >= high:
@@ -900,8 +787,7 @@ func severityFor[T cmp.Ordered](v, high, med, low T) Severity {
 	}
 }
 
-// severityForBelow is severityFor for inverted metrics (lower value = worse):
-// HIGH below `high`, then MEDIUM/LOW. Thresholds ascend (high < med < low).
+// Thresholds ascend (high < med < low); lower value = worse.
 func severityForBelow[T cmp.Ordered](v, high, med, low T) Severity {
 	switch {
 	case v < high:

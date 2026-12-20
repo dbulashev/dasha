@@ -10,9 +10,8 @@ import (
 	"github.com/dbulashev/dasha/internal/metrics"
 )
 
-// snapshotFixture is the SQL snapshot of one database, deliberately unhealthy
-// on every field the datasource might not carry — so a value silently left at
-// ToRawMetrics' healthy seed is visible as such in the assertions.
+// Unhealthy on every field, so a value left at ToRawMetrics' healthy seed shows
+// up in the assertions.
 func snapshotFixture() *dto.HealthScoreMetrics {
 	return &dto.HealthScoreMetrics{
 		Database:             "app_db",
@@ -38,11 +37,7 @@ func snapshotFixture() *dto.HealthScoreMetrics {
 }
 
 func TestOverlaySignalGaps_FillsOnlyAbsentSignals(t *testing.T) {
-	// A datasource whose postgres-role selector matches nothing: only the two
-	// connection signals arrive. Everything else keeps ToRawMetrics' healthy
-	// seeds (100% cache hit, zero dead ratio) unless the snapshot fills it —
-	// which is the whole point, since matched > 0 means the degraded flag never
-	// trips and the gap would otherwise score green.
+	// postgres-role selector matches nothing: only connection signals arrive.
 	sig := metrics.NewSignals(time.Now())
 	sig.Set(metrics.SigTotalConns, 5)
 	sig.Set(metrics.SigMaxConns, 200)
@@ -56,7 +51,6 @@ func TestOverlaySignalGaps_FillsOnlyAbsentSignals(t *testing.T) {
 
 	overlaySignalGaps(&raw, m, sig)
 
-	// Present signals win — the datasource value is the live one.
 	if raw.TotalConnections != 5 {
 		t.Errorf("TotalConnections: datasource value must survive, got %d", raw.TotalConnections)
 	}
@@ -65,7 +59,6 @@ func TestOverlaySignalGaps_FillsOnlyAbsentSignals(t *testing.T) {
 		t.Errorf("MaxConnections: datasource value must survive, got %d", raw.MaxConnections)
 	}
 
-	// Absent signals fall back to the snapshot.
 	checks := []struct {
 		name string
 		got  any
@@ -93,9 +86,7 @@ func TestOverlaySignalGaps_FillsOnlyAbsentSignals(t *testing.T) {
 }
 
 func TestOverlaySignalGaps_MarksBackfilledRulesSnapshotBacked(t *testing.T) {
-	// The five instance-wide rules keep their database attribution only when
-	// flagged, so the flag has to track the backfill exactly: set for the
-	// signals that were missing, clear for the one that arrived.
+	// Instance-wide rules keep the database name only when flagged.
 	sig := metrics.NewSignals(time.Now())
 	sig.Set(metrics.SigCacheHitRatio, 99)
 
@@ -123,9 +114,6 @@ func TestOverlaySignalGaps_MarksBackfilledRulesSnapshotBacked(t *testing.T) {
 }
 
 func TestOverlaySignalGaps_ReplicationIsAllOrNothing(t *testing.T) {
-	// ToRawMetrics infers ReplicaCount from either lag signal, so taking the
-	// snapshot's replication block whenever one of the two is missing would
-	// overwrite a live reading with a stale one.
 	t.Run("one lag signal present keeps the datasource view", func(t *testing.T) {
 		sig := metrics.NewSignals(time.Now())
 		sig.Set(metrics.SigReplLagBytes, 1_000)

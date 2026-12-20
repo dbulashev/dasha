@@ -186,9 +186,8 @@ func (p *PgxPool) getSettingsAnalyze(ctx context.Context, serverVersion int, poo
 	return ret, nil
 }
 
-// GetPlanLogSettings reads the settings that decide whether plans reach the log
-// at all. auto_explain registers its own settings only while it is loaded, so
-// their absence is the answer to whether it is.
+// auto_explain registers its settings only while it is loaded, so their absence
+// means it is not.
 func (p *PgxPool) GetPlanLogSettings(ctx context.Context, clusterName, instanceName string) (map[string]string, error) {
 	pool, err := p.getPoolByClusterNameAndInstance(ctx, clusterName, instanceName, "")
 	if err != nil {

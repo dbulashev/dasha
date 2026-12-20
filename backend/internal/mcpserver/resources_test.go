@@ -71,8 +71,6 @@ func TestTextsFor_FallbackAndCompleteness(t *testing.T) {
 			t.Errorf("textsFor(%q) returned the wrong set", lang)
 		}
 
-		// Every text of every language must be present and reference the
-		// knowledge base where the playbook relies on it.
 		for name, s := range map[string]string{
 			"instructions": got.instructions,
 			"diagnose":     got.diagnose,

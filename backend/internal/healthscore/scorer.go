@@ -23,7 +23,6 @@ const (
 	SourceNone     Source = "none"
 )
 
-// ClusterContext holds the per-cluster inputs of a score.
 type ClusterContext struct {
 	Weights         health.Weights
 	WalLevelManaged bool
@@ -33,19 +32,17 @@ type InstanceScore struct {
 	Result          health.Result
 	Source          Source
 	MetricsDegraded bool
-	// Cold is the cold-table set of the database the snapshot was read from.
+	// Of the database the snapshot was read from.
 	Cold           hotobjects.ColdSet
 	ColdWindowDays int
 }
 
-// MetricsSource is the part of *metrics.Service the scorer reads.
 type MetricsSource interface {
 	Enabled() bool
 	CurrentRaw(ctx context.Context, cluster, instance string) (health.RawMetrics, metrics.Signals, error)
 }
 
-// Repo is the part of the repository the scorer reads. A missing instance
-// comes back as dto.ErrNotFound.
+// A missing instance comes back as dto.ErrNotFound.
 type Repo interface {
 	Clusters(ctx context.Context) ([]dto.ClusterInfo, error)
 	GetHealthScoreMetrics(ctx context.Context, cluster, instance, database string, cold map[string]dto.ColdArgs) (*dto.HealthScoreMetrics, error)
@@ -59,16 +56,14 @@ type WeightsRecord struct {
 	UpdatedBy string
 }
 
-// WeightsStore keeps per-cluster overrides. GetHealthWeights returns nil, nil
-// when there is none; UpsertHealthWeights expects validated, normalized weights
-// and returns the record as stored.
+// GetHealthWeights returns nil, nil without an override; UpsertHealthWeights
+// expects validated, normalized weights.
 type WeightsStore interface {
 	GetHealthWeights(ctx context.Context, cluster string) (*WeightsRecord, error)
 	UpsertHealthWeights(ctx context.Context, cluster string, w health.Weights, user string) (WeightsRecord, error)
 	DeleteHealthWeights(ctx context.Context, cluster string) error
 }
 
-// Store is what the scorer keeps outside the monitored clusters.
 type Store interface {
 	WeightsStore
 	ColdStore
@@ -104,8 +99,8 @@ type Scorer struct {
 	flights map[inputsKey]*inputsFlight
 }
 
-// NewScorer builds the scorer; a nil store or metrics service disables the
-// weight overrides and cold sets or the metrics path respectively.
+// A nil store disables weight overrides and cold sets; a nil metrics service
+// disables the metrics path.
 func NewScorer(cfg *config.Config, repo Repo, st Store, ms *metrics.Service) *Scorer {
 	s := newScorer(cfg, repo, ms)
 	if st != nil {
@@ -120,9 +115,8 @@ func newScorer(cfg *config.Config, repo Repo, ms MetricsSource) *Scorer {
 	return &Scorer{repo: repo, metrics: ms, cfg: cfg, flights: make(map[inputsKey]*inputsFlight)}
 }
 
-// Score computes the card score. pre, when non-nil, replaces the datasource
-// read for this instance; nil means read it now. A missing instance comes back
-// as dto.ErrNotFound.
+// A non-nil pre replaces the datasource read. A missing instance comes back as
+// dto.ErrNotFound.
 func (s *Scorer) Score(ctx context.Context, t metrics.TargetRef, pre *metrics.RawResult) (InstanceScore, error) {
 	weights, err := s.Weights(ctx, t.Cluster)
 	if err != nil {
@@ -132,7 +126,6 @@ func (s *Scorer) Score(ctx context.Context, t metrics.TargetRef, pre *metrics.Ra
 	return s.ScoreWith(ctx, t, pre, ClusterContext{Weights: weights, WalLevelManaged: s.walLevelManaged(ctx, t.Cluster)})
 }
 
-// ScoreWith is Score with the per-cluster inputs already resolved.
 func (s *Scorer) ScoreWith(ctx context.Context, t metrics.TargetRef, pre *metrics.RawResult, cc ClusterContext) (InstanceScore, error) {
 	var in inputs
 	if pre != nil {
@@ -157,9 +150,8 @@ func (s *Scorer) ScoreWith(ctx context.Context, t metrics.TargetRef, pre *metric
 	}, nil
 }
 
-// Recommendations evaluates the rules at instance scope (database == "") or
-// for one database's drill-down, which always reads the SQL snapshot since the
-// datasource is instance-level.
+// database == "" is instance scope. A database drill-down always reads the SQL
+// snapshot: the datasource is instance-level.
 func (s *Scorer) Recommendations(ctx context.Context, t metrics.TargetRef, database string) ([]health.Recommendation, error) {
 	in := s.coalescedInputs(ctx, t, database)
 
@@ -175,10 +167,8 @@ func (s *Scorer) Recommendations(ctx context.Context, t metrics.TargetRef, datab
 	return health.Evaluate(raw, database != ""), nil
 }
 
-// compose builds the engine input from one read. The metrics raw needs the
-// snapshot overlay: without it zero-valued catalog facts read as "autovacuum
-// off" and similar, so a failed snapshot sinks the metrics path too. matched is
-// the number of signals the datasource carried.
+// The metrics raw needs the snapshot overlay: without it zero-valued catalog
+// facts read as "autovacuum off", so a failed snapshot sinks the metrics path too.
 func (s *Scorer) compose(in inputs, walLevelManaged bool) (raw health.RawMetrics, src Source, matched int, err error) {
 	if in.snapErr != nil {
 		return health.RawMetrics{}, SourceNone, 0, in.snapErr
@@ -206,16 +196,13 @@ func (s *Scorer) compose(in inputs, walLevelManaged bool) (raw health.RawMetrics
 	return raw, src, matched, nil
 }
 
-// Weights returns the weights a score is computed with.
 func (s *Scorer) Weights(ctx context.Context, cluster string) (health.Weights, error) {
 	v, err := s.WeightsView(ctx, cluster)
 
 	return v.Weights, err
 }
 
-// WeightsView returns the per-cluster override, or DefaultWeights when there is
-// no storage or no override. An error means the storage read itself failed; the
-// returned weights are then DefaultWeights.
+// On a storage read error the returned weights are still DefaultWeights.
 func (s *Scorer) WeightsView(ctx context.Context, cluster string) (WeightsView, error) {
 	def := WeightsView{Weights: health.DefaultWeights(), Source: WeightsDefault} //nolint:exhaustruct
 	if s.weights == nil {
@@ -243,9 +230,7 @@ func overrideView(rec WeightsRecord) WeightsView {
 	return v
 }
 
-// SetWeights stores a normalized override. Invalid weights are rejected with
-// ErrInvalidWeights even when there is no storage; valid ones without storage
-// with ErrNoWeightsStore.
+// Invalid weights get ErrInvalidWeights even without storage.
 func (s *Scorer) SetWeights(ctx context.Context, cluster string, w health.Weights, user string) (WeightsView, error) {
 	if err := w.Validate(); err != nil {
 		return WeightsView{}, fmt.Errorf("%w: %w", ErrInvalidWeights, err)
@@ -263,7 +248,6 @@ func (s *Scorer) SetWeights(ctx context.Context, cluster string, w health.Weight
 	return overrideView(rec), nil
 }
 
-// ResetWeights drops the override; without storage there is none to drop.
 func (s *Scorer) ResetWeights(ctx context.Context, cluster string) (WeightsView, error) {
 	if s.weights != nil {
 		if err := s.weights.DeleteHealthWeights(ctx, cluster); err != nil {
@@ -274,7 +258,6 @@ func (s *Scorer) ResetWeights(ctx context.Context, cluster string) (WeightsView,
 	return s.WeightsView(ctx, cluster)
 }
 
-// IsNotFound reports whether err means the instance is not configured.
 func IsNotFound(err error) bool {
 	return errors.Is(err, dto.ErrNotFound)
 }
@@ -294,13 +277,11 @@ func (s *Scorer) walLevelManaged(ctx context.Context, clusterName string) bool {
 	return false
 }
 
-// walLevelFixed reports whether the cluster's provider fixes wal_level (Yandex
-// MDB forces logical), so the wasted-overhead rule must not fire.
+// Yandex MDB forces wal_level=logical, so the wasted-overhead rule must not fire.
 func walLevelFixed(c dto.ClusterInfo) bool {
 	return c.Source == config.SourceYandexMDB
 }
 
-// rawFromSnapshot maps the SQL snapshot onto the score engine's input.
 func rawFromSnapshot(m *dto.HealthScoreMetrics) health.RawMetrics {
 	return health.RawMetrics{
 		InRecovery:                 m.InRecovery,

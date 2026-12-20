@@ -5,12 +5,9 @@ import (
 	"strings"
 )
 
-// The grammar lets a type name precede a string constant only — `timestamptz
-// '2024-01-01'` — and pg_stat_statements normalizes the constant while keeping
-// the type name, leaving `timestamptz $1`, which nothing will parse.
-//
-// The type names are a closed list on purpose: `LIMIT $1`, `LIKE $1` and
-// `AT TIME ZONE $1` have the same shape and must survive untouched.
+// pg_stat_statements turns `timestamptz '2024-01-01'` into `timestamptz $1`, which
+// does not parse: a type name may precede only a string constant.
+// The type list is closed: `LIMIT $1`, `LIKE $1`, `AT TIME ZONE $1` have the same shape.
 var (
 	intervalParam = regexp.MustCompile(`(?i)\binterval(\s*\(\s*\d+\s*\))?\s+(\$\d+)` +
 		`((?:\s+(?:year|month|day|hour|minute|second)\b(?:\s*\(\s*\d+\s*\))?` +
@@ -28,11 +25,8 @@ var (
 		`)(?:\s*\(\s*\d+\s*(?:,\s*\d+\s*)?\))?)\s+(\$\d+)\b`)
 )
 
-// RestoreParamCasts rewrites `timestamptz $1` into `$1::timestamptz` and
-// `interval $1 day` into `CAST($1 AS interval day)`. The cast lands on the
-// parameter, never on a column, so the plan the text describes is unchanged.
-// An unlisted type name is left alone: a missed rewrite parses exactly as well
-// as it does now.
+// `timestamptz $1` becomes `$1::timestamptz`, `interval $1 day` becomes
+// `CAST($1 AS interval day)`. The cast lands on the parameter, so the plan is unchanged.
 func RestoreParamCasts(sql string) string {
 	if !strings.Contains(sql, "$") {
 		return sql

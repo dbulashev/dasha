@@ -14,15 +14,15 @@ const route = useRoute()
 const router = useRouter()
 const { clusterName, hostName, databaseName } = useClusterInfo()
 
-// --- Schema ---
 const selectedSchema = ref(route.query.schema ? String(route.query.schema) : 'public')
 
 const { items: schemas, loading: schemasLoading } = useApiLoader<string[]>(
-  () => getTablesSchemas({
-    cluster_name: clusterName.value!,
-    instance: hostName.value!,
-    database: databaseName.value!,
-  }),
+  () =>
+    getTablesSchemas({
+      cluster_name: clusterName.value!,
+      instance: hostName.value!,
+      database: databaseName.value!,
+    }),
   {
     deps: [clusterName, hostName, databaseName],
     guard: () => !!clusterName.value && !!hostName.value && !!databaseName.value,
@@ -36,28 +36,28 @@ watch(schemas, (val) => {
   }
 })
 
-// --- Table search ---
 const tableSearchInput = ref('')
 const debouncedSearch = useDebouncedRef(tableSearchInput, 300)
 const selectedTable = ref(route.query.table ? String(route.query.table) : '')
 
 const { items: tableOptions, loading: searchLoading } = useApiLoader<string[]>(
-  () => getTablesSearch({
-    cluster_name: clusterName.value!,
-    instance: hostName.value!,
-    database: databaseName.value!,
-    schema: selectedSchema.value,
-    q: debouncedSearch.value,
-    limit: 50,
-  }),
+  () =>
+    getTablesSearch({
+      cluster_name: clusterName.value!,
+      instance: hostName.value!,
+      database: databaseName.value!,
+      schema: selectedSchema.value,
+      q: debouncedSearch.value,
+      limit: 50,
+    }),
   {
     deps: [clusterName, hostName, databaseName, selectedSchema, debouncedSearch],
-    guard: () => !!clusterName.value && !!hostName.value && !!databaseName.value && !!selectedSchema.value,
+    guard: () =>
+      !!clusterName.value && !!hostName.value && !!databaseName.value && !!selectedSchema.value,
     onError: () => {},
   },
 )
 
-// Sync selection → URL
 watch([selectedSchema, selectedTable], () => {
   if (!selectedSchema.value) return
   const { host, db } = route.query
@@ -73,15 +73,16 @@ watch([selectedSchema, selectedTable], () => {
   })
 })
 
-// Sync URL → state
-watch(() => [route.query.schema, route.query.table], () => {
-  const urlSchema = route.query.schema ? String(route.query.schema) : ''
-  const urlTable = route.query.table ? String(route.query.table) : ''
-  if (urlSchema && urlSchema !== selectedSchema.value) selectedSchema.value = urlSchema
-  if (urlTable && urlTable !== selectedTable.value) selectedTable.value = urlTable
-})
+watch(
+  () => [route.query.schema, route.query.table],
+  () => {
+    const urlSchema = route.query.schema ? String(route.query.schema) : ''
+    const urlTable = route.query.table ? String(route.query.table) : ''
+    if (urlSchema && urlSchema !== selectedSchema.value) selectedSchema.value = urlSchema
+    if (urlTable && urlTable !== selectedTable.value) selectedTable.value = urlTable
+  },
+)
 
-// Reset table when schema changes
 watch(selectedSchema, (newSchema, oldSchema) => {
   if (oldSchema && newSchema !== oldSchema) {
     selectedTable.value = ''
@@ -89,7 +90,6 @@ watch(selectedSchema, (newSchema, oldSchema) => {
   }
 })
 
-// Reset to public schema and clear table when cluster changes
 watch(clusterName, (newCluster, oldCluster) => {
   if (oldCluster && newCluster !== oldCluster) {
     selectedSchema.value = 'public'

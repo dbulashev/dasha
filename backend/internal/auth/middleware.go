@@ -29,9 +29,6 @@ func NewAuthMiddleware(
 	}
 }
 
-// resolveAPIKey authenticates the X-API-Key header: static config tokens first
-// (constant-time), then a personal access token via the resolver. Returns nil
-// when the header is absent or matches nothing.
 func resolveAPIKey(r *http.Request, tokens []config.AuthToken, resolver PATResolver, logger *zap.Logger) *UserContext {
 	apiKey := r.Header.Get("X-API-Key")
 	if apiKey == "" {

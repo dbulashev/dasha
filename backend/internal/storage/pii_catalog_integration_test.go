@@ -45,7 +45,6 @@ func countRows(t *testing.T, s *Storage, table string) int {
 	return n
 }
 
-// Criterion 3.
 func TestPIIApply_SameSetIsNotAChange(t *testing.T) {
 	s := newPIITestStorage(t)
 	ctx := t.Context()
@@ -70,7 +69,6 @@ func TestPIIApply_SameSetIsNotAChange(t *testing.T) {
 	assert.True(t, second[piiKey].LastSuccessAt.After(*first[piiKey].LastSuccessAt))
 }
 
-// Criterion 4 (storage half): a new comment replaces the column.
 func TestPIIApply_CommentChange(t *testing.T) {
 	s := newPIITestStorage(t)
 	ctx := t.Context()

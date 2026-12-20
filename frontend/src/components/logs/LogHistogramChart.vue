@@ -25,7 +25,17 @@ const themeStore = useThemeStore()
 // Stack order = severity rank; lowercase keys cover both PostgreSQL (UPPER)
 // and pooler (lower) spellings. Each palette is CVD-validated against the
 // corresponding surface, so the two modes use different steps of the same hues.
-const SEVERITY_ORDER = ['noise', 'debug', 'log', 'info', 'notice', 'warning', 'error', 'fatal', 'panic']
+const SEVERITY_ORDER = [
+  'noise',
+  'debug',
+  'log',
+  'info',
+  'notice',
+  'warning',
+  'error',
+  'fatal',
+  'panic',
+]
 
 const COLORS_LIGHT: Record<string, string> = {
   noise: '#78909C',
@@ -65,8 +75,7 @@ function rank(key: string): number {
   return i === -1 ? SEVERITY_ORDER.length : i
 }
 
-// Severities present in the data, in rank order, keeping the original casing
-// for display (label) and the lowercase key for color/rank lookups.
+// Original casing for display (label), lowercase key for color/rank lookups.
 const presentSeverities = computed(() => {
   const byKey = new Map<string, string>()
   for (const e of props.items) {
@@ -81,8 +90,8 @@ const presentSeverities = computed(() => {
 
 const parsed = computed(() =>
   props.items
-    .map(e => ({ timeMs: Date.parse(e.timestamp), key: (e.severity || '?').toLowerCase() }))
-    .filter(p => Number.isFinite(p.timeMs)),
+    .map((e) => ({ timeMs: Date.parse(e.timestamp), key: (e.severity || '?').toLowerCase() }))
+    .filter((p) => Number.isFinite(p.timeMs)),
 )
 
 function bucketLabel(ms: number, spanMs: number): string {
@@ -93,16 +102,15 @@ function bucketLabel(ms: number, spanMs: number): string {
 const bucketMeta = computed(() => {
   const pts = parsed.value
   if (!pts.length) return null
-  const min = Math.min(...pts.map(p => p.timeMs))
-  const max = Math.max(...pts.map(p => p.timeMs))
+  const min = Math.min(...pts.map((p) => p.timeMs))
+  const max = Math.max(...pts.map((p) => p.timeMs))
   const span = max - min
   const width = Math.max(1000, Math.ceil((span + 1) / MAX_BUCKETS))
   const buckets = Math.max(1, Math.ceil((span + 1) / width))
   return { min, max, span, width, buckets }
 })
 
-// Loaded records bucketed over the time span they actually cover (not the
-// requested from..to), stacked by severity.
+// Buckets cover the span of the loaded records, not the requested from..to.
 const chartData = computed(() => {
   const meta = bucketMeta.value
   if (!meta) return null
@@ -144,7 +152,9 @@ function onBarClick(_evt: unknown, elements: Array<{ index: number }>) {
 // The x axis is a category scale, so after a drag-zoom scale min/max are
 // bucket indices; map them back to time and hand the range to the filters.
 // Emit comes before resetZoom so a reset quirk can't swallow the selection.
-function onDragZoom(ctx: { chart: { scales: { x: { min: unknown; max: unknown } }; resetZoom?: (mode?: string) => void } }) {
+function onDragZoom(ctx: {
+  chart: { scales: { x: { min: unknown; max: unknown } }; resetZoom?: (mode?: string) => void }
+}) {
   const meta = bucketMeta.value
   if (!meta) return
 
@@ -212,9 +222,13 @@ const chartOptions = computed(() => ({
 const coverage = computed(() => {
   const pts = parsed.value
   if (!pts.length) return ''
-  const min = new Date(Math.min(...pts.map(p => p.timeMs))).toISOString()
-  const max = new Date(Math.max(...pts.map(p => p.timeMs))).toISOString()
-  const base = t('logs.chart.coverage', { count: pts.length, from: fmtDateTime(min), to: fmtDateTime(max) })
+  const min = new Date(Math.min(...pts.map((p) => p.timeMs))).toISOString()
+  const max = new Date(Math.max(...pts.map((p) => p.timeMs))).toISOString()
+  const base = t('logs.chart.coverage', {
+    count: pts.length,
+    from: fmtDateTime(min),
+    to: fmtDateTime(max),
+  })
   return `${base} · ${t('logs.chart.zoomHint')}`
 })
 </script>

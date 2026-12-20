@@ -180,8 +180,7 @@ func TestCaptureNotFoundSurvivesWrapping(t *testing.T) {
 	}
 }
 
-// The daemon attributes its error event to the provenance, so it must be known
-// even when the insert fails.
+// The daemon attributes its error event to the provenance.
 func TestCaptureCreateFailureKeepsProvenance(t *testing.T) {
 	t.Parallel()
 

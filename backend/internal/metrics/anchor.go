@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// anchorSpec reads every scrape of one exporter type in a single query; addr
-// pulls the database host (and port, when known) out of a series.
 type anchorSpec struct {
 	query string
 	addr  func(labels map[string]string) (host, port string)
@@ -37,8 +35,7 @@ var anchorSpecs = map[Provider]anchorSpec{
 	},
 }
 
-// anchorKey scopes anchor series to one datasource: each VictoriaMetrics sees
-// only its own scrapes.
+// Each VictoriaMetrics sees only its own scrapes.
 type anchorKey struct {
 	Datasource string
 	Provider   Provider
@@ -50,35 +47,30 @@ type anchorSnap struct {
 	failed  bool
 }
 
-// Anchor cache lifetimes: anchorTTL for scrapes found, anchorErrorTTL for a failed query.
 const (
 	anchorTTL      = time.Minute
 	anchorErrorTTL = 30 * time.Second
 )
 
-// usesAnchor reports whether a provider's scrape is looked up by address: it
-// has an anchor metric and the user kept the fallback selector template.
 func (m *Matcher) usesAnchor(p Provider) bool {
 	_, ok := anchorSpecs[p]
 
 	return ok && m.cfg.Selectors[string(p)] == exporterFallbackSelector
 }
 
-// ErrTargetRebound is returned when a target's datasource binding changed after
-// its datasource was chosen; the next request routes it to the new one.
+// The binding changed after the datasource was chosen; the next request routes
+// the target to the new one.
 var ErrTargetRebound = errors.New("metrics: target moved to another datasource")
 
-// ResolveCtx is Resolve plus the anchor lookup: a role served by a stock
-// exporter gets the instance/job of the one scrape whose address metric names
-// this host. fresh bypasses the anchor cache.
+// Resolve plus the anchor lookup: a role served by a stock exporter gets the
+// instance/job of the one scrape whose address metric names this host.
+// fresh bypasses the anchor cache.
 func (m *Matcher) ResolveCtx(ctx context.Context, c DatasourceClient, cluster, instance string, fresh bool) (ResolvedTarget, error) {
 	return m.resolveOn(ctx, "", c, cluster, instance, fresh)
 }
 
-// resolveOn is ResolveCtx with c being the client of datasource ds. The anchors
-// are cached under ds, so a target now bound elsewhere is refused rather than
-// looked up in, and cached for, the wrong datasource. An empty ds trusts the
-// target's binding.
+// Anchors are cached under ds, so a target now bound elsewhere is refused rather
+// than cached for the wrong datasource. An empty ds trusts the target's binding.
 func (m *Matcher) resolveOn(ctx context.Context, ds string, c DatasourceClient, cluster, instance string, fresh bool) (ResolvedTarget, error) {
 	rt, err := m.Resolve(cluster, instance)
 	if err != nil {
@@ -114,8 +106,7 @@ func (m *Matcher) resolveOn(ctx context.Context, ds string, c DatasourceClient, 
 	return rt, nil
 }
 
-// anchorSamples returns the provider's anchor series. A datasource failure on a
-// non-fresh call is cached; meanwhile the role falls back to its template.
+// A failure on a non-fresh call is cached; meanwhile the role falls back to its template.
 func (m *Matcher) anchorSamples(ctx context.Context, c DatasourceClient, key anchorKey, fresh bool) ([]Sample, bool) {
 	now := m.now()
 
@@ -147,9 +138,6 @@ func (m *Matcher) anchorSamples(ctx context.Context, c DatasourceClient, key anc
 	return samples, true
 }
 
-// scrapeSelector returns `instance="…",job="…"` when exactly one scrape names
-// the target's host, "" otherwise. Several scrapes of one host are told apart by
-// the PostgreSQL port.
 func scrapeSelector(samples []Sample, spec anchorSpec, rt ResolvedTarget) string {
 	type scrape struct{ instance, job string }
 
@@ -185,10 +173,8 @@ func scrapeSelector(samples []Sample, spec anchorSpec, rt ResolvedTarget) string
 	return ""
 }
 
-// hostMatches compares an exporter-reported address with the target's names,
-// case-insensitively. Two FQDNs must be equal; a short name matches the first
-// label of the other side. A Patroni member alias matches by first label. IPs
-// compare as strings.
+// Case-insensitive. Two FQDNs must be equal; a short name matches the first
+// label of the other side, as does a Patroni member alias. IPs compare as strings.
 func hostMatches(host string, rt ResolvedTarget) bool {
 	if host == "" {
 		return false
@@ -218,7 +204,7 @@ func isFQDN(name string) bool {
 	return strings.Contains(name, ".") && net.ParseIP(name) == nil
 }
 
-// roleAssignments lists the roles in diagnostic order.
+// Diagnostic order.
 func roleAssignments(p ProvidersConfig) []roleAssignment {
 	return []roleAssignment{
 		{RoleCore, p.Core},
@@ -227,7 +213,6 @@ func roleAssignments(p ProvidersConfig) []roleAssignment {
 	}
 }
 
-// matchKind names how a role's selector was chosen (see RoleDiagnostic.Match).
 func (m *Matcher) matchKind(p Provider, role Role, rt ResolvedTarget) string {
 	if _, ok := anchorSpecs[p]; !ok {
 		return MatchStatic
@@ -243,7 +228,6 @@ func (m *Matcher) matchKind(p Provider, role Role, rt ResolvedTarget) string {
 	}
 }
 
-// RoleDiagnostic.Match values.
 const (
 	MatchStatic   = "static"
 	MatchExplicit = "explicit"

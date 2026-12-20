@@ -22,29 +22,34 @@ export function hostItems(cluster: Cluster | null | undefined): HostItem[] {
   return items.sort((a, b) => a.title.localeCompare(b.title) || a.value.localeCompare(b.value))
 }
 
-// The host and database a cluster switch lands on. Instance and database order is
-// the backend's, unsorted: the selector has always picked these, and the palette
-// must land on the same place.
+// Backend order, unsorted: the selector picks these, and the palette must land
+// on the same place.
 export function defaultHost(cluster: Cluster | null | undefined): string | null {
-  return cluster?.instances?.find(i => i.host_name)?.host_name ?? null
+  return cluster?.instances?.find((i) => i.host_name)?.host_name ?? null
 }
 
 export function defaultDb(cluster: Cluster | null | undefined): string | null {
   return cluster?.databases?.[0] ?? null
 }
 
-/** Name of the primary cluster, or null when it is unknown or not in the list. */
-export function primaryOf(clusters: Cluster[] | null | undefined, name: string | null | undefined): string | null {
+/** null when the primary is unknown or not in the list. */
+export function primaryOf(
+  clusters: Cluster[] | null | undefined,
+  name: string | null | undefined,
+): string | null {
   if (!name) return null
-  const primary = clusters?.find(c => c.name === name)?.standby_of
+  const primary = clusters?.find((c) => c.name === name)?.standby_of
   if (!primary || primary === name) return null
-  return clusters?.some(c => c.name === primary) ? primary : null
+  return clusters?.some((c) => c.name === primary) ? primary : null
 }
 
-export function standbysOf(clusters: Cluster[] | null | undefined, name: string | null | undefined): string[] {
+export function standbysOf(
+  clusters: Cluster[] | null | undefined,
+  name: string | null | undefined,
+): string[] {
   if (!name) return []
   return (clusters ?? [])
-    .filter(c => c.name && c.name !== name && c.standby_of === name)
-    .map(c => c.name as string)
+    .filter((c) => c.name && c.name !== name && c.standby_of === name)
+    .map((c) => c.name as string)
     .sort()
 }

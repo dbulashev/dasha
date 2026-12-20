@@ -128,8 +128,6 @@ func TestExpiryDays(t *testing.T) {
 		{"viewer keeps a long expiry", "viewer", 3650, 3650},
 		{"viewer keeps a short expiry", "viewer", 7, 7},
 
-		// The "no expiry" case is the one that matters: an unbounded admin token
-		// would otherwise be minted by simply omitting expires_in_days.
 		{"admin no-expiry is capped", "admin", 0, maxAdminExpiresInDays},
 		{"admin over-cap is capped", "admin", 3650, maxAdminExpiresInDays},
 		{"admin at the cap is kept", "admin", 30, 30},

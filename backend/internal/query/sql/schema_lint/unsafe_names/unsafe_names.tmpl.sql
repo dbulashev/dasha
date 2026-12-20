@@ -1,8 +1,5 @@
--- Names that force quoting or collide with keywords. The keyword list is
--- materialized once: an EXISTS over pg_get_keywords() per row re-runs the SRF
--- for every relation. Categories R and T are the ones PostgreSQL refuses
--- unquoted. Upper case is not flagged: it needs quoting too, but naming style
--- is not what this check is about.
+-- Materialized so pg_get_keywords() is not re-run per relation. Categories R and T
+-- are the ones PostgreSQL refuses unquoted. Upper case is not flagged.
 WITH keywords AS MATERIALIZED (
     SELECT word FROM pg_catalog.pg_get_keywords() WHERE catcode IN ('R', 'T')
 )

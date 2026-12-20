@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// timeLayouts are tried in order when the timestamp field is a string.
 var timeLayouts = []string{
 	time.RFC3339Nano,
 	"2006-01-02T15:04:05.999999999",
@@ -17,8 +16,7 @@ var timeLayouts = []string{
 	"2006-01-02 15:04:05.999999999",
 }
 
-// ParseTime reads the timestamp field of a record: a date string, or epoch
-// milliseconds when the store keeps it as a number.
+// Numbers and strings that match no layout are read as epoch milliseconds.
 func ParseTime(v any) (time.Time, error) {
 	switch t := v.(type) {
 	case string:

@@ -1,4 +1,3 @@
--- Relations with no live columns left (every one dropped, or never added).
 SELECT
     n.nspname AS schema_name,
     c.relname AS object_name

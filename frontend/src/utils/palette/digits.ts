@@ -1,7 +1,6 @@
 /**
- * Role of a host as far as the current palette opening knows it. 'primary' and
- * 'replica' are fresh answers only: a role remembered from before (known()) is
- * 'loading' here, because a digit must not lead to a former primary.
+ * 'primary' and 'replica' are fresh answers only: a role remembered from before
+ * (known()) is 'loading' here, so a digit never leads to a former primary.
  */
 export type HostRoleState = 'primary' | 'replica' | 'loading' | 'failed'
 
@@ -10,9 +9,7 @@ export interface HostRole {
   state: HostRoleState
 }
 
-export type DigitProblem =
-  | { reason: 'no-primary' }
-  | { reason: 'many-primaries'; hosts: string[] }
+export type DigitProblem = { reason: 'no-primary' } | { reason: 'many-primaries'; hosts: string[] }
 
 export type DigitAssignment =
   | { status: 'pending' }
@@ -27,12 +24,12 @@ export function assignDigits(hosts: readonly HostRole[]): DigitAssignment {
   if (hosts.length === 1) {
     return { status: 'ready', digits: new Map([[PRIMARY_DIGIT, hosts[0]!.host]]), problem: null }
   }
-  if (hosts.some(h => h.state === 'loading')) return { status: 'pending' }
+  if (hosts.some((h) => h.state === 'loading')) return { status: 'pending' }
 
   const digits = new Map<number, string>()
   let problem: DigitProblem | null = null
 
-  const primaries = hosts.filter(h => h.state === 'primary').map(h => h.host)
+  const primaries = hosts.filter((h) => h.state === 'primary').map((h) => h.host)
   if (primaries.length === 1) digits.set(PRIMARY_DIGIT, primaries[0]!)
   else if (primaries.length === 0) problem = { reason: 'no-primary' }
   // Picking one of several primaries at random is worse than not jumping at all.
@@ -47,7 +44,6 @@ export function assignDigits(hosts: readonly HostRole[]): DigitAssignment {
   return { status: 'ready', digits, problem }
 }
 
-/** Host behind a digit, or why there is none. */
 export function hostForDigit(
   assignment: DigitAssignment,
   digit: number,

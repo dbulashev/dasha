@@ -15,8 +15,7 @@ import (
 
 var glueIndexRe = regexp.MustCompile(`"dasha_q", "(\d+)"`)
 
-// fakeVM answers every glued term of an instant query with one sample and range
-// queries with no series; down makes it fail every request with 503.
+// Range queries get no series; down fails every request with 503.
 func fakeVM(t *testing.T, down bool) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 
@@ -56,8 +55,6 @@ func fakeVM(t *testing.T, down bool) (*httptest.Server, *atomic.Int32) {
 	return srv, &calls
 }
 
-// Card on two datasources: the failed one only sends its own instance to the
-// snapshot.
 func TestScore_FailedDatasourceAffectsOnlyItsInstance(t *testing.T) {
 	prod, _ := fakeVM(t, false)
 	dc, dcCalls := fakeVM(t, true)

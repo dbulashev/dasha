@@ -9,7 +9,6 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/source"
 )
 
-// testDatabase is the database planRecords logs its plans from.
 const testDatabase = "shop"
 
 func evidenceConfig() config.LogInsightsConfig {
@@ -61,8 +60,6 @@ func TestPlansForQueryIDsKeepsEveryRequestedStatement(t *testing.T) {
 	}
 }
 
-// Off by default: the index advisor report has to build exactly as it does on a
-// cluster with no log source.
 func TestPlansForQueryIDsDisabledByDefault(t *testing.T) {
 	t.Parallel()
 
@@ -92,8 +89,6 @@ func TestPlansForQueryIDsDisabledWithInsights(t *testing.T) {
 	}
 }
 
-// No identifiers, no scan: a report whose candidates carry none must not spend a
-// read of a foreign log store on it.
 func TestPlansForQueryIDsWithoutIDsDoesNotScan(t *testing.T) {
 	t.Parallel()
 
@@ -115,8 +110,7 @@ func TestPlansForQueryIDsWithoutIDsDoesNotScan(t *testing.T) {
 	}
 }
 
-// Without the query_id role every record fails the match, and the scan would
-// spend a whole window to answer nothing.
+// Without the query_id role every record fails the match.
 func TestPlansForQueryIDsWithoutQueryIDRole(t *testing.T) {
 	t.Parallel()
 
@@ -150,9 +144,8 @@ func TestPlansForQueryIDsUnknownCluster(t *testing.T) {
 	}
 }
 
-// The window held plans, only none of the statement asked for. That is a
-// negative answer about the statement; a window auto_explain never wrote to is
-// not, and PlanRecords is what tells the two apart.
+// Plans in the window but none of the statement is a negative answer; an empty
+// window is not, and PlanRecords tells them apart.
 func TestPlansForQueryIDsCountsEveryPlanRecord(t *testing.T) {
 	t.Parallel()
 
@@ -174,8 +167,7 @@ func TestPlansForQueryIDsCountsEveryPlanRecord(t *testing.T) {
 	}
 }
 
-// planRecordsInDatabases logs one statement from two databases under the same
-// identifier, the way a database cloned from a template repeats it.
+// One ID in two databases, as with a database cloned from a template.
 func planRecordsInDatabases() []source.Record {
 	recs := []source.Record{record(0, insightsPlan), record(1, insightsPlan)}
 
@@ -190,8 +182,7 @@ func planRecordsInDatabases() []source.Record {
 	return recs
 }
 
-// The plans of another database answer for its own indexes, and folding them in
-// would credit a candidate with scans its database never ran.
+// Plans of another database would credit a candidate with scans it never ran.
 func TestPlansForQueryIDsKeepsOnlyTheRequestedDatabase(t *testing.T) {
 	t.Parallel()
 
@@ -214,8 +205,6 @@ func TestPlansForQueryIDsKeepsOnlyTheRequestedDatabase(t *testing.T) {
 	}
 }
 
-// Without the database role no record can be scoped, and the report is better
-// off saying the plans were never read.
 func TestPlansForQueryIDsWithoutDatabaseRole(t *testing.T) {
 	t.Parallel()
 

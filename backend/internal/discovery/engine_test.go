@@ -117,7 +117,6 @@ func TestDiscoverKeepsPreviousStateOnError(t *testing.T) {
 
 	engine.discover(t.Context(), "folder_a", provider)
 
-	// A failed cycle must not wipe what the source published before.
 	provider.err = errors.New("api unavailable")
 	engine.discover(t.Context(), "folder_a", provider)
 

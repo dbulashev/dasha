@@ -90,7 +90,6 @@ func (s *Handlers) GetQueriesRunning(
 		minDuration = *req.Params.MinDuration
 	}
 
-	// Filter by query text (ILIKE / NOT ILIKE) and by exact usename. Empty values disable the filter.
 	var queryFilter *string
 	if req.Params.QueryFilter != nil && *req.Params.QueryFilter != "" {
 		queryFilter = req.Params.QueryFilter
@@ -253,8 +252,8 @@ func (s *Handlers) GetQueriesTop10Chart(
 	return ret, nil
 }
 
-// parseQueryID: an unparseable id is treated as absent, since it only widens the
-// report and a 400 would break a link for no gain.
+// An unparseable id is treated as absent: it only widens the report, and a 400
+// would break a link.
 func parseQueryID(raw *string) *int64 {
 	if raw == nil || *raw == "" {
 		return nil

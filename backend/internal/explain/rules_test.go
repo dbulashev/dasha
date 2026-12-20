@@ -273,8 +273,6 @@ func TestSortEstimateSpill_FallsBackToPlanSettings(t *testing.T) {
 		t.Errorf("the finding quotes the setting the plan printed: %+v", f.Params)
 	}
 
-	// The caller knows the instance default; the plan printed the value its own
-	// session ran with, and that is the threshold the sort actually met.
 	instance := int64(1 << 20)
 
 	findings, _ = Evaluate(&p, Context{WorkMemKB: &instance})

@@ -15,14 +15,7 @@ import (
 	"github.com/dbulashev/dasha/internal/telemetry"
 )
 
-// processIOSnapshots runs one pg_stat_io sweep: every cluster×host whose cron
-// schedule has fired since its last capture gets a fresh raw cumulative slice,
-// and a pg_stat_lock one beside it. Both follow the pg_stat_io schedule.
-// Runs on the leader inside the daemon loop.
-//
-// Unlike hot-objects there is no anchor to seed: the previous snapshot is the
-// baseline, so the very first capture is already a full point of the series —
-// it simply has nothing before it to measure against.
+// The pg_stat_lock capture follows the pg_stat_io schedule.
 func (d *Daemon) processIOSnapshots(ctx context.Context, cfg Config) {
 	if !cfg.IOEnabled {
 		return
@@ -70,10 +63,8 @@ func (d *Daemon) processIOSnapshots(ctx context.Context, cfg Config) {
 	}
 }
 
-// takeIOSnapshotSafe bounds one capture with the per-host budget and recovers
-// panics, mirroring processClusterSafe. It reports false only when the host
-// could not be reached, so the pg_stat_lock capture does not wait out a second
-// timeout on it.
+// reachable is false only when the host could not be reached, so the
+// pg_stat_lock capture does not wait out a second timeout.
 func (d *Daemon) takeIOSnapshotSafe(ctx context.Context, cl config.Cluster, host string) (reachable bool) {
 	reachable = true
 
@@ -97,8 +88,7 @@ func (d *Daemon) takeIOSnapshotSafe(ctx context.Context, cl config.Cluster, host
 func (d *Daemon) takeIOSnapshot(ctx context.Context, clusterName, host string) (reachable bool) {
 	snap, err := d.repo.GetIOSample(ctx, clusterName, host)
 
-	// A host older than PG 16 has no pg_stat_io: a deployment fact, not a
-	// failure, so it stays out of the warning stream every tick.
+	// Hosts below PG 16 have no pg_stat_io; not a failure, so no warning every tick.
 	if errors.Is(err, statio.ErrUnsupportedVersion) {
 		d.logger.Debug("io: host has no pg_stat_io, skipping",
 			zap.String("cluster", clusterName), zap.String("host", host))
@@ -107,8 +97,6 @@ func (d *Daemon) takeIOSnapshot(ctx context.Context, clusterName, host string) (
 	}
 
 	if err != nil {
-		// Series are per host, so an unreachable host costs only its own
-		// interval — the neighbours keep theirs.
 		d.logger.Warn("io: sample failed",
 			zap.String("cluster", clusterName), zap.String("host", host), zap.Error(err))
 		snapshotFailed(clusterName, snapshotIO)
@@ -134,18 +122,15 @@ func (d *Daemon) takeIOSnapshot(ctx context.Context, clusterName, host string) (
 	return true
 }
 
-// hostUnreachable tells a failed connection or a spent host budget from a
-// failed query on a live host. A child deadline alone (a busy pool, a slow
-// query) does not count: a dead host fails the shorter connect timeout first.
+// A child deadline alone (busy pool, slow query) does not count: a dead host
+// fails the shorter connect timeout first.
 func hostUnreachable(ctx context.Context, err error) bool {
 	var connErr *pgconn.ConnectError
 
 	return errors.As(err, &connErr) || ctx.Err() != nil
 }
 
-// takeLockSnapshotSafe has its own budget and recover, so a pg_stat_lock
-// failure never costs the pg_stat_io capture of the same tick, nor the reverse
-// unless the host is down altogether.
+// Own budget and recover, so a pg_stat_lock failure does not cost the pg_stat_io capture.
 func (d *Daemon) takeLockSnapshotSafe(ctx context.Context, cl config.Cluster, host string) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -198,9 +183,7 @@ func (d *Daemon) takeLockSnapshot(ctx context.Context, clusterName, host string)
 		zap.Int("rows", len(snap.Rows)))
 }
 
-// maybeRunIORetention drops pg_stat_io and pg_stat_lock partitions older than
-// cfg.IORetentionDays. Age-based and independent from both the size-based pgss
-// retention and the hot-objects one; runs at most once per retentionInterval.
+// Age-based, independent from the pgss and hot-objects retention.
 func (d *Daemon) maybeRunIORetention(ctx context.Context, cfg Config) {
 	if cfg.IORetentionDays <= 0 {
 		return

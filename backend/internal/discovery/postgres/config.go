@@ -21,22 +21,19 @@ var (
 	errEmptyHost     = errors.New("hosts contains an empty entry")
 )
 
-// Config holds the settings of one `type: postgres` discovery entry.
 type Config struct {
 	Hosts           []string `mapstructure:"hosts"`
 	Port            string   `mapstructure:"port"`
 	User            string   `mapstructure:"user"`
 	Password        string   `mapstructure:"password"`
 	PasswordFromEnv string   `mapstructure:"password_from_env"`
-	// BootstrapDB is the database the discovery query connects to; it need not
-	// be one of the databases Dasha ends up monitoring.
+	// The discovery query connects here; it need not be a monitored database.
 	BootstrapDB     string        `mapstructure:"bootstrap_db"`
 	RefreshInterval time.Duration `mapstructure:"refresh_interval"` // bare number: minutes
 	Db              *string       `mapstructure:"db"`
 	ExcludeDb       *string       `mapstructure:"exclude_db"`
 }
 
-// withDefaults fills unset fields and resolves the password from the environment.
 func (c Config) withDefaults() Config {
 	if c.Port == "" {
 		c.Port = defaultPort

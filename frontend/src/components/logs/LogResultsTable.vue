@@ -30,8 +30,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-// Log entries have no natural unique id; add a synthetic index so the data
-// table can track row expansion correctly.
+// No natural unique id: the synthetic index lets the table track row expansion.
 const rows = computed(() => props.items.map((it, i) => ({ ...it, __index: i })))
 
 const headers = computed(() => {
@@ -43,8 +42,7 @@ const headers = computed(() => {
       { title: t('logs.col.text'), key: 'text' },
     ]
   }
-  // Host, database and user live in the expanded row (fields), so the message
-  // column gets the remaining width instead of being squeezed into a narrow cell.
+  // Host, database and user live in the expanded row, leaving width for the message.
   return [
     { title: t('logs.col.time'), key: 'timestamp', width: 180 },
     { title: t('logs.col.severity'), key: 'severity', width: 96 },
@@ -68,26 +66,22 @@ function escapeRegExp(s: string): string {
 // Main-row message is truncated; the full text stays in the expanded row.
 const MAX_TEXT_LEN = 140
 
-// highlightText truncates to MAX_TEXT_LEN (appending an ellipsis when longer),
-// escapes the text, then wraps case-insensitive matches of the search terms in
-// <mark>. A single alternation pass keeps one term from matching inside the
-// markup another term inserted. Safe to render via v-html because the input is
-// already HTML-escaped.
+// A single alternation pass keeps one term from matching inside the markup
+// another term inserted. Safe for v-html because the input is HTML-escaped.
 function highlightText(text: string | undefined): string {
   const raw = text ?? ''
   const truncated = raw.length > MAX_TEXT_LEN
   const safe = escapeHtml(truncated ? raw.slice(0, MAX_TEXT_LEN) : raw)
-  const needles = props.messages.map(m => m.trim()).filter(Boolean)
+  const needles = props.messages.map((m) => m.trim()).filter(Boolean)
   const html = needles.length
     ? safe.replace(
-        new RegExp(needles.map(n => escapeRegExp(escapeHtml(n))).join('|'), 'gi'),
+        new RegExp(needles.map((n) => escapeRegExp(escapeHtml(n))).join('|'), 'gi'),
         (m) => `<mark>${m}</mark>`,
       )
     : safe
   return truncated ? html + '…' : html
 }
 
-// Field-map keys that drill into a search filter on click.
 const DRILL_KEYS: Record<string, 'user' | 'database' | 'host' | 'queryId'> = {
   user_name: 'user',
   user: 'user',
@@ -100,8 +94,7 @@ const DRILL_KEYS: Record<string, 'user' | 'database' | 'host' | 'queryId'> = {
 // SQL-bearing keys get their own highlighted blocks instead of inline pairs.
 const SQL_FIELD_KEYS = ['query', 'internal_query']
 
-// Fields shown in the expanded row, excluding empties and zero-valued ids
-// (query_id=0 and friends carry no information), sorted by key.
+// Empties and zero-valued ids (query_id=0 and friends) carry no information.
 function fieldRows(item: LogEntry): Array<[string, string]> {
   const f = item.fields ?? {}
   return Object.entries(f)
@@ -111,7 +104,7 @@ function fieldRows(item: LogEntry): Array<[string, string]> {
 
 function sqlRows(item: LogEntry): Array<[string, string]> {
   const f = item.fields ?? {}
-  return SQL_FIELD_KEYS.filter(k => f[k]).map(k => [k, f[k]] as [string, string])
+  return SQL_FIELD_KEYS.filter((k) => f[k]).map((k) => [k, f[k]] as [string, string])
 }
 
 // An auto_explain record is "duration: <ms> ms  plan:" followed by the plan, the
@@ -160,13 +153,7 @@ function copyEntry(item: LogEntry, what: 'all' | 'query' | 'message' | 'queryId'
 <template>
   <v-card>
     <v-card-text>
-      <v-alert
-        v-if="props.partial"
-        type="warning"
-        variant="tonal"
-        density="compact"
-        class="mb-3"
-      >
+      <v-alert v-if="props.partial" type="warning" variant="tonal" density="compact" class="mb-3">
         {{ t('logs.partial', { scanned: props.scanned }) }}
       </v-alert>
 
@@ -231,7 +218,8 @@ function copyEntry(item: LogEntry, what: 'all' | 'query' | 'message' | 'queryId'
                       class="drill-value"
                       :title="t('logs.drill')"
                       @click.prevent="emit('filter', DRILL_KEYS[k], v)"
-                    >{{ v }}</a>
+                      >{{ v }}</a
+                    >
                     <template v-else>{{ v }}</template>
                   </span>
                 </div>
@@ -276,13 +264,9 @@ function copyEntry(item: LogEntry, what: 'all' | 'query' | 'message' | 'queryId'
                       <v-list-item-title>{{ t('logs.copy.plan') }}</v-list-item-title>
                     </v-list-item>
                     <v-divider />
-                    <!-- For dedup rows item.text is the masked template ("<*>"),
-                         which the backend matches against each record's template —
-                         so the whole group shape gets excluded, not one member. -->
-                    <v-list-item
-                      :disabled="!item.text"
-                      @click="emit('exclude', item.text || '')"
-                    >
+                    <!-- For dedup rows item.text is the masked template ("<*>") that the
+                         backend matches against each record's template: the whole group is excluded. -->
+                    <v-list-item :disabled="!item.text" @click="emit('exclude', item.text || '')">
                       <v-list-item-title>{{ t('logs.copy.exclude') }}</v-list-item-title>
                     </v-list-item>
                   </v-list>
@@ -291,7 +275,9 @@ function copyEntry(item: LogEntry, what: 'all' | 'query' | 'message' | 'queryId'
               <div v-for="[k, v] in sqlRows(item)" :key="k" class="mt-2">
                 <div class="text-caption text-medium-emphasis">{{ k }}</div>
                 <!-- Safe v-html: highlightSql output is hljs-generated markup over escaped input. -->
-                <pre class="log-sql"><code class="sql-highlight" v-html="highlightSql(v)"></code></pre>
+                <pre
+                  class="log-sql"
+                ><code class="sql-highlight" v-html="highlightSql(v)"></code></pre>
               </div>
             </td>
           </tr>
@@ -299,12 +285,7 @@ function copyEntry(item: LogEntry, what: 'all' | 'query' | 'message' | 'queryId'
       </v-data-table>
 
       <div v-if="props.hasMore" class="text-center mt-3">
-        <v-btn
-          variant="tonal"
-          color="primary"
-          :loading="props.loading"
-          @click="emit('loadMore')"
-        >
+        <v-btn variant="tonal" color="primary" :loading="props.loading" @click="emit('loadMore')">
           {{ t('logs.loadMore') }}
         </v-btn>
       </div>

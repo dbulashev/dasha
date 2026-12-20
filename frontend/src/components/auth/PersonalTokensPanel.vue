@@ -26,21 +26,18 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const showRevoked = ref(false)
 
-// Create form.
 const name = ref('')
 const role = ref<'viewer' | 'admin'>('viewer')
 const expiresInDays = ref<number | null>(null)
 const creating = ref(false)
 
-// One-time secret reveal after a successful create.
 const createdSecret = ref<string | null>(null)
 const copied = ref(false)
 
 const canPickAdmin = computed(() => authStore.user?.role === 'admin')
 
 // The server caps admin tokens at 30 days (they keep working after the owner is
-// demoted, so they must expire on their own). Mirror the cap in the form instead
-// of letting the user type a value the server would silently clamp.
+// demoted) and silently clamps larger values, so the form mirrors the cap.
 const ADMIN_MAX_DAYS = 30
 const maxDays = computed(() => (role.value === 'admin' ? ADMIN_MAX_DAYS : 3650))
 
@@ -50,9 +47,8 @@ watch(role, (r) => {
   }
 })
 
-// The global VDataTable default is itemsPerPage: -1 with the footer hidden; page
-// the list so a user with many tokens does not get an unbounded table. The
-// revoked column only earns its width when revoked tokens are actually shown.
+// The global VDataTable default is itemsPerPage: -1 with the footer hidden, so
+// page the list. The revoked column shows only with revoked tokens.
 const headers = computed(() => [
   { title: t('pat.name'), key: 'name' },
   { title: t('pat.prefix'), key: 'prefix', sortable: false },
@@ -137,7 +133,6 @@ onMounted(load)
     {{ error }}
   </v-alert>
 
-  <!-- One-time secret reveal -->
   <v-alert
     v-if="createdSecret"
     type="warning"
@@ -161,7 +156,6 @@ onMounted(load)
     </div>
   </v-alert>
 
-  <!-- Create form -->
   <div class="text-subtitle-2 mb-2">{{ t('pat.newToken') }}</div>
   <v-row dense>
     <v-col cols="12" sm="6">
@@ -211,7 +205,6 @@ onMounted(load)
 
   <v-divider class="my-3" />
 
-  <!-- Existing tokens -->
   <div class="d-flex justify-end">
     <v-checkbox
       v-model="showRevoked"

@@ -12,7 +12,6 @@ import (
 	"github.com/dbulashev/dasha/internal/httpx"
 )
 
-// runMW passes r through mw to h and returns the chain's error.
 func runMW(mw httpx.Middleware, r *http.Request, h httpx.HandlerFunc) error {
 	return mw(h)(httptest.NewRecorder(), r)
 }

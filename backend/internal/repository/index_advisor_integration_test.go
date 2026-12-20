@@ -19,11 +19,9 @@ import (
 	"github.com/dbulashev/dasha/internal/testinfra"
 )
 
-// seedIndexAdvisorSchema plants the shapes the catalog queries have to get right:
-// a varchar column (btree-indexable only through a binary-coercible cast), a json
-// column (no btree operator class at all), a partial and an expression index
-// (neither covers a plain candidate), and a partitioned table whose rows live in
-// its partitions.
+// seedIndexAdvisorSchema plants shapes the catalog queries must get right: varchar
+// (btree-indexable via a binary-coercible cast), json (no btree opclass), partial and
+// expression indexes, and a partitioned table.
 func seedIndexAdvisorSchema(ctx context.Context, t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 
@@ -56,8 +54,7 @@ func seedIndexAdvisorSchema(ctx context.Context, t *testing.T, pool *pgxpool.Poo
 		`INSERT INTO advisor_test.events (id, tenant_id, at)
 		     SELECT g, g % 5, DATE '2026-01-01' + (g % 40) FROM generate_series(1, 400) g`,
 
-		// A temporary table must stay out of every answer: it belongs to one
-		// session and cannot be indexed on anyone's advice.
+		// A temporary table must stay out of every answer.
 		`CREATE TEMP TABLE advisor_scratch (id int, val text)`,
 
 		`ANALYZE advisor_test.orders`,
@@ -122,15 +119,13 @@ func TestIndexAdvisorCatalog_ReadsSeededSchema(t *testing.T) {
 		root, ok := cat.Relations[events]
 		require.True(t, ok)
 		assert.Equal(t, "p", root.Kind)
-		// The root's own reltuples is zero, and ANALYZE on the root sets it to the
-		// total — so summing every level would double-count. 400 rows were seeded.
+		// Root's own reltuples is zero and ANALYZE on the root sets the total, so summing levels would double-count.
 		assert.Equal(t, int64(400), root.Rows)
 
 		part, ok := cat.Relations[events01]
 		require.True(t, ok)
 		assert.Equal(t, events, part.Root, "a partition must point at its root")
-		// The DDL attaches an index level by level, and only Parent says which
-		// level that is once a tree is deeper than one.
+		// Only Parent says which level an index attaches to in a tree deeper than one.
 		assert.Equal(t, events, part.Parent, "a partition must point at the level above it")
 	})
 
@@ -140,16 +135,12 @@ func TestIndexAdvisorCatalog_ReadsSeededSchema(t *testing.T) {
 		}
 	})
 
-	// pg_stat_statements stores no search_path, so an unqualified name is only
-	// usable when exactly one schema answers to it. The fixture template already
-	// owns a public.orders, which makes the seeded advisor_test.orders the
-	// ambiguous case for free — and ambiguity is what a candidate must be refused
-	// over rather than guessed through.
+	// pg_stat_statements stores no search_path, so an unqualified name is usable only
+	// when one schema answers to it. The fixture's public.orders makes advisor_test.orders ambiguous.
 	t.Run("a name two schemas share stays ambiguous", func(t *testing.T) {
 		keys := cat.ByName["orders"]
 		assert.Contains(t, keys, orders)
-		// The count is not the point and would follow whatever the fixture grows
-		// next; more than one schema answering to the name is.
+		// Not an exact count, which would follow the fixture.
 		assert.Greater(t, len(keys), 1, "public.orders from the fixture and the seeded advisor_test.orders")
 	})
 
@@ -215,7 +206,6 @@ func TestIndexAdvisorCatalog_ReadsSeededSchema(t *testing.T) {
 		assert.True(t, expr.Expression, "an expression index must not count as covering")
 	})
 
-	// The shape the predicate parser expects has to be checked against a real server.
 	t.Run("an IS NULL predicate is read column by column", func(t *testing.T) {
 		pending, ok := findIndex(cat.Indexes[orders], "orders_pending_idx")
 		require.True(t, ok)
@@ -228,10 +218,8 @@ func TestIndexAdvisorCatalog_ReadsSeededSchema(t *testing.T) {
 	})
 
 	t.Run("write activity is collected", func(t *testing.T) {
-		// Table counters reach pg_stat_user_tables asynchronously — a backend
-		// flushes its pending statistics about a second after the transaction, and
-		// the backend holding them is not necessarily the one this pool answers
-		// on. So they are re-read until they land rather than once.
+		// Counters reach pg_stat_user_tables asynchronously and not necessarily on
+		// this pool's backend, so re-read until they land.
 		var w indexadvisor.Writes
 
 		require.Eventually(t, func() bool {
@@ -249,11 +237,8 @@ func TestIndexAdvisorCatalog_ReadsSeededSchema(t *testing.T) {
 	})
 }
 
-// The whole of step 1 against a real server: read the workload, read the catalog,
-// build the candidates, then run the DDL a candidate proposes and watch it stop
-// being a candidate. That last part is the acceptance criterion no unit test can
-// give — the suggested statement has to be valid SQL, and the duplicate check has
-// to recognize the index it just asked for.
+// Whole pipeline against a real server, then runs the proposed DDL and checks the
+// candidate disappears: the statement must be valid SQL and the duplicate check must recognize it.
 func TestIndexAdvisor_EndToEndAgainstRealSchema(t *testing.T) {
 	t.Parallel()
 
@@ -285,8 +270,7 @@ func TestIndexAdvisor_EndToEndAgainstRealSchema(t *testing.T) {
 		}
 	}
 
-	// The seeded table holds 2000 rows, well under the production threshold — the
-	// point here is the pipeline, not the size heuristic.
+	// 2000 rows are under the production threshold; the point is the pipeline.
 	cfg := indexadvisor.Config{MinTableRows: 100} //nolint:exhaustruct
 
 	report := buildIndexAdvisorReport(ctx, t, p, pool, vNum, cfg)
@@ -335,12 +319,10 @@ func TestIndexAdvisor_EndToEndAgainstRealSchema(t *testing.T) {
 	})
 }
 
-// The DDL of a partitioned table is a script rather than a statement: PostgreSQL
-// rejects CREATE INDEX CONCURRENTLY on the root, so the advisor proposes an
-// ON ONLY root index, a concurrent build per partition and an ATTACH each. Here
-// it runs the way psql sends it — statement by statement — and the duplicate
-// check answers whether the root index came out valid: an invalid one covers
-// nothing, and the candidate would come back.
+// The DDL of a partitioned table is a script: CREATE INDEX CONCURRENTLY is rejected
+// on the root, so it is an ON ONLY root index plus a concurrent build and ATTACH per
+// partition. Runs statement by statement as psql does; an invalid root index covers
+// nothing and the candidate would return.
 func TestIndexAdvisor_PartitionedDDLRunsAndSettlesTheCandidate(t *testing.T) {
 	t.Parallel()
 
@@ -379,9 +361,8 @@ func TestIndexAdvisor_PartitionedDDLRunsAndSettlesTheCandidate(t *testing.T) {
 	assert.False(t, still, "the root index turns valid with the last ATTACH, so it now covers the candidate")
 }
 
-// ddlStatements splits the script the way psql sends it. CREATE INDEX
-// CONCURRENTLY cannot run inside a transaction block, and a multi-statement Exec
-// is one — so the statements have to go one at a time.
+// ddlStatements splits the script the way psql sends it: CREATE INDEX CONCURRENTLY
+// cannot run in a transaction block, which a multi-statement Exec is.
 func ddlStatements(ddl string) []string {
 	var out []string
 
@@ -397,12 +378,8 @@ func ddlStatements(ddl string) []string {
 	return out
 }
 
-// testAdvisorHost names the single instance a test container is, so the host
-// attribution the report carries can be asserted on.
 const testAdvisorHost = "test-host"
 
-// oneHostCluster is the cluster a test container amounts to: the cluster-wide
-// readers take a list of hosts, and here the list has one entry.
 func oneHostCluster(pool *pgxpool.Pool, vNum int) []indexAdvisorHost {
 	return []indexAdvisorHost{{host: testAdvisorHost, pool: pool, vNum: vNum}}
 }
@@ -452,7 +429,6 @@ func TestIndexAdvisorWorkload_ParsesLiveStatements(t *testing.T) {
 
 	seedIndexAdvisorSchema(ctx, t, pool)
 
-	// Distinctive enough to find among the fixture's own statements.
 	workloadStmts := []string{
 		`SELECT id FROM advisor_test.orders WHERE tenant_id = 3 AND status = 'open'`,
 		`SELECT count(*) FROM advisor_test.orders WHERE customer_id = 42`,
@@ -490,8 +466,7 @@ func TestIndexAdvisorWorkload_ParsesLiveStatements(t *testing.T) {
 		assert.NotEmpty(t, found.Fingerprint)
 		assert.Positive(t, found.Calls)
 		assert.NotEmpty(t, found.QueryIDs)
-		// Attribution is per entry, not per read: entries from several hosts are
-		// merged into one workload, and afterwards only this says where each ran.
+		// Entries from several hosts are merged, so only this says where each ran.
 		assert.Equal(t, []string{testAdvisorHost}, found.Hosts)
 	})
 

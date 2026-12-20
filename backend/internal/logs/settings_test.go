@@ -35,8 +35,6 @@ func TestConfigurationReadsTheAutoExplainSetup(t *testing.T) {
 	}
 }
 
-// A plan prints work_mem only where it differs from the built-in default, so
-// the rules that need it read the instance value off pg_settings.
 func TestConfigurationCarriesWorkMem(t *testing.T) {
 	t.Parallel()
 
@@ -56,8 +54,6 @@ func TestConfigurationCarriesWorkMem(t *testing.T) {
 	}
 }
 
-// A plan does not say which host ran it, so a scan over several of them judges
-// one against work_mem only where every host reported the same value.
 func TestSharedWorkMemNeedsEveryHostToAgree(t *testing.T) {
 	t.Parallel()
 
@@ -78,8 +74,6 @@ func TestSharedWorkMemNeedsEveryHostToAgree(t *testing.T) {
 	}
 }
 
-// Without the library loaded PostgreSQL knows none of its settings, and that
-// absence is the whole diagnosis.
 func TestConfigurationWithoutAutoExplainLoaded(t *testing.T) {
 	t.Parallel()
 

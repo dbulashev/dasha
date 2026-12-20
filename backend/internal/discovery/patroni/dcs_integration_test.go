@@ -86,8 +86,7 @@ func mappedURL(ctx context.Context, c testcontainers.Container, port string) str
 	return fmt.Sprintf("http://%s:%s", host, mapped.Port())
 }
 
-// mustStartEtcd starts etcd with auth on: root writes, dasha_ro may only read
-// the test namespace, as in the documented role setup.
+// Auth on: root writes, dasha_ro may only read the test namespace, as in the documented role setup.
 func mustStartEtcd(ctx context.Context) testcontainers.Container {
 	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
@@ -151,8 +150,7 @@ func mustStartEtcd(ctx context.Context) testcontainers.Container {
 	return c
 }
 
-// mustStartConsul starts a dev agent with ACLs denying by default and a
-// read-only token for the test namespace.
+// ACLs deny by default; the read-only token covers the test namespace.
 func mustStartConsul(ctx context.Context) testcontainers.Container {
 	acl := fmt.Sprintf(`{"acl": {"enabled": true, "default_policy": "deny",`+
 		` "tokens": {"initial_management": %q}}}`, consulRootToken)
@@ -245,7 +243,6 @@ func consulDo(ctx context.Context, method, path, token string, body any) (int, e
 	return resp.StatusCode, nil
 }
 
-// dcsBackend writes Patroni keys into one DCS and configures a provider on it.
 // put and del ignore the test context: they also run from Cleanup.
 type dcsBackend struct {
 	name   string
@@ -320,7 +317,6 @@ func backends() []dcsBackend {
 	}
 }
 
-// eachBackend runs fn once per DCS, each in its own namespace.
 func eachBackend(t *testing.T, fn func(t *testing.T, b dcsBackend, ns string)) {
 	t.Helper()
 
@@ -447,7 +443,6 @@ func TestIntegrationDiscoverFollowsChanges(t *testing.T) {
 		assert.Equal(t, []string{tc.Host}, hostNames(got["alpha"]))
 		assert.Equal(t, []string{"pit_chg_app"}, dbNames(got["alpha"]))
 
-		// A replica joins and a database is created.
 		createDatabase(t, "pit_chg_extra")
 		b.put(t, b.key(ns, "alpha", "members", "alpha-2"), memberJSON(deadHost, "5432"))
 
@@ -463,7 +458,6 @@ func TestIntegrationDiscoverFollowsChanges(t *testing.T) {
 		assert.Equal(t, []string{deadHost}, hostNames(got["alpha"]))
 		assert.Equal(t, []string{"pit_chg_app", "pit_chg_extra"}, dbNames(got["alpha"]))
 
-		// The cluster is removed and another one appears.
 		b.del(t, b.key(ns, "alpha"))
 		b.put(t, b.key(ns, "epsilon", "members", "epsilon-1"), memberJSON(tc.Host, tc.Port))
 
@@ -512,7 +506,6 @@ func TestIntegrationDCSFailureKeepsState(t *testing.T) {
 
 		before := p.state
 
-		// Point the provider at a DCS that does not answer.
 		bad := p.cfg
 		bad.Etcd3.Endpoints = []string{"http://127.0.0.1:1"}
 		bad.Consul.Address = "http://127.0.0.1:1"
@@ -574,8 +567,7 @@ func TestIntegrationReadOnlyCredentials(t *testing.T) {
 		require.Error(t, err)
 	})
 
-	// Without a token Consul hides the keys from the list instead of refusing:
-	// that must fail the cycle, not publish an empty namespace.
+	// Without a token Consul hides the keys from the list instead of refusing.
 	t.Run("consul without token fails the cycle", func(t *testing.T) {
 		b := backends()[1]
 		b.put(t, b.key("no-token", "alpha", "members", "alpha-1"), memberJSON(tc.Host, tc.Port))

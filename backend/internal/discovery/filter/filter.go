@@ -6,7 +6,6 @@ import (
 	"regexp"
 )
 
-// Filter implements regexp filters for clusters and their databases.
 type Filter struct {
 	nameRegexp        *regexp.Regexp
 	dbRegexp          *regexp.Regexp
@@ -14,7 +13,6 @@ type Filter struct {
 	excludeDbRegexp   *regexp.Regexp
 }
 
-// New returns a Filter with compiled regexps.
 func New(name string, db, excludeName, excludeDb *string) (*Filter, error) {
 	f := &Filter{} //nolint:exhaustruct
 
@@ -49,7 +47,6 @@ func New(name string, db, excludeName, excludeDb *string) (*Filter, error) {
 	return f, nil
 }
 
-// MatchName returns true if name matches the name regexp and does not match exclude.
 func (f *Filter) MatchName(name string) bool {
 	if f.excludeNameRegexp != nil && f.excludeNameRegexp.MatchString(name) {
 		return false
@@ -58,7 +55,6 @@ func (f *Filter) MatchName(name string) bool {
 	return f.nameRegexp.MatchString(name)
 }
 
-// MatchDb returns true if database name matches the db regexp and does not match exclude.
 func (f *Filter) MatchDb(name string) bool {
 	if f.excludeDbRegexp != nil && f.excludeDbRegexp.MatchString(name) {
 		return false

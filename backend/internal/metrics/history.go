@@ -7,16 +7,13 @@ import (
 	"github.com/dbulashev/dasha/internal/health"
 )
 
-// ScorePoint is one timestamp of the score trend.
 type ScorePoint struct {
 	Time       time.Time          `json:"time"`
 	Score      float64            `json:"score"`
-	Categories map[string]float64 `json:"categories"` // category name -> score
+	Categories map[string]float64 `json:"categories"`
 	LatencyMs  float64            `json:"latency_ms"`
 }
 
-// History is the trend payload: the displayed score series, the seasonal
-// baseline aligned to it, and detected dips.
 type History struct {
 	Points         []ScorePoint  `json:"points"`
 	Baseline       []SeriesPoint `json:"baseline"`
@@ -24,9 +21,8 @@ type History struct {
 	BaselineEnough bool          `json:"baseline_available"`
 }
 
-// History computes the score trend for [from, to]. The seasonal baseline is
-// built over the configured (longer) history window ending at `to`, so dips on
-// the displayed range are judged against the full seasonal shape.
+// The seasonal baseline spans the configured longer window ending at `to`, so
+// dips are judged against the full seasonal shape.
 func (s *Service) History(
 	ctx context.Context,
 	cluster, instance string,
@@ -57,19 +53,15 @@ func (s *Service) History(
 		return History{}, &DatasourceError{Datasource: b.name, Err: err}
 	}
 
-	// Ceiling division, clamped to at least one point — otherwise a step coarser
-	// than min_history would yield 0 and Enough could never become true.
+	// Ceiling division, at least one point: a step coarser than min_history
+	// would give 0 and Enough could never become true.
 	minPoints := max(1, int((s.cfg.Baseline.MinHistory+step-1)/step))
 
 	return buildHistory(sigs, from, to, minPoints, s.cfg.Dips.ScorePoints, w), nil
 }
 
-// buildHistory is the pure trend computation: score each timestamp, build the
-// seasonal baseline over the full series, then slice the displayed [from, to]
-// window and detect dips against the baseline.
 func buildHistory(sigs []Signals, from, to time.Time, minPoints int, scoreDipPts float64, w health.Weights) History {
-	// Seasonal baselines over the same window — drive the per-point regression
-	// penalties (free here, no extra query).
+	// Drive the per-point regression penalties.
 	latSeries := make([]SeriesPoint, 0, len(sigs))
 	seqSeries := make([]SeriesPoint, 0, len(sigs))
 

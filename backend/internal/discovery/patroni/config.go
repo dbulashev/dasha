@@ -1,5 +1,4 @@
-// Package patroni discovers PostgreSQL clusters from the keys Patroni keeps in
-// its DCS (etcd v3 or Consul) and lists each cluster's databases.
+// Package patroni discovers PostgreSQL clusters from Patroni keys in etcd v3 or Consul.
 package patroni
 
 import (
@@ -31,7 +30,6 @@ var (
 	errUserRequired      = errors.New("user is required")
 )
 
-// Config holds the settings of one `type: patroni` discovery entry.
 type Config struct {
 	DCS             string        `mapstructure:"dcs"`
 	Namespace       string        `mapstructure:"namespace"`
@@ -47,7 +45,6 @@ type Config struct {
 	Overrides map[string]PGOverride `mapstructure:"overrides"` // key: scope name
 }
 
-// PGSettings are the PostgreSQL settings shared by every scope of the entry.
 type PGSettings struct {
 	User            string  `mapstructure:"user"`
 	Password        string  `mapstructure:"password"`
@@ -58,7 +55,6 @@ type PGSettings struct {
 	ExcludeDb       *string `mapstructure:"exclude_db"`
 }
 
-// PGOverride replaces individual PGSettings fields for one scope; nil keeps the entry value.
 type PGOverride struct {
 	User            *string `mapstructure:"user"`
 	Password        *string `mapstructure:"password"`
@@ -69,7 +65,6 @@ type PGOverride struct {
 	ExcludeDb       *string `mapstructure:"exclude_db"`
 }
 
-// EtcdConfig is the etcd v3 connection.
 type EtcdConfig struct {
 	Endpoints       []string  `mapstructure:"endpoints"`
 	Username        string    `mapstructure:"username"`
@@ -78,7 +73,6 @@ type EtcdConfig struct {
 	TLS             TLSConfig `mapstructure:"tls"`
 }
 
-// ConsulConfig is the Consul HTTP API connection.
 type ConsulConfig struct {
 	Address      string    `mapstructure:"address"`    // http(s)://host:port
 	Datacenter   string    `mapstructure:"datacenter"` // empty: the agent's DC
@@ -130,7 +124,6 @@ func (c Config) validate() error {
 	return nil
 }
 
-// scopePG is the resolved PostgreSQL side of one scope.
 type scopePG struct {
 	User        string
 	Password    string
@@ -139,8 +132,7 @@ type scopePG struct {
 	filter      *filter.Filter // db / exclude_db only
 }
 
-// merge applies an override field by field; password and password_from_env
-// are one setting, an override of either replaces both.
+// password and password_from_env are one setting: an override of either replaces both.
 func (s PGSettings) merge(o PGOverride) PGSettings {
 	if o.User != nil {
 		s.User = *o.User
@@ -170,7 +162,6 @@ func (s PGSettings) merge(o PGOverride) PGSettings {
 	return s
 }
 
-// resolve reads the password from the environment and compiles the db filters.
 // envKey names password_from_env in warnings; empty: the value is inherited, already reported.
 func (s PGSettings) resolve(entry, envKey string, logger *zap.Logger) (scopePG, error) {
 	if s.User == "" {
@@ -208,8 +199,7 @@ func (s PGSettings) resolve(entry, envKey string, logger *zap.Logger) (scopePG, 
 	}, nil
 }
 
-// resolvePG builds the entry settings and one scopePG per override, keyed by
-// lower-cased scope name: viper lower-cases map keys when it reads the file.
+// Overrides are keyed by lower-cased scope: viper lower-cases map keys.
 func resolvePG(entry string, cfg Config, logger *zap.Logger) (scopePG, map[string]scopePG, error) {
 	base, err := cfg.PGSettings.resolve(entry, "password_from_env", logger)
 	if err != nil {

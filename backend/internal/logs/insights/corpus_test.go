@@ -14,8 +14,8 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/stream"
 )
 
-// corpusRecord is one record of testdata/, taken from the auto_explain probe
-// run on PostgreSQL: pg17.jsonl is jsonlog, pg14.csv is csvlog.
+// testdata/ comes from the auto_explain probe run on PostgreSQL: pg17.jsonl is
+// jsonlog, pg14.csv is csvlog.
 type corpusRecord struct {
 	Timestamp time.Time
 	Severity  string
@@ -139,8 +139,7 @@ func str(v any) string {
 	}
 }
 
-// probeCase returns the records the probe wrote after its "PROBE <name>"
-// marker, up to the next marker.
+// Records after the "PROBE <name>" marker, up to the next marker.
 func probeCase(t *testing.T, recs []corpusRecord, name string) []corpusRecord {
 	t.Helper()
 

@@ -22,7 +22,6 @@ type Column struct {
 	Comment *string
 }
 
-// HashedColumn carries the column_hash so it is computed once per collection.
 type HashedColumn struct {
 	Column
 	Hash []byte
@@ -73,9 +72,8 @@ func ColumnHash(p Column) []byte {
 	return h.Sum(nil)
 }
 
-// NewSnapshot hashes, sorts and deduplicates columns. The set hash is computed
-// over sorted column hashes, so it does not depend on the order or collation of
-// the source query.
+// The set hash is over sorted column hashes, so the source query's order and
+// collation do not affect it.
 func NewSnapshot(cols []Column, sourceInstance string, serverVersion int, attemptAt time.Time) Snapshot {
 	hashed := make([]HashedColumn, 0, len(cols))
 	for _, p := range cols {

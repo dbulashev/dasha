@@ -18,12 +18,10 @@ type scanLimits struct {
 	CapRecord      func(source.Record) bool
 }
 
-// scanStats says what the read consumed and why it ended.
 type scanStats struct {
 	Records int
 	// Bytes counts field values, and only under a byte budget.
-	Bytes int64
-	// Capped means a limit ended the read before the window was exhausted.
+	Bytes  int64
 	Capped bool
 	// Partial means the source gave up and cannot hand out a cursor to resume.
 	Partial bool
@@ -33,9 +31,8 @@ func (s *service) searchLimits() scanLimits {
 	return scanLimits{MaxRecords: s.cfg.MaxScan, MaxBytes: 0, MaxRecordBytes: 0, CapRecord: nil}
 }
 
-// scan streams a window record by record. A record visit rejects is neither
-// counted nor charged, and ends the read: callers use that to look ahead
-// without consuming.
+// A record visit rejects is neither counted nor charged, and ends the read:
+// callers use that to look ahead without consuming.
 func (s *service) scan(
 	ctx context.Context,
 	b binding,

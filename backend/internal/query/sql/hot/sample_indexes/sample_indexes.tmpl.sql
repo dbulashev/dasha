@@ -1,7 +1,5 @@
--- Raw cumulative counters per user index, one row per rollup target; see
--- hot/sample_tables for the hash-rollup and part_sig rationale. The climb gates
--- on the PARENT index's table being hash-partitioned. No per-index write
--- counters, so reads and io only.
+-- Rollup as in hot/sample_tables; the climb gates on the parent index's table being
+-- hash-partitioned. No per-index write counters, so reads and io only.
 WITH RECURSIVE climb AS (
     SELECT inh.inhrelid AS leaf, inh.inhparent AS cur, 1 AS lvl
     FROM pg_inherits inh

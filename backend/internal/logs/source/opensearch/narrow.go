@@ -10,16 +10,13 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/source"
 )
 
-// fieldTypeTTL bounds how long the mapping of an index pattern is trusted: a
-// new index rolling into the pattern may carry a field the old ones did not.
+// A new index rolling into the pattern may carry a field the old ones did not.
 const fieldTypeTTL = 15 * time.Minute
 
-// unmappedType is what _field_caps names the indices of the pattern that do not
-// hold the field at all.
+// _field_caps type for the indices of the pattern that lack the field.
 const unmappedType = "unmapped"
 
-// unsearchableType stands for a type mapped with index: false: a query on such
-// a field fails instead of matching nothing.
+// A type mapped with index: false; a query on it fails instead of matching nothing.
 const unsearchableType = "unsearchable"
 
 type fieldTypeEntry struct {
@@ -27,12 +24,9 @@ type fieldTypeEntry struct {
 	at    time.Time
 }
 
-// Narrow keeps the filter parts the index can execute. Severity and host match
-// keyword fields and always push down; query_id and words depend on how the
-// field is indexed, and a mapping that cannot be read narrows nothing: a phrase
-// sent to a keyword field matches no record at all, and a silently empty answer
-// is worse than a large scan. Terms go as a whole or not at all. Substrings,
-// database and user are not sent.
+// An unreadable mapping narrows nothing: a phrase sent to a keyword field matches
+// no record, and a silently empty answer is worse than a large scan.
+// Terms go as a whole or not at all.
 func (p *Provider) Narrow(ctx context.Context, sp source.StreamParams) source.Narrowed {
 	out := source.Narrowed{ //nolint:exhaustruct
 		Filter: source.Filter{ //nolint:exhaustruct
@@ -81,8 +75,7 @@ func (p *Provider) Narrow(ctx context.Context, sp source.StreamParams) source.Na
 	return out
 }
 
-// fullyAnalyzed reports whether every index behind the pattern tokenizes the
-// field: a phrase sent to one that maps it as a keyword matches nothing there.
+// A phrase sent to an index that maps the field as a keyword matches nothing there.
 func fullyAnalyzed(types map[string][]string, field string) bool {
 	if len(types[field]) == 0 {
 		return false
@@ -101,11 +94,8 @@ func analyzedType(t string) bool {
 	return t == "text" || t == "match_only_text"
 }
 
-// exact reports whether a term matches the field as written in every index
-// behind the pattern: mapped there, and mapped as something the store does not
-// tokenize. An index rolled over from a template that does not hold the field
-// answers nothing for it, which is the outcome push-down must never cause —
-// hence include_unmapped on the mapping read.
+// An index without the field answers nothing for a term, hence include_unmapped
+// in fieldCaps.
 func exact(types map[string][]string, field string) bool {
 	if len(types[field]) == 0 {
 		return false
@@ -120,8 +110,6 @@ func exact(types map[string][]string, field string) bool {
 	return true
 }
 
-// fieldTypes reads the mapping of an index pattern, cached for fieldTypeTTL. A
-// store that will not answer returns nil.
 func (p *Provider) fieldTypes(ctx context.Context, index string) map[string][]string {
 	if v, ok := p.fieldTypeCache.Load(index); ok {
 		if e, valid := v.(fieldTypeEntry); valid && time.Since(e.at) < fieldTypeTTL {
@@ -143,8 +131,6 @@ func (p *Provider) fieldTypes(ctx context.Context, index string) map[string][]st
 	return types
 }
 
-// fieldTypesOf lists the types of every field across the indices, a type mapped
-// with index: false as unsearchableType.
 func fieldTypesOf(caps fieldCapsResponse) map[string][]string {
 	types := make(map[string][]string, len(caps.Fields))
 

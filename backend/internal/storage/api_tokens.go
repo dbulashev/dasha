@@ -11,15 +11,13 @@ import (
 	"github.com/dbulashev/dasha/internal/pat"
 )
 
-// APITokenIdentity is the (subject, role) a presented token resolves to, plus
-// its expiry (nil = never) so the caller can bound how long it caches the result.
+// ExpiresAt is nil for a token that never expires; callers use it to bound caching.
 type APITokenIdentity struct {
 	Subject   string
 	Role      string
 	ExpiresAt *time.Time
 }
 
-// CreateAPIToken inserts a token (storing only its hash) and returns the new id.
 func (s *Storage) CreateAPIToken(
 	ctx context.Context,
 	hash []byte,
@@ -41,21 +39,11 @@ func (s *Storage) CreateAPIToken(
 	return id, nil
 }
 
-// IdleRevokeDays is how long a token may go unused before it is revoked: a
-// credential nobody has used for three months is far more likely forgotten than
-// needed, and a forgotten credential is exactly the one that leaks unnoticed.
-// Idleness is measured from last use, falling back to creation for a token that
-// was never used at all.
+// Idleness is measured from last use, or from creation for a never-used token.
 const IdleRevokeDays = 90
 
-// ResolveAPIToken returns the identity for an active token matching the given
-// hash: not revoked, not expired, and not idle past IdleRevokeDays. ok=false when
-// no such token exists.
-//
-// The idle check is enforced here as well as by RevokeIdleAPITokens, rather than
-// relying on the sweep alone: the sweep runs periodically, so between two passes
-// an idle token would still authenticate. Checking at resolve time makes the
-// cutoff take effect the moment it is crossed.
+// The idle check is repeated here because the RevokeIdleAPITokens sweep is
+// periodic: between passes an idle token would still authenticate.
 func (s *Storage) ResolveAPIToken(ctx context.Context, hash []byte) (*APITokenIdentity, bool, error) {
 	var idn APITokenIdentity
 
@@ -79,8 +67,7 @@ func (s *Storage) ResolveAPIToken(ctx context.Context, hash []byte) (*APITokenId
 	return &idn, true, nil
 }
 
-// TouchAPIToken records the last-used time. Best-effort: errors are ignored by
-// the caller since auth must not fail on an audit-stamp write.
+// Best-effort: callers ignore the error, auth must not fail on an audit stamp.
 func (s *Storage) TouchAPIToken(ctx context.Context, hash []byte) error {
 	_, err := s.pool.Exec(ctx,
 		`UPDATE api_tokens SET last_used_at = now() WHERE token_hash = $1`, hash)
@@ -91,9 +78,6 @@ func (s *Storage) TouchAPIToken(ctx context.Context, hash []byte) error {
 	return nil
 }
 
-// ListAPITokens returns the owner's tokens, newest first. Revoked tokens are
-// excluded unless includeRevoked is set — revoked rows are kept in the table as
-// an audit trail, so they can be shown on request without ever being usable.
 func (s *Storage) ListAPITokens(ctx context.Context, subject string, includeRevoked bool) ([]pat.Token, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id::text, token_prefix, name, role, created_at, last_used_at, expires_at, revoked_at
@@ -124,8 +108,7 @@ func (s *Storage) ListAPITokens(ctx context.Context, subject string, includeRevo
 	return out, rows.Err()
 }
 
-// RevokeAPIToken marks the owner's token revoked. Ownership is enforced by the
-// subject filter; found=false when no matching active token exists.
+// found=false when the subject has no matching active token.
 func (s *Storage) RevokeAPIToken(ctx context.Context, subject, id string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE api_tokens SET revoked_at = now()
@@ -139,8 +122,6 @@ func (s *Storage) RevokeAPIToken(ctx context.Context, subject, id string) (bool,
 	return tag.RowsAffected() > 0, nil
 }
 
-// ListAllAPITokens returns every owner's tokens, newest first, for the
-// administration view. Revoked tokens are excluded unless includeRevoked is set.
 // Callers must gate this on an admin role.
 func (s *Storage) ListAllAPITokens(ctx context.Context, includeRevoked bool) ([]pat.AdminToken, error) {
 	rows, err := s.pool.Query(ctx, `
@@ -172,14 +153,8 @@ func (s *Storage) ListAllAPITokens(ctx context.Context, includeRevoked bool) ([]
 	return out, rows.Err()
 }
 
-// RevokeIdleAPITokens revokes every token unused for longer than IdleRevokeDays
-// and returns how many were revoked. Idle tokens already fail to resolve (see
-// ResolveAPIToken); this writes the revocation down so the state is visible in
-// the token lists and carries a revoked_at for the audit trail, instead of a row
-// that looks live but silently no longer works.
-//
-// Safe to run concurrently from several replicas: the revoked_at IS NULL guard
-// makes it idempotent, so at worst two passes race and one updates nothing.
+// Idle tokens already fail to resolve; this records revoked_at so they stop
+// looking live in lists. Safe to run from several replicas at once.
 func (s *Storage) RevokeIdleAPITokens(ctx context.Context) (int64, error) {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE api_tokens SET revoked_at = now()
@@ -194,9 +169,7 @@ func (s *Storage) RevokeIdleAPITokens(ctx context.Context) (int64, error) {
 	return tag.RowsAffected(), nil
 }
 
-// RevokeAPITokenByID revokes a token regardless of owner. Unlike RevokeAPIToken
-// there is no subject filter, so callers must gate this on an admin role.
-// found=false when no matching active token exists.
+// No subject filter: callers must gate this on an admin role.
 func (s *Storage) RevokeAPITokenByID(ctx context.Context, id string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE api_tokens SET revoked_at = now()

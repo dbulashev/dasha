@@ -15,8 +15,6 @@ import (
 	"github.com/dbulashev/dasha/internal/statlock"
 )
 
-// Repo is the narrow repository interface the daemon needs.
-// Declared locally to avoid pulling the full Repository into autosnapshot tests.
 type Repo interface {
 	GetActiveConnectionCount(ctx context.Context, clusterName, instanceName string) (int, error)
 	GetBlockedSessionCount(ctx context.Context, clusterName, instanceName, databaseName string) (int, error)
@@ -33,7 +31,6 @@ type Repo interface {
 	GetLockSample(ctx context.Context, clusterName, instanceName string) (*statlock.Snapshot, error)
 }
 
-// Store is the narrow storage interface the daemon needs.
 type Store interface {
 	GetAutosnapshotConfig(ctx context.Context) (Config, error)
 	ListClusterOverrides(ctx context.Context) (map[string]map[string]any, error)
@@ -62,15 +59,12 @@ type Store interface {
 	TruncateInsightsScans(ctx context.Context) error
 }
 
-// Daemon is the long-running auto-snapshot worker.
 type Daemon struct {
 	clusters config.Clusters
 	repo     Repo
 	store    Store
 	logger   *zap.Logger
-	// clock feeds the spike state machine and the pg_stat_io schedule; nil means
-	// time.Now. Injected by tests so a multi-minute spike can be replayed without
-	// sleeping and repeated sweeps stay inside one schedule tick.
+	// nil means time.Now.
 	clock func() time.Time
 
 	mu                    sync.Mutex
@@ -101,15 +95,15 @@ type hostState struct {
 	windowSamples       []activitySample
 	lastInRecovery      *bool
 	aboveThresholdSince *time.Time
-	lastAboveAt         *time.Time      // last probe at/above the threshold — measures how long the current dip lasts
-	spikeAbove          int             // probes at/above the threshold since aboveThresholdSince
-	spikeTotal          int             // all probes since aboveThresholdSince (coverage = above/total)
-	spikePeak           int             // highest active count seen since aboveThresholdSince
-	lastBelowBaselineAt *time.Time      // throttles below-baseline events to avoid per-poll spam
-	lockPeak            *BackgroundPeak // worst blocked-session count during a forming spike (hybrid lock capture)
-	inSpike             bool            // a spike snapshot was taken and not yet resolved
-	recoveryBelowSince  *time.Time      // debounce for the activity_drop (recovery) snapshot
-	spikeThreshold      float64         // frozen threshold at spike onset — recovery is judged against it, not the live (inflated) one
+	lastAboveAt         *time.Time // measures how long the current dip lasts
+	spikeAbove          int        // probes at/above the threshold
+	spikeTotal          int        // all probes; coverage = above/total
+	spikePeak           int
+	lastBelowBaselineAt *time.Time      // throttles below-baseline events
+	lockPeak            *BackgroundPeak // worst blocked-session count during a forming spike
+	inSpike             bool            // spike snapshot taken, not yet resolved
+	recoveryBelowSince  *time.Time      // debounce for the activity_drop snapshot
+	spikeThreshold      float64         // frozen at onset: recovery is judged against it, not the inflated live one
 }
 
 type activitySample struct {
@@ -117,56 +111,31 @@ type activitySample struct {
 	count int
 }
 
-// spikeStep is what one probe did to the forming-spike state.
 type spikeStep int
 
 const (
-	spikeAborted spikeStep = iota // no candidate is forming (a dip outlasted the grace window, or never started)
+	spikeAborted spikeStep = iota // a dip outlasted the grace window, or nothing was forming
 	spikeStarted                  // this probe opened a new candidate
-	spikeForming                  // a candidate is running: this probe was above the threshold, or a tolerated dip
+	spikeForming                  // above the threshold, or a tolerated dip
 )
 
-// Tolerance heuristics for a forming spike. The two timing knobs are relative to
-// the operator's spike_duration so they scale with it. All three were calibrated
-// by replaying recorded connection-count series of the shape that defeated the
-// previous all-or-nothing rule: a load ramp climbing several times over its
-// baseline while dipping back under the threshold for about a minute every one
-// or two minutes.
+// Calibrated on recorded load ramps that dip under the threshold for about a
+// minute every one or two minutes.
 const (
-	// minSpikeCoverage — share of probes that must sit at/above the threshold for
-	// the candidate to count as a spike. 1.0 is the old rule that no saw-toothed
-	// load ever satisfied and 0.5 would accept load merely oscillating around the
-	// threshold; on the replayed series genuine spikes measured 0.75-0.8 while
-	// flapping stretches stayed at or below 0.5, so 0.7 separates them with margin.
+	// Genuine spikes measured 0.75-0.8 coverage, flapping load at most 0.5.
 	minSpikeCoverage = 0.7
-	// dipGraceDivisor — a single dip may last spike_duration/dipGraceDivisor before
-	// the candidate is abandoned. Half means a spike can never spend more time below
-	// the threshold than above it, and at a typical 2m spike_duration over a 30s
-	// poll_interval it absorbs the two consecutive low probes a one-minute lull leaves.
+	// A single dip may last spike_duration/dipGraceDivisor; at 2m over a 30s poll
+	// that absorbs two consecutive low probes.
 	dipGraceDivisor = 2
-	// staleCandidateFactor — a candidate that has not fired within this many
-	// spike_durations is restarted from the current probe, see advanceSpike. It
-	// trades two opposing risks. Too low and a candidate that opened on a ragged
-	// start dies before its coverage recovers — anything under 2 is unusable, since
-	// one spike_duration is spent merely reaching the fire check. Too high and the
-	// reported peak, coverage and duration describe load long past. Four leaves
-	// three spike_durations of recovery after the first, and caps the staleness of
-	// what a snapshot reports at 8 minutes under the shipped 2m default. Raise it
-	// only if minSpikeCoverage moves close to 1.0 or poll_interval grows close to
-	// spike_duration, both of which leave a candidate too few probes to recover.
+	// A candidate not fired within this many spike_durations restarts. Below 2 it
+	// cannot recover coverage after a ragged start; higher makes the reported peak
+	// stale. Raise only if minSpikeCoverage nears 1.0 or poll_interval nears spike_duration.
 	staleCandidateFactor = 4
 )
 
-// advanceSpike folds one probe into the forming-spike state. A dip below the
-// threshold does not abort the candidate as long as it stays within the grace
-// window: real load is saw-toothed, and dropping the candidate on the first low
-// probe makes any spike_duration spanning several polls unreachable. Coverage
-// (checked at fire time) keeps flapping load from qualifying.
+// A dip within the grace window does not abort the candidate: real load is
+// saw-toothed. Coverage, checked at fire time, filters flapping load.
 func (s *hostState) advanceSpike(now time.Time, count int, threshold float64, spikeDuration time.Duration) spikeStep {
-	// A candidate that never manages to fire — coverage stuck below the bar, or a
-	// debounce that keeps swallowing it — must not live on indefinitely: its peak,
-	// coverage and duration would describe load from hours ago by the time it does
-	// fire. Age it out so the next probe opens a candidate over fresh samples.
 	if s.aboveThresholdSince != nil && now.Sub(*s.aboveThresholdSince) > staleCandidateFactor*spikeDuration {
 		s.resetSpike()
 	}
@@ -200,10 +169,7 @@ func (s *hostState) advanceSpike(now time.Time, count int, threshold float64, sp
 	return spikeForming
 }
 
-// spikeCoverage is the share of probes that were above the threshold since the
-// candidate opened. Probes are counted unweighted, which equals a share of
-// *time* only because the daemon polls on a fixed poll_interval; should polling
-// ever become adaptive, weigh each sample by the interval it represents.
+// Unweighted probe share equals a share of time only because poll_interval is fixed.
 func (s *hostState) spikeCoverage() float64 {
 	if s.spikeTotal == 0 {
 		return 0
@@ -212,10 +178,8 @@ func (s *hostState) spikeCoverage() float64 {
 	return float64(s.spikeAbove) / float64(s.spikeTotal)
 }
 
-// resetSpike clears everything scoped to a single spike candidate. The counters,
-// the activity peak and the observed lock peak deliberately share the candidate's
-// lifetime: each describes the same incident, so carrying any of them into the
-// next candidate would misreport it. Split this helper if that ever stops holding.
+// Counters, activity peak and lock peak share the candidate's lifetime; carrying
+// any of them into the next candidate would misreport it.
 func (s *hostState) resetSpike() {
 	s.aboveThresholdSince = nil
 	s.lastAboveAt = nil
@@ -225,7 +189,6 @@ func (s *hostState) resetSpike() {
 	s.lockPeak = nil
 }
 
-// NewDaemon wires a daemon from its dependencies.
 func NewDaemon(
 	clusters config.Clusters,
 	repo Repo,
@@ -245,8 +208,7 @@ func NewDaemon(
 	}
 }
 
-// Run loops until ctx is cancelled. Leadership, when enabled, is acquired by
-// the caller before Run.
+// Leadership, when enabled, is acquired by the caller before Run.
 func (d *Daemon) Run(ctx context.Context) error {
 	last, err := d.store.LastAutoSnapshotAt(ctx)
 	if err != nil {
@@ -259,8 +221,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	return d.loop(ctx)
 }
 
-// seedDebounce expands the per-cluster last-auto-snapshot times into the per-host
-// debounce map (each host inherits the cluster's latest — a conservative restart seed).
+// Each host inherits the cluster's latest time: a conservative restart seed.
 func (d *Daemon) seedDebounce(ctx context.Context, perCluster map[string]time.Time) map[hostKey]time.Time {
 	out := map[hostKey]time.Time{}
 
@@ -318,8 +279,7 @@ func (d *Daemon) loop(ctx context.Context) error {
 			d.processPending(ctx, cfg)
 		}
 
-		// Hot-objects and pg_stat_io snapshots are gated by their own flags:
-		// they are useful even when pgss auto-snapshots are disabled.
+		// Gated by their own flags: useful even with pgss auto-snapshots disabled.
 		d.processHotSnapshots(ctx, cfg)
 		d.processIOSnapshots(ctx, cfg)
 
@@ -343,7 +303,6 @@ func effectivePollInterval(cfg time.Duration) time.Duration {
 	return cfg
 }
 
-// tick is called once per poll_interval. Triggers are implemented in triggers.go.
 func (d *Daemon) tick(ctx context.Context, cfg Config) {
 	overrides, err := d.store.ListClusterOverrides(ctx)
 	if err != nil {
@@ -366,8 +325,6 @@ func (d *Daemon) tick(ctx context.Context, cfg Config) {
 	}
 }
 
-// processClusterSafe bounds one cluster's sweep with a deadline and recovers
-// panics, so one bad cluster can't hang or crash the whole daemon loop.
 func (d *Daemon) processClusterSafe(ctx context.Context, cfg Config, effective TriggerDefaults, cl config.Cluster) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -385,12 +342,10 @@ func (d *Daemon) processClusterSafe(ctx context.Context, cfg Config, effective T
 	d.processCluster(cctx, cfg, effective, cl)
 }
 
-// Per-host slack on top of any lock-probe sleeps; see clusterTickTimeout.
+// Per-host slack on top of lock-probe sleeps.
 const clusterTickBudgetPerHost = 30 * time.Second
 
-// clusterTickTimeout is deliberately generous — it must exceed legitimate work
-// (mainly the lock-probe sleeps, which scale with host count) so it only trips
-// on a real hang, never on a slow-but-healthy cluster.
+// Must exceed legitimate work so it trips only on a real hang.
 func clusterTickTimeout(cfg Config, hosts int) time.Duration {
 	if hosts < 1 {
 		hosts = 1
@@ -404,10 +359,9 @@ func clusterTickTimeout(cfg Config, hosts int) time.Duration {
 	return time.Duration(hosts) * per
 }
 
-// processPending takes any deferred snapshots whose due time has passed.
 func (d *Daemon) processPending(ctx context.Context, cfg Config) {
-	// Resolve clusters first — ClaimDuePendingSnapshots is a destructive
-	// DELETE ... RETURNING, so a failed cluster lookup must not drop the jobs.
+	// Resolve clusters first: ClaimDuePendingSnapshots deletes the jobs, so a
+	// failed lookup must not follow it.
 	cls, err := d.clusters.Get(ctx)
 	if err != nil {
 		d.logger.Warn("pending: get clusters failed", zap.Error(err))
@@ -439,9 +393,7 @@ func (d *Daemon) processPending(ctx context.Context, cfg Config) {
 	}
 }
 
-// takePendingSafe runs one deferred snapshot under the same per-host deadline and
-// panic recovery as the live sweep. Deferred snapshots never capture locks, so the
-// base per-host budget applies.
+// Deferred snapshots never capture locks, so the base per-host budget applies.
 func (d *Daemon) takePendingSafe(ctx context.Context, cfg Config, cl config.Cluster, p PendingSnapshot) {
 	defer func() {
 		if r := recover(); r != nil {

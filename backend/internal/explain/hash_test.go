@@ -2,7 +2,6 @@ package explain
 
 import "testing"
 
-// Two runs of the same statement with different literals are one plan shape.
 func TestHash_IgnoresLiterals(t *testing.T) {
 	for _, version := range versions {
 		t.Run(version, func(t *testing.T) {

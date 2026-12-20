@@ -64,10 +64,8 @@ func NewContainer() *Container {
 		sources := do.MustInvoke[*source.Registry](i)
 		logger := do.MustInvoke[*zap.Logger](i)
 
-		// The log service is resolved lazily: it needs the repository itself, so
-		// asking for it here would close the loop at startup. By the time a report
-		// calls through, both are built and the container hands back the one
-		// instance.
+		// Resolved lazily: the log service needs the repository, so resolving it
+		// here would close the loop at startup.
 		planEvidence := func() repository.PlanEvidenceSource {
 			return do.MustInvoke[logs.Service](i)
 		}
@@ -138,16 +136,12 @@ func NewContainer() *Container {
 	return &Container{i: i}
 }
 
-// clusterMetaProvider adapts the cluster registry to metrics.MetadataProvider so
-// the matcher can auto-map service-discovered clusters that the static targets[]
-// list does not enumerate. Lives here (not in metrics) to keep the metrics
-// package free of a config import (config already imports metrics).
+// Lives here, not in metrics: config already imports metrics.
 type clusterMetaProvider struct {
 	clusters config.Clusters
 }
 
-// clusterFinder is implemented by registries that can look a cluster up
-// without copying the list; LookupMeta runs for every target of a fleet pass.
+// Avoids copying the list: LookupMeta runs for every target of a fleet pass.
 type clusterFinder interface {
 	Find(name config.ClusterName) (config.Cluster, bool)
 }
@@ -194,9 +188,6 @@ func (p clusterMetaProvider) find(name config.ClusterName) (config.Cluster, bool
 	return config.Cluster{}, false
 }
 
-// bindingsLog reports how many clusters each metrics datasource serves. Counts
-// equal to the last reported ones go to Debug, so periodic discovery passes
-// log at Info only when a binding changed.
 type bindingsLog struct {
 	mu   sync.Mutex
 	last *metrics.BindingStats
@@ -236,9 +227,7 @@ func (b *bindingsLog) log(svc *metrics.Service, clusters []config.Cluster, logge
 	)...)
 }
 
-// metricsBindingsHook logs the bindings of the whole cluster list after a
-// discovery pass. The metrics service is resolved on the first call, so
-// building the engine does not build the service.
+// The metrics service is resolved on call, so building the engine does not build it.
 func metricsBindingsHook(i *do.Injector, clusters config.Clusters, bindings *bindingsLog, logger *zap.Logger) func(entry string) {
 	return func(entry string) {
 		svc, err := do.Invoke[*metrics.Service](i)
@@ -285,9 +274,7 @@ func (c *Container) Discovery() *discovery.Engine {
 	return do.MustInvoke[*discovery.Engine](c.i)
 }
 
-// ProvideStorage registers the snapshot storage. Services the container builds
-// afterwards reach it from there, so it has to run before Logs() and
-// HandlerServices().
+// Must run before Logs() and HandlerServices().
 func (c *Container) ProvideStorage(st *storage.Storage) {
 	do.ProvideValue(c.i, st)
 }
@@ -296,13 +283,11 @@ func (c *Container) Logs() logs.Service {
 	return do.MustInvoke[logs.Service](c.i)
 }
 
-// LogSources returns the registry binding clusters to their log source.
 func (c *Container) LogSources() *source.Registry {
 	return do.MustInvoke[*source.Registry](c.i)
 }
 
-// Metrics returns the metrics-backed Health Score service, or nil when the
-// feature is disabled (the returned *metrics.Service answers Enabled()==false).
+// With the feature disabled the returned service answers Enabled() == false.
 func (c *Container) Metrics() *metrics.Service {
 	return do.MustInvoke[*metrics.Service](c.i)
 }
@@ -318,59 +303,39 @@ func (c *Container) AuthMiddlewares(ctx context.Context, resolver auth.PATResolv
 	return auth.NewMiddlewares(ctx, cfg.Auth, cfg.BasePath, resolver, logger)
 }
 
-// PAT resolution tuning. The cache keeps the hot path (every API request that
-// carries a PAT) off the database, while a short TTL bounds how long a revoked
-// token can keep working: revocation only knows the token id, not the secret's
-// hash, so it cannot invalidate the cache directly — the TTL is the staleness
-// window instead. Negative results are cached briefly so a repeated bad token is
-// rejected from memory. A flood of *unique* unknown tokens cannot be absorbed by
-// that per-hash cache, so a global lookup limiter caps how many cache-missing
-// tokens reach the database per second — the resolver runs before the (optional)
-// request rate limiter, so this is the only backstop against a DB-hammering
-// flood of random tokens. last_used is updated at most once per touch interval.
+// Revocation knows the token id, not the secret's hash, so it cannot invalidate
+// the cache: patCacheTTL is how long a revoked token keeps working.
 const (
 	patCacheTTL      = 30 * time.Second
 	patNegativeTTL   = 10 * time.Second
 	patTouchInterval = 5 * time.Minute
 	patMaxCacheSize  = 4096
 
-	// patLookupRPS/patLookupBurst bound DB lookups for tokens not already cached.
-	// Legitimate tokens are cached after first use, so steady-state traffic does
-	// not touch this; it only throttles first-uses and unknown-token floods. Set
-	// generously so normal bursts pass while a random-token flood is capped.
+	// Cache misses only. The resolver runs before the request rate limiter, so
+	// this is the only backstop against a flood of random tokens.
 	patLookupRPS   = 50
 	patLookupBurst = 100
 )
 
-// patEntry is a cached resolution of a presented secret's hash. A nil user marks
-// a negative result (unknown/expired/revoked token). touchedAt survives across
-// re-resolutions so the last_used throttle holds even though the cache TTL is
-// shorter than the touch interval.
+// A nil user is a negative result. touchedAt survives re-resolution: the cache
+// TTL is shorter than the touch interval.
 type patEntry struct {
 	user      *auth.UserContext
 	expiresAt time.Time
 	touchedAt time.Time
 }
 
-// patStore is the storage surface the resolver needs, expressed as an interface
-// so the resolver's cache/throttle logic can be unit-tested without a database.
 type patStore interface {
 	ResolveAPIToken(ctx context.Context, hash []byte) (*storage.APITokenIdentity, bool, error)
 	TouchAPIToken(ctx context.Context, hash []byte) error
 }
 
-// patResolver adapts the snapshot storage to auth.PATResolver: it hashes the
-// presented secret and looks it up, mapping an active token to its owner's
-// identity and role. Lives here (not in auth) to keep auth free of a storage
-// dependency. Successful resolutions are cached (TTL-bounded) to spare the DB.
 type patResolver struct {
 	storage    patStore
 	logger     *zap.Logger
 	ttl        time.Duration
 	touchEvery time.Duration
 
-	// lookups caps the rate of DB resolutions for tokens missing from the cache,
-	// so a flood of unique unknown tokens cannot hammer the database.
 	lookups *rate.Limiter
 
 	mu    sync.Mutex
@@ -378,7 +343,6 @@ type patResolver struct {
 }
 
 func (r *patResolver) ResolveToken(ctx context.Context, presented string) (*auth.UserContext, bool) {
-	// Fast reject anything that isn't a personal access token before hashing or hitting the DB.
 	if !strings.HasPrefix(presented, pat.Prefix) {
 		return nil, false
 	}
@@ -390,18 +354,14 @@ func (r *patResolver) ResolveToken(ctx context.Context, presented string) (*auth
 		return user, ok
 	}
 
-	// Backstop against a flood of unique unknown tokens: when the global lookup
-	// budget is exhausted, fail closed without a DB hit and without caching (the
-	// token may be valid — a genuine first-use during a flood — so it must not be
-	// poisoned into the negative cache; the client can retry).
+	// Not cached as negative: this may be a valid token's first use during a flood.
 	if !r.lookups.Allow() {
 		return nil, false
 	}
 
 	idn, ok, err := r.storage.ResolveAPIToken(ctx, hash)
 	if err != nil {
-		// Do not cache backend errors: a transient failure must not lock out a
-		// valid token for the negative-TTL window.
+		// Not cached: a transient failure must not lock out a valid token for patNegativeTTL.
 		r.logger.Warn("personal access token resolve failed", zap.Error(err))
 
 		return nil, false
@@ -420,15 +380,13 @@ func (r *patResolver) ResolveToken(ctx context.Context, presented string) (*auth
 	}
 
 	if r.storePositive(key, user, idn.ExpiresAt) {
-		r.touch(ctx, hash) // first use in this touch window
+		r.touch(ctx, hash)
 	}
 
 	return user, true
 }
 
-// fromCache returns a cached decision when one is live. cached=false means the
-// caller must hit the DB. For a live positive entry it also throttles the
-// last_used update to once per touch interval.
+// cached=false means the caller must ask the DB.
 func (r *patResolver) fromCache(ctx context.Context, key string, hash []byte) (user *auth.UserContext, ok, cached bool) {
 	now := time.Now()
 
@@ -440,7 +398,7 @@ func (r *patResolver) fromCache(ctx context.Context, key string, hash []byte) (u
 		return nil, false, false
 	}
 
-	if entry.user == nil { // live negative result
+	if entry.user == nil {
 		r.mu.Unlock()
 
 		return nil, false, true
@@ -460,11 +418,7 @@ func (r *patResolver) fromCache(ctx context.Context, key string, hash []byte) (u
 	return user, true, true
 }
 
-// storePositive caches a resolved identity, capping the cache lifetime at the
-// token's own expiry so a short-lived token cannot authenticate past it. It
-// preserves a prior touchedAt (surviving TTL eviction) so the last_used throttle
-// is not defeated by the cache TTL being shorter than the touch interval. It
-// returns true when the caller should record a last_used touch now.
+// The entry never outlives the token's own expiry.
 func (r *patResolver) storePositive(key string, user *auth.UserContext, tokenExpiry *time.Time) (touch bool) {
 	now := time.Now()
 
@@ -480,7 +434,7 @@ func (r *patResolver) storePositive(key string, user *auth.UserContext, tokenExp
 	touch = true
 
 	if prev, ok := r.cache[key]; ok && prev.user != nil && now.Sub(prev.touchedAt) < r.touchEvery {
-		touchedAt = prev.touchedAt // still within the throttle window
+		touchedAt = prev.touchedAt
 		touch = false
 	}
 
@@ -490,8 +444,6 @@ func (r *patResolver) storePositive(key string, user *auth.UserContext, tokenExp
 	return touch
 }
 
-// storeNegative caches an unknown/expired/revoked token so a flood of bad tokens
-// is rejected from memory instead of hitting the DB on every request.
 func (r *patResolver) storeNegative(key string) {
 	now := time.Now()
 
@@ -502,12 +454,8 @@ func (r *patResolver) storeNegative(key string) {
 	r.cache[key] = &patEntry{user: nil, expiresAt: now.Add(patNegativeTTL), touchedAt: time.Time{}}
 }
 
-// evictIfFull frees a slot once the cache reaches its cap, bounding memory
-// without a background sweeper. It prefers to drop entries that cost a legitimate
-// user nothing — an expired entry, else a negative (unknown-token) result — and
-// evicts a live positive identity only as a last resort. This keeps a burst of
-// unknown tokens from pushing cached legitimate users back to the database. One
-// eviction is enough: it runs immediately before a single insert. Caller holds r.mu.
+// Drops a live identity only as a last resort, so unknown tokens do not push
+// legitimate users back to the DB. One eviction per insert is enough. Caller holds r.mu.
 func (r *patResolver) evictIfFull(now time.Time) {
 	if len(r.cache) < patMaxCacheSize {
 		return
@@ -534,15 +482,13 @@ func (r *patResolver) evictIfFull(now time.Time) {
 	}
 }
 
-// touch records last_used best-effort; failures must not block authentication.
 func (r *patResolver) touch(ctx context.Context, hash []byte) {
 	if err := r.storage.TouchAPIToken(ctx, hash); err != nil {
 		r.logger.Debug("personal access token touch failed", zap.Error(err))
 	}
 }
 
-// NewPATResolver returns an auth.PATResolver backed by storage, or nil (PAT auth
-// disabled) when storage is not configured.
+// nil disables PAT auth.
 func NewPATResolver(st *storage.Storage, logger *zap.Logger) auth.PATResolver {
 	if st == nil {
 		return nil
@@ -558,10 +504,8 @@ func NewPATResolver(st *storage.Storage, logger *zap.Logger) auth.PATResolver {
 	}
 }
 
-// NewLoginRecorder returns an auth.LoginRecorder backed by storage, or nil (the
-// sign-in audit is disabled) when storage is not configured. The explicit nil —
-// rather than passing st straight through — keeps a typed-nil *storage.Storage
-// out of the interface, where it would satisfy != nil and panic on first call.
+// The explicit nil keeps a typed-nil *storage.Storage out of the interface, where
+// it would pass != nil and panic on first call.
 func NewLoginRecorder(st *storage.Storage) auth.LoginRecorder {
 	if st == nil {
 		return nil
@@ -570,9 +514,7 @@ func NewLoginRecorder(st *storage.Storage) auth.LoginRecorder {
 	return st
 }
 
-// newScanSnapshots returns the log-insights snapshot store backed by storage, or
-// nil (scans answer without a scan id) when storage is not configured. The
-// explicit nil keeps a typed-nil *storage.Storage out of the interface.
+// The explicit nil keeps a typed-nil *storage.Storage out of the interface.
 func newScanSnapshots(st *storage.Storage) logs.SnapshotStore {
 	if st == nil {
 		return nil
@@ -600,8 +542,8 @@ func provideLogger(debug bool) *zap.Logger {
 	return l
 }
 
-// newConfigViper keeps dots inside map keys (keyword_fields "host.name",
-// selector "kubernetes.labels.app") instead of splitting them into nested maps.
+// Keeps dots inside map keys (keyword_fields "host.name") instead of splitting
+// them into nested maps.
 func newConfigViper() *viper.Viper {
 	v := viper.NewWithOptions(viper.KeyDelimiter("::"))
 	v.SetDefault("base_path", "")
@@ -612,8 +554,7 @@ func newConfigViper() *viper.Viper {
 	return v
 }
 
-// restoreRoleMappingCase reloads role_mapping keys from the raw YAML: viper
-// lower-cases map keys, and claim values are matched case-sensitively.
+// viper lower-cases map keys, and claim values are matched case-sensitively.
 func restoreRoleMappingCase(c *config.Config, raw []byte) error {
 	if c.Auth.OIDC == nil {
 		return nil
@@ -653,9 +594,8 @@ func restoreRoleMappingCase(c *config.Config, raw []byte) error {
 	return nil
 }
 
-// restoreDatasourceNameCase renames health_score.metrics.datasources keys back
-// to their YAML spelling: viper lower-cases them, which would let a name like
-// "Onprem" pass the name check and then fail every binding as undefined.
+// viper lower-cases the keys, so "Onprem" would pass the name check and then
+// fail every binding as undefined.
 func restoreDatasourceNameCase(c *config.Config, raw []byte) error {
 	if len(c.HealthScore.Metrics.Datasources) == 0 {
 		return nil
@@ -693,8 +633,7 @@ func restoreDatasourceNameCase(c *config.Config, raw []byte) error {
 	return nil
 }
 
-// foldLookup matches a section name the way viper does: exact first, then
-// case-insensitively.
+// Like viper: exact match first, then case-insensitive.
 func foldLookup(m map[string]any, key string) any {
 	if v, ok := m[key]; ok {
 		return v

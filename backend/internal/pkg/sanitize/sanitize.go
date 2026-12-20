@@ -17,7 +17,6 @@ var replacements = []string{
 	"PASSWORD '***'",
 }
 
-// SQL masks credentials in SQL text.
 func SQL(s string) string {
 	for i, re := range patterns {
 		s = re.ReplaceAllString(s, replacements[i])

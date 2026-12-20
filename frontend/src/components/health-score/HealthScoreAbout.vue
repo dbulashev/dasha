@@ -14,8 +14,7 @@ const CATEGORIES = [
   { name: 'locks', weight: 0.1, icon: 'mdi-lock-outline' },
 ] as const
 
-// Penalty breakpoints. `metric` is a SQL-like identifier (language-neutral);
-// `pointsKey` looks up the localized breakpoint string from i18n.
+// `metric` is language-neutral; `pointsKey` is the i18n key of the localized breakpoint.
 const PENALTY_ROWS = [
   { cat: 'connections', metric: 'total / max_connections', pointsKey: 'connection_ratio' },
   { cat: 'connections', metric: 'idle_in_transaction', pointsKey: 'idle_in_tx' },
@@ -32,19 +31,30 @@ const PENALTY_ROWS = [
   { cat: 'replication', metric: 'disconnected_replicas', pointsKey: 'disconnected_replicas' },
   { cat: 'maintenance', metric: 'max(xid_age, relfrozenxid_age)', pointsKey: 'max_xid_age' },
   { cat: 'maintenance', metric: 'vacuum_backlog_tables', pointsKey: 'vacuum_backlog_tables' },
-  { cat: 'maintenance', metric: 'max_overdue_vacuum_age_hours', pointsKey: 'max_overdue_vacuum_age_hours' },
+  {
+    cat: 'maintenance',
+    metric: 'max_overdue_vacuum_age_hours',
+    pointsKey: 'max_overdue_vacuum_age_hours',
+  },
   { cat: 'maintenance', metric: 'tables_never_vacuumed', pointsKey: 'tables_never_vacuumed' },
-  { cat: 'maintenance', metric: 'tables_with_autovacuum_off', pointsKey: 'tables_with_autovacuum_off' },
+  {
+    cat: 'maintenance',
+    metric: 'tables_with_autovacuum_off',
+    pointsKey: 'tables_with_autovacuum_off',
+  },
   { cat: 'maintenance', metric: 'stale_planner_stats_tables', pointsKey: 'stale_planner_stats' },
   { cat: 'maintenance', metric: 'autovacuum / track_counts', pointsKey: 'autovacuum_track_counts' },
   { cat: 'horizon', metric: 'horizon_lag_xids', pointsKey: 'horizon_lag_xids' },
-  { cat: 'wal_checkpoint', metric: 'requested / total_checkpoints', pointsKey: 'requested_checkpoint_ratio' },
+  {
+    cat: 'wal_checkpoint',
+    metric: 'requested / total_checkpoints',
+    pointsKey: 'requested_checkpoint_ratio',
+  },
   { cat: 'wal_checkpoint', metric: 'wal_level', pointsKey: 'wal_level_mismatch' },
   { cat: 'locks', metric: 'penaltyLocks', pointsKey: 'penalty_locks' },
 ] as const
 
-// Rule order within a category — must match Registry. Threshold strings come
-// from i18n via ruleThresholds(id) to avoid embedding RU/DE units in code.
+// Order within a category must match Registry. Thresholds come from i18n via ruleThresholds(id), so no RU/DE units in code.
 const RULES_BY_CATEGORY: Record<string, { id: string }[]> = {
   connections: [
     { id: 'high_connection_ratio' },
@@ -116,11 +126,9 @@ const ruleNote = (id: string): string => {
   return te(k) ? t(k) : ''
 }
 
-const penaltyPoints = (key: string): string =>
-  t(`healthScore.about.penaltyPoints.${key}`)
+const penaltyPoints = (key: string): string => t(`healthScore.about.penaltyPoints.${key}`)
 
-const ruleThresholds = (id: string): string =>
-  t(`healthScore.about.ruleThresholds.${id}`)
+const ruleThresholds = (id: string): string => t(`healthScore.about.ruleThresholds.${id}`)
 </script>
 
 <template>
@@ -138,15 +146,14 @@ const ruleThresholds = (id: string): string =>
       </v-expansion-panel-title>
 
       <v-expansion-panel-text>
-        <!-- Intro + Formula -->
         <section class="about-section">
           <p class="text-body-1 mb-3">{{ t('healthScore.about.intro') }}</p>
 
           <v-card variant="tonal" color="primary" class="mb-3">
             <v-card-text class="pa-3">
               <div class="text-overline mb-1">{{ t('healthScore.about.formulaTitle') }}</div>
-              <pre class="formula-code mb-2"
->score = 100 − Σ (penalty<sub>i</sub> × weight<sub>i</sub>)
+              <pre class="formula-code mb-2">
+score = 100 − Σ (penalty<sub>i</sub> × weight<sub>i</sub>)
 clamp(0 … 100)</pre>
               <div class="text-body-2 text-medium-emphasis">
                 {{ t('healthScore.about.formulaDescription') }}
@@ -196,7 +203,6 @@ clamp(0 … 100)</pre>
 
         <v-divider class="my-4" />
 
-        <!-- Categories -->
         <section class="about-section">
           <h3 class="text-h6 mb-3 d-flex align-center ga-2">
             <v-icon size="small">mdi-shape</v-icon>
@@ -229,7 +235,6 @@ clamp(0 … 100)</pre>
 
         <v-divider class="my-4" />
 
-        <!-- Penalty breakpoints -->
         <section class="about-section">
           <h3 class="text-h6 mb-2 d-flex align-center ga-2">
             <v-icon size="small">mdi-chart-bell-curve-cumulative</v-icon>
@@ -254,7 +259,9 @@ clamp(0 … 100)</pre>
                     {{ categoryLabel(row.cat) }}
                   </v-chip>
                 </td>
-                <td><code>{{ row.metric }}</code></td>
+                <td>
+                  <code>{{ row.metric }}</code>
+                </td>
                 <td>{{ penaltyPoints(row.pointsKey) }}</td>
               </tr>
             </tbody>
@@ -267,7 +274,6 @@ clamp(0 … 100)</pre>
 
         <v-divider class="my-4" />
 
-        <!-- Rules and severity -->
         <section class="about-section">
           <h3 class="text-h6 mb-2 d-flex align-center ga-2">
             <v-icon size="small">mdi-flag-checkered</v-icon>
@@ -301,11 +307,7 @@ clamp(0 … 100)</pre>
             </v-card-title>
             <v-divider />
             <v-list density="compact">
-              <v-list-item
-                v-for="rule in rules"
-                :key="rule.id"
-                :title="ruleTitle(rule.id)"
-              >
+              <v-list-item v-for="rule in rules" :key="rule.id" :title="ruleTitle(rule.id)">
                 <template #subtitle>
                   <div v-if="ruleNote(rule.id)" class="text-caption text-medium-emphasis">
                     {{ ruleNote(rule.id) }}
@@ -338,7 +340,6 @@ clamp(0 … 100)</pre>
 
         <v-divider class="my-4" />
 
-        <!-- Drill down (детализация) -->
         <section class="about-section">
           <h3 class="text-h6 mb-2 d-flex align-center ga-2">
             <v-icon size="small">mdi-arrow-decision</v-icon>
@@ -349,7 +350,6 @@ clamp(0 … 100)</pre>
 
         <v-divider class="my-4" />
 
-        <!-- Trend & seasonal baseline (metrics-backed) -->
         <section class="about-section">
           <h3 class="text-h6 mb-2 d-flex align-center ga-2">
             <v-icon size="small">mdi-chart-line</v-icon>

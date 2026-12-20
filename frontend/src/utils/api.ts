@@ -11,14 +11,10 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * Asserts that the API response has a successful HTTP status (2xx).
- * Orval-generated fetch functions don't throw on HTTP errors —
- * they resolve with { data, status, headers } regardless of status code.
- * This helper throws an ApiError for non-2xx responses so that
- * existing try/catch/finally blocks work correctly.
- */
-export function assertOk<T>(response: { data: T; status: number } | { data: unknown; status: number }): T {
+/** Throws ApiError on non-2xx: orval fetch functions resolve with { data, status } instead. */
+export function assertOk<T>(
+  response: { data: T; status: number } | { data: unknown; status: number },
+): T {
   if (response.status === 401) {
     throw new ApiError(401, 'Unauthorized')
   }
@@ -31,7 +27,6 @@ export function assertOk<T>(response: { data: T; status: number } | { data: unkn
 
 const FEATURE_REASONS: readonly string[] = Object.values(FeatureUnavailableReason)
 
-// The reason of a 501 FeatureUnavailable, or null for any other error.
 export function featureUnavailableReason(
   err: unknown,
   fallback: FeatureUnavailableReason,

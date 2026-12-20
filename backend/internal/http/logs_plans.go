@@ -10,8 +10,6 @@ import (
 	"github.com/dbulashev/dasha/internal/logs"
 )
 
-// GetLogsPlans reads a window of cluster logs for auto_explain records alone,
-// optionally for one statement.
 func (s *Handlers) GetLogsPlans(
 	ctx context.Context,
 	req serverhttp.GetLogsPlansRequestObject,

@@ -8,8 +8,7 @@ import (
 
 const isNullSuffix = " IS NULL"
 
-// NullPredicateColumns reads an index predicate as pg_get_expr renders it and
-// returns the columns of "a IS NULL AND b IS NULL", sorted; nil for anything else.
+// Takes pg_get_expr output; returns the columns of "a IS NULL AND b IS NULL", sorted; nil for anything else.
 func NullPredicateColumns(expr string) []string {
 	parts := splitConjuncts(trimParens(expr))
 	if len(parts) == 0 {
@@ -43,7 +42,7 @@ func isNullColumn(expr string) (string, bool) {
 	return unquoteIdent(strings.TrimSpace(name))
 }
 
-// trimParens removes the parentheses pg_get_expr wraps a whole expression in.
+// Strips the parentheses pg_get_expr wraps a whole expression in.
 func trimParens(expr string) string {
 	expr = strings.TrimSpace(expr)
 
@@ -114,8 +113,7 @@ func splitConjuncts(expr string) []string {
 	return append(out, string(runes[start:]))
 }
 
-// unquoteIdent accepts a bare or double-quoted column name; anything else is an
-// expression, not a column.
+// Anything but a bare or double-quoted name is an expression, not a column.
 func unquoteIdent(s string) (string, bool) {
 	if strings.HasPrefix(s, `"`) && strings.HasSuffix(s, `"`) && len(s) > 1 {
 		inner := s[1 : len(s)-1]

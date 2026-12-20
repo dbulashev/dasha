@@ -14,14 +14,12 @@ type StatusStore interface {
 	SummarizeTriggerEvents(ctx context.Context) ([]ClusterSummary, error)
 }
 
-// Status leaves out what could not be read: the status page must open even
-// when part of the storage is unavailable.
+// Unreadable parts are left out so the status page opens when storage is partly down.
 type Status struct {
 	Enabled bool
 	Leader  *LeaderInfo
 
-	// Newest scheduled hot-objects capture over all clusters. It is a separate
-	// mechanism from the triggered pgss events, so it is reported on its own.
+	// Newest scheduled hot-objects capture over all clusters.
 	LastHotSnapshotAt *time.Time
 }
 

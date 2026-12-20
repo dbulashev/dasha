@@ -23,8 +23,7 @@ type textFrame struct {
 	lastAttr string
 }
 
-// ParseText reads the indented tree format. Both auto_explain and EXPLAIN print
-// the same layout; the difference is only which optional blocks are present.
+// auto_explain and EXPLAIN print the same layout and differ only in optional blocks.
 func ParseText(body string, src Source) (Plan, error) {
 	lines := splitLines(body)
 	p := Plan{Source: src, Format: FormatText}
@@ -156,8 +155,6 @@ func nodeIndent(line string) int {
 	return n
 }
 
-// matchNodeLine recognises a node line and fills everything the line itself
-// carries: the label modifiers, the estimates and the measured numbers.
 func matchNodeLine(line string) (*Node, bool) {
 	m := nodeLineRe.FindStringSubmatch(line)
 	if m == nil {
@@ -200,8 +197,6 @@ func parseFloat(s string) float64 {
 // aliasOnlyTypes print an alias where other scans print a relation.
 var aliasOnlyTypes = map[string]bool{"Subquery Scan": true, "Values Scan": true}
 
-// parseLabel splits the printed node name into the canonical type plus the
-// modifiers the JSON format keeps in fields of their own.
 func parseLabel(label string, n *Node) {
 	label = strings.TrimSpace(label)
 
@@ -270,8 +265,7 @@ func parseOnClause(s string, n *Node) {
 	}
 }
 
-// splitIdents cuts the "on" clause into identifiers, keeping a quoted one whole
-// even when it holds a space, as "*SELECT* 1" does.
+// A quoted identifier stays whole even with a space, as "*SELECT* 1".
 func splitIdents(s string) []string {
 	var (
 		out   []string
@@ -304,8 +298,7 @@ func splitIdents(s string) []string {
 	return out
 }
 
-// splitQualified cuts schema.relation at the dot that stands outside quotes and
-// unquotes the halves apart: a quoted name may hold a dot of its own.
+// Cuts at the dot outside quotes: a quoted name may hold a dot of its own.
 func splitQualified(name string) (string, string) {
 	quote := false
 
@@ -335,8 +328,7 @@ var joinTypes = []string{"Left", "Right Semi", "Right Anti", "Right", "Full", "S
 
 var setOpCommands = []string{"Intersect All", "Intersect", "Except All", "Except"}
 
-// trimSetOpCommand drops the command the text format appends to a SetOp label;
-// JSON keeps it in a field of its own.
+// The text format appends the command to a SetOp label; JSON has a field for it.
 func trimSetOpCommand(label string) string {
 	if !strings.HasPrefix(label, "SetOp") && !strings.HasPrefix(label, "HashSetOp") {
 		return label
@@ -351,9 +343,6 @@ func trimSetOpCommand(label string) string {
 	return label
 }
 
-// normalizeType maps the printed name onto the JSON node type plus strategy,
-// join type or operation — "HashAggregate" is an Aggregate with a Hashed
-// strategy, "Hash Left Join" a Hash Join with a Left join type.
 func normalizeType(label string, n *Node) {
 	switch label {
 	case "HashAggregate":
@@ -419,8 +408,7 @@ func normalizeType(label string, n *Node) {
 	n.Type = label
 }
 
-// joinTypeName restores the node type from the head of a join label: the text
-// format drops "Join" from the middle ("Merge Left Join", not "Merge Join Left").
+// The text format moves "Join" to the end: "Merge Left Join", not "Merge Join Left".
 func joinTypeName(head string) string {
 	switch head {
 	case "Nested Loop":
@@ -434,8 +422,7 @@ func joinTypeName(head string) string {
 	}
 }
 
-// planChildren counts the children that hold a position in the tree: an
-// InitPlan or a SubPlan sits beside them without taking one.
+// An InitPlan or SubPlan sits beside the children without taking a position.
 func planChildren(parent *Node) int {
 	n := 0
 
@@ -552,9 +539,8 @@ func appendToAttr(n *Node, key, line string) {
 	}
 }
 
-// setSortMethod takes the whole line: the method itself may contain spaces
-// ("external merge", "still in progress") and the space used follows it on the
-// same line.
+// Takes the whole line: the method may contain spaces ("external merge") and the
+// space used follows it on the same line.
 func setSortMethod(n *Node, raw string) {
 	_, value, ok := strings.Cut(raw, ": ")
 	if !ok {
@@ -632,8 +618,7 @@ func parseTextBuffers(value string) *Buffers {
 	return b
 }
 
-// applyTail handles everything printed after the tree. It reports whether the
-// line belongs there, which is also what ends the tree.
+// Reports whether the line belongs after the tree; the first such line ends the tree.
 func applyTail(p *Plan, line string, nested bool) bool {
 	if nested {
 		return applyJITLine(p, line)
@@ -728,8 +713,7 @@ func parseSettings(line string) map[string]string {
 	return out
 }
 
-// splitTopLevel splits on commas that are neither inside quotes nor inside
-// parentheses, the way sort keys and settings are printed.
+// Commas inside quotes or brackets do not split, as in sort keys and settings.
 func splitTopLevel(s string) []string {
 	var (
 		out   []string
@@ -764,8 +748,7 @@ func splitTopLevel(s string) []string {
 	return out
 }
 
-// hasTiming separates a plan built with TIMING OFF, where a node prints only
-// its row count, from one that measured time.
+// With TIMING OFF a node prints only rows and loops.
 func hasTiming(line string) bool {
 	return strings.Contains(line, "(actual time=")
 }

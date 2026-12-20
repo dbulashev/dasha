@@ -19,7 +19,6 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/source/transport"
 )
 
-// checkWindow is the range Check counts records and samples one in.
 const checkWindow = time.Hour
 
 const (
@@ -28,7 +27,6 @@ const (
 	pathHits       = "/select/logsql/hits"
 )
 
-// Provider serves one configured VictoriaLogs endpoint.
 type Provider struct {
 	client         *transport.Client
 	streams        map[string]streamDef
@@ -40,9 +38,6 @@ type Provider struct {
 	logger         *zap.Logger
 }
 
-// New validates the source configuration and builds its client. A field map
-// that leaves a required role unbound fails here, at startup, rather than as an
-// empty result later.
 func New(cfg config.LogSourceConfig, global config.LogSearchConfig, logger *zap.Logger) (*Provider, error) {
 	streams, err := streamsFromConfig(cfg)
 	if err != nil {
@@ -90,7 +85,7 @@ func New(cfg config.LogSourceConfig, global config.LogSearchConfig, logger *zap.
 	}, nil
 }
 
-// WordSearch reports whether Filter.Terms reach the store; pushdown off turns it off.
+// Whether Filter.Terms reach the store.
 func (p *Provider) WordSearch() bool { return p.wordSearch }
 
 func tenantHeaders(t config.LogSourceTenantConfig) map[string]string {
@@ -112,9 +107,8 @@ func (p *Provider) Fields(stream string) source.FieldMap {
 	return p.streams[stream].fields
 }
 
-// Narrow keeps every filter part the store can execute. VictoriaLogs holds
-// each field as a string and runs words and regexps on any of them, so only
-// the parts on a role the stream does not carry are dropped.
+// VictoriaLogs runs words and regexps on any field, so only parts on a role
+// the stream does not carry are dropped.
 func (p *Provider) Narrow(_ context.Context, sp source.StreamParams) source.Narrowed {
 	f := sp.Filter
 	fm := p.streams[sp.Stream].fields
@@ -134,10 +128,8 @@ func (p *Provider) Narrow(_ context.Context, sp source.StreamParams) source.Narr
 	return source.Narrowed{Filter: f, TextSkip: source.TextSkipNone}
 }
 
-// Stream reads the range in batches, resuming from the cursor of the last
-// record handed out. Reading runs from new to old: VictoriaLogs serves the N
-// most recent records of a window cheaply, while sorting a whole window
-// materializes it in the server.
+// Reads from new to old: VictoriaLogs serves the N most recent records of a
+// window cheaply, while sorting a whole window materializes it in the server.
 func (p *Provider) Stream(ctx context.Context, sp source.StreamParams, fn func(source.Record) bool) error {
 	def, ok := p.streams[sp.Stream]
 	if !ok {
@@ -204,8 +196,7 @@ func (p *Provider) Stream(ctx context.Context, sp source.StreamParams, fn func(s
 	}
 }
 
-// emitResult reports what one batch produced: records handed to fn, records
-// dropped because their timestamp is unusable, and whether reading must stop.
+// skipped counts records dropped for an unusable timestamp.
 type emitResult struct {
 	delivered int
 	skipped   int
@@ -218,9 +209,7 @@ type entry struct {
 	fields map[string]string
 }
 
-// emit orders the batch from new to old — the order of an answer is not
-// guaranteed — and hands the records not yet delivered to fn, giving each a
-// cursor that resumes right after it.
+// The order of an answer is not guaranteed, so the batch is sorted here.
 func emit(
 	records []map[string]string,
 	fm source.FieldMap,
@@ -290,10 +279,8 @@ func emit(
 	return res, nil
 }
 
-// Check reports whether the stream behind a cluster is reachable and carries
-// the mapped fields. It is the only place a misspelled field name shows: a
-// filter on a field VictoriaLogs does not hold returns an empty answer, not an
-// error.
+// The only place a misspelled field name shows: a filter on a field
+// VictoriaLogs does not hold returns an empty answer, not an error.
 func (p *Provider) Check(ctx context.Context, cluster config.Cluster, stream string) (source.CheckResult, error) {
 	def, ok := p.streams[stream]
 	if !ok {
@@ -356,8 +343,7 @@ func (p *Provider) Check(ctx context.Context, cluster config.Cluster, stream str
 	return res, nil
 }
 
-// query runs one LogsQL read; limit bounds it to the most recent records of
-// the window.
+// limit keeps the most recent records of the window.
 func (p *Provider) query(ctx context.Context, expr string, limit int) ([]map[string]string, error) {
 	form := url.Values{}
 	form.Set("query", expr)
@@ -432,8 +418,7 @@ func (p *Provider) hits(ctx context.Context, expr string) (int, error) {
 	return total, nil
 }
 
-// post sends one form-encoded select request carrying Dasha's own read
-// timeout, which bounds the server-side query duration too.
+// The timeout parameter bounds the server-side query duration too.
 func (p *Provider) post(ctx context.Context, path string, form url.Values, fn func(io.Reader) error) error {
 	if p.timeout > 0 {
 		form.Set("timeout", p.timeout.String())

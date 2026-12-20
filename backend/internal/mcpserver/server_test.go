@@ -124,8 +124,7 @@ func TestSection(t *testing.T) {
 func TestSectionsResult_AllFailedIsError(t *testing.T) {
 	t.Parallel()
 
-	// Every sub-request errored (e.g. permission denied on all) -> must be IsError
-	// so the model does not read an all-errors payload as a successful result.
+	// The model must not read an all-errors payload as a successful result.
 	allFailed := map[string]any{}
 	section(allFailed, "status", nil, errors.New("access denied"))
 	section(allFailed, "slots", nil, errors.New("access denied"))
@@ -143,8 +142,6 @@ func TestSectionsResult_AllFailedIsError(t *testing.T) {
 func TestSectionsResult_PartialSuccessNotError(t *testing.T) {
 	t.Parallel()
 
-	// At least one section succeeded -> a normal (non-error) result the model
-	// can use, with the per-part error preserved inside.
 	out := map[string]any{}
 	section(out, "status", "ok", nil)
 	section(out, "slots", nil, errors.New("denied"))
@@ -332,7 +329,6 @@ func TestLogsParams_ExplicitWindow(t *testing.T) {
 		t.Fatalf("logsParams(from/to) error = %q, want none", errMsg)
 	}
 
-	// Explicit from/to wins over since.
 	if got := p.To.Sub(p.From); got != time.Hour {
 		t.Errorf("window = %v, want 1h (from/to must override since)", got)
 	}

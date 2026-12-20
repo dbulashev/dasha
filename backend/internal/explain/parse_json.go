@@ -25,8 +25,7 @@ type jsonTrigger struct {
 	Calls    float64 `json:"Calls"`
 }
 
-// jitTime is one JIT timing entry: a plain duration, or an object carrying the
-// breakdown next to the total.
+// A plain duration, or an object carrying the breakdown next to the total.
 type jitTime struct {
 	Total *float64
 }
@@ -125,8 +124,8 @@ type jsonNode struct {
 	Plans []jsonNode `json:"Plans"`
 }
 
-// ParseJSON reads both shapes PostgreSQL produces: the bare object auto_explain
-// logs and the single-element array EXPLAIN returns.
+// Accepts the bare object auto_explain logs and the single-element array
+// EXPLAIN returns.
 func ParseJSON(body string, src Source) (Plan, error) {
 	trimmed := strings.TrimSpace(body)
 	if trimmed == "" {
@@ -331,8 +330,7 @@ func jsonBuffers(j *jsonNode) *Buffers {
 	}
 }
 
-// normalizePartialMode drops the JSON-only "Simple", which the text format does
-// not print at all.
+// "Simple" is JSON-only; the text format prints nothing.
 func normalizePartialMode(mode string) string {
 	if mode == "Simple" {
 		return ""

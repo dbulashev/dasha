@@ -30,7 +30,8 @@ import {
 } from '@/utils/palette/search'
 import { buildSectionIndex, MAIN_SECTION, type SectionDef } from '@/utils/palette/sections'
 
-export type ItemKind = 'host' | 'cluster-host' | 'section' | 'cluster' | 'cluster-section' | 'db' | 'recent'
+export type ItemKind =
+  'host' | 'cluster-host' | 'section' | 'cluster' | 'cluster-section' | 'db' | 'recent'
 
 export interface PaletteItem {
   id: string
@@ -70,7 +71,7 @@ export function usePaletteContext() {
   })
   const cluster = computed(() => place.value.cluster)
   const clusterObj = computed<Cluster | null>(
-    () => clusterStore.clusterList?.find(c => c.name === cluster.value) ?? null,
+    () => clusterStore.clusterList?.find((c) => c.name === cluster.value) ?? null,
   )
   const host = computed(() => (cluster.value && route.query.host ? String(route.query.host) : null))
   const db = computed(() => (cluster.value && route.query.db ? String(route.query.db) : null))
@@ -101,24 +102,24 @@ export function usePaletteItems(
     return buildSectionIndex((key, l) => (l ? t(key, {}, { locale: l }) : t(key)))
   })
   const titleOf = (section: SectionDef) =>
-    sectionIndex.value.find(e => e.section === section)?.title ?? section.slug
+    sectionIndex.value.find((e) => e.section === section)?.title ?? section.slug
 
   const clusterList = computed(() => clusterStore.clusterList ?? [])
-  const clusterByName = computed(() => new Map(clusterList.value.map(c => [c.name ?? '', c])))
+  const clusterByName = computed(() => new Map(clusterList.value.map((c) => [c.name ?? '', c])))
   const preparedClusters = computed(() =>
-    clusterList.value.filter(c => c.name).map(c => prepareField(c.name!)),
+    clusterList.value.filter((c) => c.name).map((c) => prepareField(c.name!)),
   )
   const preparedHosts = computed(() => ctx.hosts.value.map(prepareHost))
   const preparedForeignHosts = computed<PreparedClusterHost[]>(() =>
     clusterList.value
-      .filter(c => c.name && c.name !== ctx.cluster.value)
-      .flatMap(c => hostItems(c).map(h => ({ cluster: c.name!, ...prepareHost(h) }))),
+      .filter((c) => c.name && c.name !== ctx.cluster.value)
+      .flatMap((c) => hostItems(c).map((h) => ({ cluster: c.name!, ...prepareHost(h) }))),
   )
   const preparedDbs = computed(() => (ctx.clusterObj.value?.databases ?? []).map(prepareField))
   const visibleIn = computed(() => visibleByName(clusterList.value))
 
   const recentPairs = computed(() =>
-    recentStore.entries.map(e => ({ cluster: e.cluster, section: e.section.slug })),
+    recentStore.entries.map((e) => ({ cluster: e.cluster, section: e.section.slug })),
   )
 
   function clusterOf(name: string): Cluster {
@@ -127,7 +128,11 @@ export function usePaletteItems(
 
   function visibilityOf(name: string) {
     const current = name === ctx.cluster.value
-    return visibilityFor({ cluster: clusterOf(name), host: current ? ctx.host.value : null, current })
+    return visibilityFor({
+      cluster: clusterOf(name),
+      host: current ? ctx.host.value : null,
+      current,
+    })
   }
 
   function fallbackNote(section: SectionDef): string {
@@ -140,8 +145,7 @@ export function usePaletteItems(
     return h ? [t('palette.defaultHost', { host: h })] : []
   }
 
-  // A section of a cluster, falling back to the summary where it is not
-  // available (D10). Recent entries and cluster results go through here.
+  // Falls back to the summary where the section is not available.
   function sectionItem(
     base: Pick<PaletteItem, 'id' | 'kind' | 'icon' | 'title' | 'titleMarks'>,
     name: string,
@@ -150,7 +154,11 @@ export function usePaletteItems(
   ): PaletteItem {
     const { section, fallback } = resolveSection(wanted, visibilityOf(name))
     // A cluster result does not name its section, so it says where it lands.
-    const landing = fallback ? [fallbackNote(wanted!)] : base.kind === 'cluster' ? [`→ ${titleOf(section)}`] : []
+    const landing = fallback
+      ? [fallbackNote(wanted!)]
+      : base.kind === 'cluster'
+        ? [`→ ${titleOf(section)}`]
+        : []
     return {
       ...base,
       subtitle: [...landing, ...defaultHostNote(name), ...extra],
@@ -177,7 +185,12 @@ export function usePaletteItems(
     }
   }
 
-  function hostItem(host: HostItem, titleMarks: Range[], current: boolean, synonym?: string): PaletteItem {
+  function hostItem(
+    host: HostItem,
+    titleMarks: Range[],
+    current: boolean,
+    synonym?: string,
+  ): PaletteItem {
     const cluster = ctx.cluster.value!
     const place = ctx.place.value
     const replica = instanceInfoStore.isReplica(cluster, host.value)
@@ -205,8 +218,13 @@ export function usePaletteItems(
 
   // Roles of other clusters are not asked for: a primary-only section opens only
   // on a host whose answer within the TTL says primary, otherwise the summary
-  // does. A role remembered from before a failover only labels the row (D6).
-  function clusterHostItem(name: string, host: HostItem, titleMarks: Range[], synonym?: string): PaletteItem {
+  // does. A role remembered from before a failover only labels the row.
+  function clusterHostItem(
+    name: string,
+    host: HostItem,
+    titleMarks: Range[],
+    synonym?: string,
+  ): PaletteItem {
     const wanted = ctx.place.value.section
     let { section, fallback } = resolveSection(wanted, visibilityOf(name))
     const role = instanceInfoStore.role(name, host.value)
@@ -255,7 +273,13 @@ export function usePaletteItems(
       case 'cluster':
         return {
           ...sectionItem(
-            { id: `cluster:${r.cluster}`, kind: 'cluster', icon: CLUSTER_ICON, title: r.title, titleMarks: r.titleMarks },
+            {
+              id: `cluster:${r.cluster}`,
+              kind: 'cluster',
+              icon: CLUSTER_ICON,
+              title: r.title,
+              titleMarks: r.titleMarks,
+            },
             r.cluster!,
             place.section,
           ),
@@ -335,7 +359,7 @@ export function usePaletteItems(
   })
 
   const recentRows = computed<PaletteItem[]>(() =>
-    recentStore.entries.map(e =>
+    recentStore.entries.map((e) =>
       sectionItem(
         {
           id: `recent:${e.cluster}:${e.section.slug}`,
@@ -351,16 +375,22 @@ export function usePaletteItems(
   )
 
   const groups = computed<PaletteGroup[]>(() => {
-    if (!blank.value) return results.value.length ? [{ key: 'results', title: null, items: results.value }] : []
+    if (!blank.value)
+      return results.value.length ? [{ key: 'results', title: null, items: results.value }] : []
     const out: PaletteGroup[] = []
     if (hostRows.value.length) {
-      out.push({ key: 'hosts', title: t('palette.hosts', { cluster: ctx.cluster.value }), items: hostRows.value })
+      out.push({
+        key: 'hosts',
+        title: t('palette.hosts', { cluster: ctx.cluster.value }),
+        items: hostRows.value,
+      })
     }
-    if (recentRows.value.length) out.push({ key: 'recent', title: t('palette.recent'), items: recentRows.value })
+    if (recentRows.value.length)
+      out.push({ key: 'recent', title: t('palette.recent'), items: recentRows.value })
     return out
   })
 
-  const items = computed(() => groups.value.flatMap(g => g.items))
+  const items = computed(() => groups.value.flatMap((g) => g.items))
 
   return { groups, items, blank }
 }

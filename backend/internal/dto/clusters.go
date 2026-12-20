@@ -11,7 +11,7 @@ type ClusterInfo struct {
 	Name         config.ClusterName
 	Source       string
 	SupportsLogs bool
-	// SupportsWordSearch means the log source runs a words-mode text filter.
+	// Whole-word text filter, not substring.
 	SupportsWordSearch bool
 	LogStreams         []string
 	LogSeverities      map[string][]string

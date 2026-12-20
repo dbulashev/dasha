@@ -17,7 +17,6 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/source/transport"
 )
 
-// checkWindow is the range Check counts documents and samples a record in.
 const checkWindow = time.Hour
 
 type streamDef struct {
@@ -26,7 +25,6 @@ type streamDef struct {
 	fields   source.FieldMap
 }
 
-// Provider serves one configured log store.
 type Provider struct {
 	client         *transport.Client
 	streams        map[string]streamDef
@@ -35,13 +33,10 @@ type Provider struct {
 	maxBoundaryIDs int
 	wordSearch     bool
 	logger         *zap.Logger
-	// fieldTypeCache maps an expanded index pattern to fieldTypeEntry.
+	// expanded index pattern -> fieldTypeEntry
 	fieldTypeCache sync.Map
 }
 
-// New validates the source configuration and builds its client. A field map
-// that leaves a required role unbound fails here, at startup, rather than as an
-// empty result later.
 func New(cfg config.LogSourceConfig, global config.LogSearchConfig, logger *zap.Logger) (*Provider, error) {
 	streams, err := streamsFromConfig(cfg)
 	if err != nil {
@@ -66,8 +61,7 @@ func New(cfg config.LogSourceConfig, global config.LogSearchConfig, logger *zap.
 		batchSize = config.DefaultLogSourceBatchSize
 	}
 
-	// The skip list of a timestamp is read back in one request, so a cap below
-	// the batch size would stop the read earlier than it says it does.
+	// The skip list is read back in one request; a cap below the batch size ends the read early.
 	maxBoundaryIDs := max(cfg.MaxBoundaryIDs, batchSize)
 	if cfg.MaxBoundaryIDs <= 0 {
 		maxBoundaryIDs = max(config.DefaultLogSourceMaxBoundaryIDs, batchSize)
@@ -84,7 +78,6 @@ func New(cfg config.LogSourceConfig, global config.LogSearchConfig, logger *zap.
 	}, nil
 }
 
-// WordSearch reports whether Filter.Terms reach the store; pushdown off turns it off.
 func (p *Provider) WordSearch() bool { return p.wordSearch }
 
 func (p *Provider) Streams() []string {
@@ -95,8 +88,6 @@ func (p *Provider) Fields(stream string) source.FieldMap {
 	return p.streams[stream].fields
 }
 
-// Stream reads the range in batches, resuming from the cursor of the last
-// record handed out.
 func (p *Provider) Stream(ctx context.Context, sp source.StreamParams, fn func(source.Record) bool) error {
 	def, ok := p.streams[sp.Stream]
 	if !ok {
@@ -138,8 +129,7 @@ func (p *Provider) Stream(ctx context.Context, sp source.StreamParams, fn func(s
 	}()
 
 	for {
-		// The skip list of a boundary timestamp is re-read on every request, so
-		// the size has to reach past it for the read to make progress.
+		// The boundary skip list is re-read on every request; size must reach past it to progress.
 		size := min(len(b.ids)+p.batchSize, p.maxBoundaryIDs)
 
 		req := buildSearch(def.fields, selector, sp.Filter, from, sp.To, size, false)
@@ -174,16 +164,12 @@ func (p *Provider) Stream(ctx context.Context, sp source.StreamParams, fn func(s
 	}
 }
 
-// emitResult reports what one batch produced: records handed to fn, records
-// dropped because their timestamp is unusable, and whether reading must stop.
 type emitResult struct {
 	delivered int
 	skipped   int
 	stop      bool
 }
 
-// emit hands the hits not yet delivered to fn, giving each a cursor that
-// resumes right after it.
 func emit(
 	hits []hit,
 	fm source.FieldMap,
@@ -205,8 +191,7 @@ func emit(
 
 		ts, err := source.ParseTime(raw)
 		if err != nil {
-			// A document the delivery pipeline wrote without a usable timestamp
-			// cannot be ordered or resumed from; the rest of the index still can.
+			// Cannot be ordered or resumed from; the rest of the index still can.
 			res.skipped++
 
 			continue
@@ -237,8 +222,6 @@ func emit(
 	return res, nil
 }
 
-// Check reports whether the index behind a stream is reachable and carries the
-// mapped fields.
 func (p *Provider) Check(ctx context.Context, cluster config.Cluster, stream string) (source.CheckResult, error) {
 	def, ok := p.streams[stream]
 	if !ok {
@@ -312,8 +295,6 @@ func (p *Provider) Check(ctx context.Context, cluster config.Cluster, stream str
 	return res, nil
 }
 
-// boundary tracks the records already delivered at the timestamp reading
-// resumes from.
 type boundary struct {
 	ts  time.Time
 	ids []string

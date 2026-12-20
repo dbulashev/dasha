@@ -57,7 +57,7 @@ func newEtcdStore(cfg EtcdConfig, logger *zap.Logger) (*etcdStore, error) {
 	}, nil
 }
 
-// client is bounded by DialTimeout and by ctx; the client itself outlives ctx.
+// Creation is bounded by DialTimeout and ctx; the client itself outlives ctx.
 func (s *etcdStore) client(ctx context.Context) (*clientv3.Client, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -19,7 +19,12 @@ import { DEFAULT_STATS_SOURCE } from '@/composables/useStatsSource'
 import { useAuthStore } from '@/stores/auth'
 import { assertOk } from '@/utils/api'
 import { fmtWindow, fmtDateTime } from '@/utils/format'
-import { snapshotReasonI18nKey, snapshotCoverage, snapshotCovers, foreignStatsSource } from '@/utils/autosnapshot'
+import {
+  snapshotReasonI18nKey,
+  snapshotCoverage,
+  snapshotCovers,
+  foreignStatsSource,
+} from '@/utils/autosnapshot'
 import QueryReportSection from '@/components/queries/QueryReportSection.vue'
 import LockSnapshotDialog from '@/components/queries/LockSnapshotDialog.vue'
 import ScopeSwitch from '@/components/queries/ScopeSwitch.vue'
@@ -37,7 +42,11 @@ const queryStatsStatus = ref<QueryStatsStatus | null>(null)
 
 const pgssUnavailable = computed(() => {
   if (!queryStatsStatus.value) return false
-  return !queryStatsStatus.value.Available || !queryStatsStatus.value.Enabled || !queryStatsStatus.value.Readable
+  return (
+    !queryStatsStatus.value.Available ||
+    !queryStatsStatus.value.Enabled ||
+    !queryStatsStatus.value.Readable
+  )
 })
 
 const currentStatsSource = computed(() => queryStatsStatus.value?.Source ?? '')
@@ -59,15 +68,18 @@ const pgssRestricted = computed(() => {
   return !!s && !pgssUnavailable.value && s.Restricted
 })
 
-const isAdmin = computed(() =>
-  authStore.mode === 'none' || authStore.mode === 'token' || authStore.user?.role === 'admin'
+const isAdmin = computed(
+  () => authStore.mode === 'none' || authStore.mode === 'token' || authStore.user?.role === 'admin',
 )
 
-const showResetButton = computed(() =>
-  authStore.enableQueryStatsReset && isAdmin.value && !pgssUnavailable.value && queryStatsStatus.value
+const showResetButton = computed(
+  () =>
+    authStore.enableQueryStatsReset &&
+    isAdmin.value &&
+    !pgssUnavailable.value &&
+    queryStatsStatus.value,
 )
 
-// --- Reset stats ---
 const resetConfirmDialog = ref(false)
 const resetting = ref(false)
 const resetSnackbar = ref(false)
@@ -88,8 +100,7 @@ async function doReset() {
     if (res.status === 204) {
       resetSnackbarMsg.value = t('resetQueryStatsSuccess', { ext: statsSourceName.value })
       resetSnackbarColor.value = 'success'
-      // The reset moved the pgss window start; refetch it so the live window
-      // is not computed from the pre-reset timestamp.
+      // The reset moved the pgss window start.
       await loadLivePgssReset()
     } else if (res.status === 403) {
       resetSnackbarMsg.value = t('resetQueryStatsForbidden')
@@ -107,7 +118,6 @@ async function doReset() {
   }
 }
 
-// --- Snapshots ---
 const snapshotsAvailable = ref(false)
 const snapshotsList = ref<SnapshotListItem[]>([])
 const selectedSnapshotId = ref<string | null>(null)
@@ -122,11 +132,12 @@ const snapshotSnackbarColor = ref('success')
 
 const isViewingSnapshot = computed(() => selectedSnapshotId.value !== null)
 
-const showSnapshotButton = computed(() =>
-  snapshotsAvailable.value && isAdmin.value && !pgssUnavailable.value && !isViewingSnapshot.value
+const showSnapshotButton = computed(
+  () =>
+    snapshotsAvailable.value && isAdmin.value && !pgssUnavailable.value && !isViewingSnapshot.value,
 )
 
-const snapshotIdsSet = computed(() => new Set(snapshotsList.value.map(s => s.Id)))
+const snapshotIdsSet = computed(() => new Set(snapshotsList.value.map((s) => s.Id)))
 
 const snapshotSelectItems = computed(() => {
   const live = { value: null as string | null, title: t('snapshotLiveData'), subtitle: '' }
@@ -136,8 +147,7 @@ const snapshotSelectItems = computed(() => {
     return {
       value: s.Id,
       title: `${fmtDateTime(s.CreatedAt)} · ${t(snapshotReasonI18nKey(s.Reason), s.Reason ?? 'manual')}`,
-      // Snapshots are host-wide; the coverage line is what says whether the
-      // database being browsed is inside a given one.
+      // Snapshots are host-wide; the coverage line shows whether the browsed database is in this one.
       subtitle: [snapshotCoverage(s.Databases) || t('snapshotNoAttribution'), foreign]
         .filter(Boolean)
         .join(' · '),
@@ -162,7 +172,6 @@ async function loadSnapshotsList() {
     return
   }
   try {
-    // Snapshots are host-wide: one holds every database of the instance.
     const res = await getSnapshots({
       cluster_name: clusterName.value,
       instance: hostName.value,
@@ -268,22 +277,23 @@ const statsWindowUnknown = computed(() => t('compare.statsWindowUnknown'))
 
 const selectedSnapshot = computed(() =>
   selectedSnapshotId.value
-    ? snapshotsList.value.find(s => s.Id === selectedSnapshotId.value) ?? null
+    ? (snapshotsList.value.find((s) => s.Id === selectedSnapshotId.value) ?? null)
     : null,
 )
 
 // Snapshots taken before per-database attribution hold instance-wide rows only.
-const legacySnapshot = computed(() =>
-  isViewingSnapshot.value && (selectedSnapshot.value?.JsonVersion ?? 2) < 2,
+const legacySnapshot = computed(
+  () => isViewingSnapshot.value && (selectedSnapshot.value?.JsonVersion ?? 2) < 2,
 )
 
-// Narrowing a snapshot to a database it never held leaves an empty page; say so
-// instead of letting it read as "this database ran nothing".
-const snapshotMissesDatabase = computed(() =>
-  isViewingSnapshot.value &&
-  !legacySnapshot.value &&
-  scope.value === 'database' &&
-  !snapshotCovers(selectedSnapshot.value?.Databases, databaseName.value),
+// An empty page after narrowing to a database the snapshot never held must not read as
+// "this database ran nothing".
+const snapshotMissesDatabase = computed(
+  () =>
+    isViewingSnapshot.value &&
+    !legacySnapshot.value &&
+    scope.value === 'database' &&
+    !snapshotCovers(selectedSnapshot.value?.Databases, databaseName.value),
 )
 
 // Without the switch on screen there is nothing to point the reader at.
@@ -291,14 +301,23 @@ const snapshotMissesDatabaseKey = computed(() =>
   hasScopeChoice.value ? 'snapshotMissesDatabase' : 'snapshotMissesDatabaseOnly',
 )
 
-// Span from the last pg_stat_statements reset to the moment the numbers were
-// taken — how much history the report covers, not how old the snapshot is.
+// Last pg_stat_statements reset to capture time: the history covered, not the snapshot's age.
 const statsWindowText = computed(() => {
   if (isViewingSnapshot.value && selectedSnapshot.value) {
-    return fmtWindow(selectedSnapshot.value.PgssStatsReset ?? undefined, selectedSnapshot.value.CreatedAt, t, statsWindowUnknown.value)
+    return fmtWindow(
+      selectedSnapshot.value.PgssStatsReset ?? undefined,
+      selectedSnapshot.value.CreatedAt,
+      t,
+      statsWindowUnknown.value,
+    )
   }
   if (!isViewingSnapshot.value && livePgssStatsReset.value) {
-    return fmtWindow(livePgssStatsReset.value, new Date().toISOString(), t, statsWindowUnknown.value)
+    return fmtWindow(
+      livePgssStatsReset.value,
+      new Date().toISOString(),
+      t,
+      statsWindowUnknown.value,
+    )
   }
   return ''
 })
@@ -317,48 +336,52 @@ async function loadQueryStatsStatus() {
   }
 }
 
-watch([clusterName, hostName, databaseName], async () => {
-  clearError()
-  snapshotData.value = null
-  await loadQueryStatsStatus()
-  await loadLivePgssReset()
-  await loadSnapshotsStatus()
-  await loadSnapshotsList()
+watch(
+  [clusterName, hostName, databaseName],
+  async () => {
+    clearError()
+    snapshotData.value = null
+    await loadQueryStatsStatus()
+    await loadLivePgssReset()
+    await loadSnapshotsStatus()
+    await loadSnapshotsList()
 
-  const urlSnapshot = route.query.snapshot as string | undefined
+    const urlSnapshot = route.query.snapshot as string | undefined
 
-  // Cluster context may still be resolving (clusters store loads asynchronously,
-  // so clusterName/hostName from useClusterInfo are null on the first run after an
-  // SPA navigation). In that case loadSnapshotsList() returned an empty list — do
-  // NOT treat the URL snapshot as "not found" or strip it from the URL yet. The
-  // watch re-fires once clusterName/hostName settle, and the snapshot is restored.
-  if (!clusterName.value || !hostName.value || !databaseName.value) {
-    return
-  }
+    // clusterName/hostName are null on the first run after an SPA navigation, so
+    // loadSnapshotsList() returned an empty list: don't treat the URL snapshot as
+    // not found or strip it yet. The watch re-fires once they settle.
+    if (!clusterName.value || !hostName.value || !databaseName.value) {
+      return
+    }
 
-  // Restore snapshot from URL or reset
-  if (urlSnapshot && snapshotIdsSet.value.has(urlSnapshot)) {
-    if (selectedSnapshotId.value === urlSnapshot) {
-      await loadSnapshotData(urlSnapshot)
+    if (urlSnapshot && snapshotIdsSet.value.has(urlSnapshot)) {
+      if (selectedSnapshotId.value === urlSnapshot) {
+        await loadSnapshotData(urlSnapshot)
+      } else {
+        selectedSnapshotId.value = urlSnapshot
+      }
     } else {
-      selectedSnapshotId.value = urlSnapshot
+      if (urlSnapshot) {
+        snapshotSnackbarMsg.value = t('snapshotNotFound')
+        snapshotSnackbarColor.value = 'warning'
+        snapshotSnackbar.value = true
+      }
+      selectedSnapshotId.value = null
+      syncSnapshotToUrl(null)
     }
-  } else {
-    if (urlSnapshot) {
-      // Snapshot from URL not found — notify and clean URL
-      snapshotSnackbarMsg.value = t('snapshotNotFound')
-      snapshotSnackbarColor.value = 'warning'
-      snapshotSnackbar.value = true
-    }
-    selectedSnapshotId.value = null
-    syncSnapshotToUrl(null)
-  }
-}, { immediate: true })
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
-  <v-alert v-if="pgssUnavailable" type="warning" class="mb-4" closable>{{ pgssWarningMessage }}</v-alert>
-  <v-alert v-if="pgssRestricted" type="info" class="mb-4" closable>{{ t('pgssRestricted', { ext: statsSourceName }) }}</v-alert>
+  <v-alert v-if="pgssUnavailable" type="warning" class="mb-4" closable>{{
+    pgssWarningMessage
+  }}</v-alert>
+  <v-alert v-if="pgssRestricted" type="info" class="mb-4" closable>{{
+    t('pgssRestricted', { ext: statsSourceName })
+  }}</v-alert>
 
   <div class="d-flex align-center ga-2 mb-2 flex-wrap">
     <v-select
@@ -370,10 +393,15 @@ watch([clusterName, hostName, databaseName], async () => {
       density="compact"
       variant="outlined"
       hide-details
-      style="max-width: 300px;"
+      style="max-width: 300px"
     />
     <ScopeSwitch :force-instance="legacySnapshot" />
-    <v-tooltip v-if="statsWindowText" :text="t('compare.statsWindowHint', { ext: statsSourceName })" location="bottom" max-width="420">
+    <v-tooltip
+      v-if="statsWindowText"
+      :text="t('compare.statsWindowHint', { ext: statsSourceName })"
+      location="bottom"
+      max-width="420"
+    >
       <template #activator="{ props: tp }">
         <span v-bind="tp" class="text-caption text-medium-emphasis d-inline-flex align-center ga-1">
           <v-icon size="small">mdi-timer-sand</v-icon>
@@ -424,7 +452,12 @@ watch([clusterName, hostName, databaseName], async () => {
   </div>
 
   <v-alert v-if="snapshotMissesDatabase" type="info" class="mb-4">
-    {{ t(snapshotMissesDatabaseKey, { database: databaseName, databases: snapshotCoverage(selectedSnapshot?.Databases) }) }}
+    {{
+      t(snapshotMissesDatabaseKey, {
+        database: databaseName,
+        databases: snapshotCoverage(selectedSnapshot?.Databases),
+      })
+    }}
   </v-alert>
 
   <v-progress-linear v-if="snapshotLoading" indeterminate class="mb-4" />

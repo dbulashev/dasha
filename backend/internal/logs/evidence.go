@@ -10,18 +10,8 @@ import (
 	"github.com/dbulashev/dasha/internal/logs/insights"
 )
 
-// PlansForQueryIDs reads a window for the plans of the given statements.
-//
-// It is what the index advisor asks for, and it answers ErrDisabled unless the
-// feature is switched on: the report has to build exactly as it does on a
-// cluster with no log source at all, and a caller that gets an error leaves its
-// candidates saying evidence was never searched — which is not the same claim
-// as having searched and found none.
-//
-// Nothing is pushed down per statement: a set of identifiers is not a filter a
-// store runs, so the window is read once for every plan record in it and the
-// identifiers are matched here. That also makes one scan serve a whole report
-// rather than one per candidate.
+// Nothing is pushed down per statement: an ID set is not a store filter, so the
+// window is read once and the IDs are matched here.
 func (s *service) PlansForQueryIDs(
 	ctx context.Context,
 	cluster, stream, database string,
@@ -41,9 +31,8 @@ func (s *service) PlansForQueryIDs(
 		return insights.PlanWindow{}, s.logEvidenceUnavailable(cluster, stream, err)
 	}
 
-	// The report answers for one database, and a statement identifier does not
-	// tell two cloned databases apart. Plans that cannot be scoped to the
-	// database are no evidence about it.
+	// A statement ID does not tell cloned databases apart; plans not scoped to
+	// the database are no evidence about it.
 	if database == "" || b.fields.Database == "" {
 		return insights.PlanWindow{}, s.logEvidenceUnavailable(cluster, stream,
 			fmt.Errorf("%w: stream %q carries no database", ErrInvalid, stream))
@@ -64,9 +53,7 @@ func (s *service) PlansForQueryIDs(
 
 	s.logRead(ctx, "log plan evidence", cluster, b.sourceName, stream)
 
-	// No snapshot: this scan answers another report rather than a page the user
-	// can come back to, and storing it would spend the daily volume on rows
-	// nothing ever reads.
+	// No snapshot: the scan feeds another report, nobody comes back to it.
 	res, groups, err := s.scanPlans(ctx, b, q, s.planLogging(ctx, b.cluster, q.Host))
 	if err != nil {
 		return insights.PlanWindow{}, s.logEvidenceUnavailable(cluster, stream, err)
@@ -87,9 +74,8 @@ func (s *service) PlansForQueryIDs(
 	}, nil
 }
 
-// logEvidenceUnavailable reports at Info what the report itself cannot say: the
-// candidates come back with the evidence unsearched, and the reason is here or
-// nowhere. ErrDisabled never reaches it — the default state is not an incident.
+// The report cannot say why evidence is missing, so the reason is logged here.
+// ErrDisabled never reaches it.
 func (s *service) logEvidenceUnavailable(cluster, stream string, err error) error {
 	s.logger.Info("index advisor plan evidence unavailable",
 		zap.String("cluster", cluster),

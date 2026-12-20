@@ -153,7 +153,6 @@ router.beforeEach(async (to) => {
 
   if (auth.isAuthenticated) {
     const returnUrl = auth.consumeReturnUrl()
-    // Convert the saved browser URL to a base-relative route.
     const base = appURL('')
     const route = returnUrl ? returnUrl.slice(base.length) || '/' : null
     if (route && route !== to.fullPath) {

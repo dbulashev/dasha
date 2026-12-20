@@ -8,20 +8,14 @@ import (
 )
 
 const (
-	// maxIdentLen is NAMEDATALEN - 1. PostgreSQL silently truncates anything
-	// longer, and the script would then attach an index by a name the server
-	// never created.
+	// NAMEDATALEN - 1. Longer names are silently truncated, so ATTACH would name an index the server never created.
 	maxIdentLen = 63
-	// ddlMaxPartitions caps how many partitions the script spells out. Trees of
-	// several hundred are ordinary, and nobody reads a thousand-line suggestion:
-	// past the cap the script says what it left out instead of looking complete.
+	// Past the cap the script says what it left out instead of looking complete.
 	ddlMaxPartitions = 20
 )
 
-// ddlScope is what a partitioned candidate's DDL needs beyond the candidate
-// itself: the tree under the root, and every identifier pg_class already holds.
-// ATTACH names both indexes, so the script cannot leave the naming to the server
-// the way a plain CREATE INDEX does — and a name that collides fails the script.
+// ATTACH names both indexes, so the script cannot leave naming to the server,
+// and a colliding name fails it; hence every identifier pg_class holds is tracked.
 type ddlScope struct {
 	children map[RelKey][]RelKey
 	kinds    map[RelKey]string
@@ -58,8 +52,6 @@ func newDDLScope(cat Catalog) *ddlScope {
 	return s
 }
 
-// leaves counts the partitions that hold data. Those are the ones a concurrent
-// build has to run on, and the ones that will maintain the index afterwards.
 func (s *ddlScope) leaves(node RelKey) int {
 	if s.kinds[node] != partitionedKind {
 		return 1
@@ -73,8 +65,8 @@ func (s *ddlScope) leaves(node RelKey) int {
 	return n
 }
 
-// reserve names an index the way PostgreSQL would and marks the name used, so
-// two candidates on the same table cannot be handed the same one.
+// Names an index the way PostgreSQL would and marks the name used, so two
+// candidates on one table do not get the same one.
 func (s *ddlScope) reserve(rel RelKey, columns []string) RelKey {
 	base := rel.Name + "_" + strings.Join(columns, "_") + "_idx"
 
@@ -93,14 +85,10 @@ func (s *ddlScope) reserve(rel RelKey, columns []string) RelKey {
 	}
 }
 
-// ddlFor renders what the user is invited to run.
-//
-// CONCURRENTLY is the default because the alternative locks the table against
-// writes for the whole build. A partitioned table cannot have it — PostgreSQL
-// rejects CREATE INDEX CONCURRENTLY on the root outright — so there the script
-// takes the way round the manual prescribes: an ON ONLY index on the root, which
-// is created invalid and locks nothing, then a concurrent build on every
-// partition and an ATTACH each. The root index turns valid with the last one.
+// PostgreSQL rejects CREATE INDEX CONCURRENTLY on a partitioned root, so there:
+// an ON ONLY index on the root (created invalid, locks nothing), then a
+// concurrent build on every partition and an ATTACH each. The root index turns
+// valid with the last one.
 func ddlFor(key RelKey, columns, predicate []string, s *ddlScope) string {
 	cols := columnList(columns) + whereClause(predicate)
 
@@ -108,8 +96,7 @@ func ddlFor(key RelKey, columns, predicate []string, s *ddlScope) string {
 		return "CREATE INDEX CONCURRENTLY ON " + key.quoted() + " " + cols + ";"
 	}
 
-	// A tree with no partitions holds no rows, so there is nothing for a lock to
-	// hold up and nothing to attach.
+	// No partitions means no rows: nothing to lock and nothing to attach.
 	if len(s.children[key]) == 0 {
 		return "CREATE INDEX ON " + key.quoted() + " " + cols + ";"
 	}
@@ -156,9 +143,8 @@ func partitionDDL(root RelKey, columns []string, cols string, s *ddlScope) strin
 	return w.buf.String()
 }
 
-// ddlWriter walks the partition tree from the root down, so that every level
-// gets its own index and its own ATTACH: an index may only be attached to the
-// index of the table its own table is a direct partition of.
+// Every level gets its own index and ATTACH: an index attaches only to the index
+// of the table its own table is a direct partition of.
 type ddlWriter struct {
 	scope   *ddlScope
 	columns []string
@@ -215,9 +201,8 @@ func columnList(columns []string) string {
 
 func (k RelKey) quoted() string { return quoteIdent(k.Schema) + "." + quoteIdent(k.Name) }
 
-// quoteIdent always quotes. An unquoted identifier would be folded to lower case
-// and would break on a keyword, and this string is handed to a human to run
-// against production — pg_dump quotes everything for the same reason.
+// Always quotes: an unquoted identifier is folded to lower case and breaks on a
+// keyword, and the script is run by a human against production.
 func quoteIdent(s string) string {
 	return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
 }
@@ -229,8 +214,7 @@ func truncIdent(base, suffix string) string {
 	}
 
 	base = base[:limit]
-	// The cut is by bytes, and landing inside a character would make the name
-	// unpronounceable to the server.
+	// The cut is by bytes and must not land inside a character.
 	for len(base) > 0 && !utf8.ValidString(base) {
 		base = base[:len(base)-1]
 	}

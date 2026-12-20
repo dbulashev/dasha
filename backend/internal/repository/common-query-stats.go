@@ -16,7 +16,6 @@ import (
 	"github.com/dbulashev/dasha/internal/query"
 )
 
-// extensionTemplateData names one extension for the status probes.
 type extensionTemplateData struct {
 	Extension string
 }
@@ -27,10 +26,8 @@ func (p *PgxPool) GetQueryStatsStatus(
 	instanceName,
 	databaseName string,
 ) (dto.QueryStatsStatus, error) {
-	// Same pool the statistics are read through, so the status describes what
-	// the pages actually show: on a multi-database instance the extension may
-	// live in another database, and reporting it as missing there would deny
-	// data that is being displayed.
+	// Same pool the statistics are read through: the extension may live in another
+	// database, and reporting it missing would deny data that is being displayed.
 	pool, err := p.pgssPool(ctx, clusterName, instanceName, databaseName)
 	if err != nil {
 		return dto.QueryStatsStatus{}, fmt.Errorf("GetQueryStatsStatus | %w", err)
@@ -72,9 +69,8 @@ func (p *PgxPool) GetQueryStatsStatus(
 	}, nil
 }
 
-// getQueryStatsAvailable reports whether the extension can be installed here and
-// which one the messages should name. Absent a resolved source the candidates are
-// tried in recommendation order.
+// Also picks the extension the messages should name; without a resolved source
+// the candidates are tried in recommendation order.
 func (p *PgxPool) getQueryStatsAvailable(
 	ctx context.Context,
 	serverVersion int,
@@ -238,8 +234,8 @@ func (p *PgxPool) storeStatsReadable(key statsReadableKey, readable bool) {
 	p.statsReadable.Store(key, statsReadableEntry{readable: readable, expires: time.Now().Add(ttl)})
 }
 
-// statsUnavailable reports whether a failed statistics query is explained by
-// statistics the role cannot read, as confirmed by a fresh probe.
+// The error code alone is not enough: unreadable statistics must be confirmed
+// by a fresh probe.
 func (p *PgxPool) statsUnavailable(ctx context.Context, pool *pgxpool.Pool, err error) bool {
 	if !isStatsUnavailable(err) {
 		return false

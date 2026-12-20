@@ -24,7 +24,6 @@ const (
 	testExtNs = `"ext"`
 )
 
-// stubResolver builds a resolver over canned catalog and probe answers.
 type stubResolver struct {
 	installed  map[string]catalogExt
 	catalogErr error

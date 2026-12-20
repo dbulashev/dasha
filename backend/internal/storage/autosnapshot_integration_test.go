@@ -32,8 +32,7 @@ func newAutosnapshotConfigTestStorage(t *testing.T) *Storage {
 	return &Storage{pool: pool, ddlPool: pool, logger: zap.NewNop()}
 }
 
-// mustNotRun fails if ch closes within the window: the other transaction got
-// through while it should have been waiting on the config row.
+// Fails if ch closes in the window: the other tx got through instead of waiting on the config row.
 func mustNotRun(t *testing.T, ch <-chan struct{}, what string) {
 	t.Helper()
 
@@ -44,8 +43,7 @@ func mustNotRun(t *testing.T, ch <-chan struct{}, what string) {
 	}
 }
 
-// awaitEntered waits for the worker's callback to start; a worker error
-// (Begin, config read) is reported instead of hanging on entered.
+// Reports a worker error instead of hanging on entered.
 func awaitEntered(t *testing.T, entered <-chan struct{}, workerErr <-chan error) {
 	t.Helper()
 

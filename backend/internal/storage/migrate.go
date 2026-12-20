@@ -43,7 +43,7 @@ ALTER TABLE snapshots ADD COLUMN IF NOT EXISTS pgss_stats_reset timestamptz`
 	addSnapshotReasonSQL = `
 ALTER TABLE snapshots ADD COLUMN IF NOT EXISTS reason text NOT NULL DEFAULT 'manual'`
 
-	// Nullable, no default: NULL means "not recorded", not "pg_stat_statements".
+	// NULL means "not recorded", not "pg_stat_statements".
 	addSnapshotStatsSourceSQL = `
 ALTER TABLE snapshots ADD COLUMN IF NOT EXISTS stats_source text`
 
@@ -172,10 +172,8 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 	createAPITokensSubjectIdxSQL = `
 CREATE INDEX IF NOT EXISTS idx_api_tokens_subject ON api_tokens (subject)`
 
-	// subject is the OIDC email — the same key api_tokens.subject stores, so a
-	// user joins to the tokens they own. Rows appear on first sign-in; the table
-	// is an audit of who has access, not an authorization source (roles still
-	// come from the IdP on every login).
+	// Audit of who has access, not an authorization source: roles come from the
+	// IdP on every login.
 	createUsersSQL = `
 CREATE TABLE IF NOT EXISTS users (
     subject       text PRIMARY KEY,
@@ -185,11 +183,8 @@ CREATE TABLE IF NOT EXISTS users (
     last_login_at timestamptz
 )`
 
-	// hot_anchor is the only hot-objects table that gets rewritten (every row,
-	// once per day). Only non-indexed columns change on upsert, so updates are
-	// HOT-eligible; fillfactor 70 leaves page room for the HOT chains, keeping
-	// both the table and the PK index bloat-free. Do NOT index the updated
-	// columns (captured_at etc.) — that would defeat HOT.
+	// Every row is rewritten daily; fillfactor 70 keeps those updates HOT.
+	// Do not index the updated columns (captured_at etc.): that defeats HOT.
 	createHotAnchorSQL = `
 CREATE TABLE IF NOT EXISTS hot_anchor (
     cluster_name text NOT NULL,
@@ -208,8 +203,8 @@ CREATE TABLE IF NOT EXISTS hot_anchor (
     CONSTRAINT hot_anchor_pkey PRIMARY KEY (cluster_name, instance, database, kind, schema_name, object_name)
 ) WITH (fillfactor = 70)`
 
-	// part_sig fingerprints the leaf-partition set summed into a rollup target;
-	// a change invalidates the interval. Non-indexed → stays HOT-eligible.
+	// Fingerprints the leaf-partition set summed into a rollup target; a change
+	// invalidates the interval.
 	addHotAnchorPartSigSQL = `
 ALTER TABLE hot_anchor ADD COLUMN IF NOT EXISTS part_sig text NOT NULL DEFAULT ''`
 
@@ -255,8 +250,6 @@ CREATE TABLE IF NOT EXISTS hot_top (
 CREATE INDEX IF NOT EXISTS idx_hot_top_object
     ON hot_top (cluster_name, database, kind, schema_name, object_name, captured_at DESC)`
 
-	// hot_schedule is a standard 5-field cron expression: it expresses both
-	// "at a fixed time" (0 3 * * *) and "every N" (0 * * * *, */30 * * * *).
 	addAutosnapshotHotConfigSQL = `
 ALTER TABLE autosnapshot_config_global
     ADD COLUMN IF NOT EXISTS hot_enabled        boolean NOT NULL DEFAULT true,
@@ -268,18 +261,13 @@ ALTER TABLE autosnapshot_config_global
 ALTER TABLE autosnapshot_config_global
     ADD COLUMN IF NOT EXISTS hot_cold_window_days int NOT NULL DEFAULT 7`
 
-	// Cleans up the pre-release hot_interval column (replaced by hot_schedule
-	// before the feature ever shipped).
+	// Pre-release column, replaced by hot_schedule.
 	dropAutosnapshotHotIntervalSQL = `
 ALTER TABLE autosnapshot_config_global DROP COLUMN IF EXISTS hot_interval`
 
-	// One row = one raw cumulative pg_stat_io slice of one host. The whole
-	// matrix goes into a single jsonb: a snapshot is only ever read whole (a
-	// delta is the pairwise difference of two of them), and a row per
-	// combination would multiply a 5-minute schedule into tens of thousands of
-	// rows per host per day for no access path anyone uses.
-	// The columns beside it are read on their own: they lay out the series and
-	// decide which bodies a request has to touch at all.
+	// One row = one raw cumulative pg_stat_io slice of one host. The matrix is a
+	// single jsonb: a row per combination would be tens of thousands of rows per
+	// host per day. The other columns are read alone to pick which bodies to open.
 	createIOSnapshotSQL = `
 CREATE TABLE IF NOT EXISTS io_snapshot (
     cluster_name        text NOT NULL,
@@ -294,16 +282,14 @@ CREATE TABLE IF NOT EXISTS io_snapshot (
     CONSTRAINT io_snapshot_pkey PRIMARY KEY (cluster_name, instance, captured_at)
 ) PARTITION BY RANGE (captured_at)`
 
-	// Nullable: captures taken before the column existed recorded no
-	// track_wal_io_timing, and a backfilled false would read as the setting
-	// having been off on a PostgreSQL 18 host.
+	// Nullable: a backfilled false would read as the setting having been off on
+	// a PostgreSQL 18 host.
 	addIOSnapshotWALTimingSQL = `
 ALTER TABLE io_snapshot
     ADD COLUMN IF NOT EXISTS track_wal_io_timing boolean`
 
-	// pg_stat_lock slices share the pg_stat_io schedule, partitions and
-	// retention. The settings are stored per capture: the hints must name the
-	// values that were in force in the window being read.
+	// Shares the pg_stat_io schedule, partitions and retention. Settings are
+	// stored per capture: hints must name the values in force in that window.
 	createLockStatSnapshotSQL = `
 CREATE TABLE IF NOT EXISTS lock_stat_snapshot (
     cluster_name              text        NOT NULL,
@@ -323,9 +309,9 @@ ALTER TABLE autosnapshot_config_global
     ADD COLUMN IF NOT EXISTS io_schedule       text    NOT NULL DEFAULT '*/5 * * * *',
     ADD COLUMN IF NOT EXISTS io_retention_days int     NOT NULL DEFAULT 30`
 
-	// One row = one read of a log window. summary is the answer the endpoint
-	// gave, without its plan groups. Both insights tables are emptied whole by
-	// the daemon once a day, so neither is partitioned nor indexed by time.
+	// summary is the endpoint's answer without plan groups. Both insights tables
+	// are emptied daily by the daemon, so they are neither partitioned nor
+	// time-indexed.
 	createLogInsightsScansSQL = `
 CREATE TABLE IF NOT EXISTS log_insights_scans (
     scan_id      uuid PRIMARY KEY,
@@ -339,8 +325,8 @@ CREATE TABLE IF NOT EXISTS log_insights_scans (
     summary      jsonb NOT NULL
 )`
 
-	// ord is the rank of the group by total time within its scan; group_row
-	// repeats the columns beside it so a listing never opens the plan tree.
+	// ord ranks groups by total time within a scan; group_row repeats the other
+	// columns so a listing never opens the plan tree.
 	createLogInsightsGroupsSQL = `
 CREATE TABLE IF NOT EXISTS log_insights_groups (
     scan_id   uuid NOT NULL,
@@ -359,7 +345,7 @@ CREATE TABLE IF NOT EXISTS log_insights_groups (
 CREATE INDEX IF NOT EXISTS idx_log_insights_groups_query
     ON log_insights_groups (scan_id, query_id)`
 
-	// PII catalog tables are small and rarely change: not partitioned.
+	// Small and rarely changing: not partitioned.
 	createPIICatalogStatusSQL = `
 CREATE TABLE IF NOT EXISTS pii_catalog_status (
     cluster_name    text        NOT NULL,
@@ -395,22 +381,17 @@ var piiCatalogDDL = []string{
 	createPIICatalogColumnSQL,
 }
 
-// partitionedTables lists the day-partitioned tables managed together —
-// partitions for each table are created and dropped as a group per day.
 var partitionedTables = []string{"snapshots", "query_texts", "trigger_events"}
 
-// hotPartitionedTables is a SEPARATE partition group: hot-objects history has
-// its own day-based retention (hot_retention_days) and must not be dropped by
-// the size-based pgss retention, which removes whole day-groups of
-// partitionedTables once RetentionBytes is exceeded.
+// Separate group: hot history has its own day-based retention
+// (hot_retention_days) and must not be dropped by the size-based pgss retention
+// of partitionedTables.
 var hotPartitionedTables = []string{"hot_snapshot", "hot_top"}
 
-// ioPartitionedTables is a third partition group, for the same reason as the
-// hot one: pg_stat_io and pg_stat_lock history is far denser and ages out much
+// Separate group: pg_stat_io and pg_stat_lock history is denser and ages out
 // faster (io_retention_days).
 var ioPartitionedTables = []string{"io_snapshot", "lock_stat_snapshot"}
 
-// Migrate creates parent tables and partitions for the next partitionDaysAhead days.
 func Migrate(ctx context.Context, cfg string, logger *zap.Logger) error {
 	s, err := newFromDSN(ctx, cfg)
 	if err != nil {
@@ -511,9 +492,8 @@ func (s *Storage) migrate(ctx context.Context, logger *zap.Logger) error {
 	return nil
 }
 
-// ensurePartitions creates daily partitions for all partitioned tables if they don't
-// exist. Runs on the DDL pool (the migration role) so the DML-only service role does
-// not need partition-creation privileges at snapshot-write time.
+// Runs on the DDL pool so the DML-only service role needs no partition-creation
+// privileges at write time.
 func (s *Storage) ensurePartitions(ctx context.Context, day time.Time) error {
 	dayStr := day.Format("20060102")
 	from := day.Format("2006-01-02")
@@ -533,9 +513,7 @@ func (s *Storage) ensurePartitions(ctx context.Context, day time.Time) error {
 	return nil
 }
 
-// ensureIOPartitions mirrors ensurePartitions for the pg_stat_io partition
-// group (separate retention lifecycle — see ioPartitionedTables). Each insert
-// names only its own table, so a tick does not repeat the DDL of its neighbour.
+// Takes tables so a tick does not repeat the DDL of its neighbour.
 func (s *Storage) ensureIOPartitions(ctx context.Context, day time.Time, tables ...string) error {
 	dayStr := day.Format("20060102")
 	from := day.Format("2006-01-02")
@@ -555,8 +533,6 @@ func (s *Storage) ensureIOPartitions(ctx context.Context, day time.Time, tables 
 	return nil
 }
 
-// ensureHotPartitions mirrors ensurePartitions for the hot-objects partition
-// group (separate retention lifecycle — see hotPartitionedTables).
 func (s *Storage) ensureHotPartitions(ctx context.Context, day time.Time) error {
 	dayStr := day.Format("20060102")
 	from := day.Format("2006-01-02")

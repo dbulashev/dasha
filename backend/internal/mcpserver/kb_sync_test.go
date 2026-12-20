@@ -2,7 +2,7 @@ package mcpserver
 
 // Importing the backend's own packages is allowed only here: a _test.go import
 // is never linked into cmd/dasha-mcp. Threshold values inside rule closures stay
-// unchecked — changing them must touch kb too.
+// unchecked.
 
 import (
 	"io/fs"
@@ -17,8 +17,6 @@ import (
 	"github.com/dbulashev/dasha/internal/sqlparse"
 )
 
-// maxKBFileBytes caps one knowledge-base file so reading a resource cannot
-// flood a small model's context.
 const maxKBFileBytes = 24 * 1024
 
 var kbLangs = []string{"en", "ru"}
@@ -59,12 +57,8 @@ func TestKB_CoversEveryHealthRule(t *testing.T) {
 	}
 }
 
-// TestHealthDetails_RuleAliasesExist keeps the health_details drill-down table in
-// lockstep with the rules engine. Each entry advertises the rule_ids it explains,
-// and the tool accepts those as aliases; if a rule is renamed or dropped, the alias
-// would silently stop resolving and the model's "pass the rule_id back" flow would
-// break with an unknown-detail error. The duplicate check matters too: a rule
-// aliased by two details would be silently overwritten when the index is built.
+// A renamed or dropped rule would silently stop resolving as a health_details alias;
+// a rule aliased by two details would be silently overwritten when the index is built.
 func TestHealthDetails_RuleAliasesExist(t *testing.T) {
 	t.Parallel()
 
@@ -119,7 +113,6 @@ func TestKB_SizeAndLanguageParity(t *testing.T) {
 		}
 	}
 
-	// Every language must ship the same set of files.
 	if len(files["en"]) == 0 {
 		t.Fatalf("no kb files embedded for en")
 	}
@@ -149,8 +142,6 @@ func TestKB_SizeAndLanguageParity(t *testing.T) {
 	}
 }
 
-// headingLevels returns the depth of each markdown heading in order (2 for "##",
-// 3 for "###"), which is a translation-independent fingerprint of a file's shape.
 func headingLevels(t *testing.T, path string) []int {
 	t.Helper()
 
@@ -175,14 +166,10 @@ func headingLevels(t *testing.T, path string) []int {
 	return levels
 }
 
-// TestAdvisorReasons_Classified keeps the not_parsed classification in lockstep
-// with the codes the backend emits. A renamed or removed constant breaks the
-// build here; a changed value falls out of the map. A code that appears later is
-// covered by the default (unknown = a gap), which is why only removal and
-// renaming need catching.
+// A removed or renamed constant breaks the build; a changed value falls out of the map.
+// Unknown codes default to a gap, so only removal and renaming need catching.
 //
-// unsupported_syntax is absent: doc/swagger.yaml lists it, but no constant in
-// either package produces it.
+// unsupported_syntax is absent: doc/swagger.yaml lists it, but no constant produces it.
 func TestAdvisorReasons_Classified(t *testing.T) {
 	t.Parallel()
 
