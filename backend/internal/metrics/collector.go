@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 type Collector struct {
@@ -242,19 +243,38 @@ func (co *Collector) Range(ctx context.Context, cluster, instance string, r Rang
 		sigs = CoreSignals
 	}
 
-	byTS := make(map[int64]Signals)
+	// Not the batcher's shared slots: history must not queue behind a fleet pass.
+	results := make([][]Series, len(sigs))
 
-	for _, sig := range sigs {
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(cap(co.batch.sem))
+
+	for i, sig := range sigs {
 		expr, ok := co.exprFor(rt, sig)
 		if !ok {
 			continue
 		}
 
-		series, err := co.client.QueryRange(ctx, expr, r)
-		if err != nil {
-			return nil, err
-		}
+		g.Go(func() error {
+			series, err := co.client.QueryRange(gctx, expr, r)
+			if err != nil {
+				return err
+			}
 
+			results[i] = series
+
+			return nil
+		})
+	}
+
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
+	byTS := make(map[int64]Signals)
+
+	for i, sig := range sigs {
+		series := results[i]
 		if len(series) == 0 {
 			continue
 		}

@@ -267,7 +267,7 @@ func (d *Daemon) loop(ctx context.Context) error {
 			d.logger.Warn("read config failed", zap.Error(err))
 			tickFailed(ctx)
 			observeTick(start)
-			timer.Reset(interval)
+			timer.Reset(untilNextTick(interval, time.Since(start)))
 
 			continue
 		}
@@ -289,8 +289,13 @@ func (d *Daemon) loop(ctx context.Context) error {
 		d.maybeRunInsightsRetention(ctx)
 
 		observeTick(start)
-		timer.Reset(interval)
+		timer.Reset(untilNextTick(interval, time.Since(start)))
 	}
+}
+
+// Counted from tick start: triggers expect samples poll_interval apart.
+func untilNextTick(interval, elapsed time.Duration) time.Duration {
+	return max(interval-elapsed, 0)
 }
 
 const defaultPollInterval = 30 * time.Second

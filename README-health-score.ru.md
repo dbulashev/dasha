@@ -296,6 +296,9 @@ health_score:
       url: "http://victoria-metrics:8428"
       # auth (как секрет): type none|bearer|basic, креды через env
       auth: { type: bearer, token_from_env: DASHA_METRICS_DATASOURCE_TOKEN }
+      timeout: 10s           # предел одного запроса
+      max_query_bytes: 14000 # предел длины склеенного запроса
+      max_concurrency: 4     # сколько запросов идёт одновременно
     providers_default: { core: pgscv, pooler: pgbouncer, host: pgscv_system }
     selectors: { … }   # шаблоны лейблов на провайдера (дефолты в комплекте)
     targets:           # проекция каждой Dasha-цели (cluster, instance) на лейблы datasource
@@ -303,6 +306,12 @@ health_score:
 ```
 
 Auth datasource поддерживает `token_from_env` (bearer) и `username` + `password_from_env` (basic) — резолвятся из окружения как остальные `*_from_env`-секреты, поэтому креды инжектятся из Secret, а не лежат инлайн. `type: none` (по умолчанию) кредов не требует.
+
+Обзор флота склеивает запросы по многим инстансам в один. `max_query_bytes` держите ниже
+`-search.maxQueryLen` у vmselect (по умолчанию 16 КБ): слишком длинный запрос VictoriaMetrics отклонит,
+и Dasha будет делить его пополам. `max_concurrency` ограничивает, сколько склеенных запросов обзора
+идёт одновременно. История Health Score инстанса запрашивает сигналы с тем же пределом, но считает его
+отдельно и обзора флота не ждёт.
 
 ### Несколько VictoriaMetrics
 

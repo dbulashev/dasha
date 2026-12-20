@@ -296,6 +296,9 @@ health_score:
       url: "http://victoria-metrics:8428"
       # auth (treat as secret): type none|bearer|basic, credentials via env
       auth: { type: bearer, token_from_env: DASHA_METRICS_DATASOURCE_TOKEN }
+      timeout: 10s           # one request
+      max_query_bytes: 14000 # one batched query
+      max_concurrency: 4     # requests in flight
     providers_default: { core: pgscv, pooler: pgbouncer, host: pgscv_system }
     selectors: { … }   # per-provider label templates (sensible defaults shipped)
     targets:           # map each Dasha (cluster, instance) to datasource labels
@@ -303,6 +306,12 @@ health_score:
 ```
 
 Datasource auth supports `token_from_env` (bearer) and `username` + `password_from_env` (basic), resolved from the environment like the other `*_from_env` secrets — so credentials are injected from a Secret rather than stored inline. `type: none` (default) needs no credentials.
+
+The fleet overview batches queries for many instances into one. Keep `max_query_bytes` under vmselect's
+`-search.maxQueryLen` (16 KB by default): VictoriaMetrics rejects a longer query and Dasha has to split it
+in half. `max_concurrency` caps how many batched fleet queries run at once. Health Score history of an
+instance fetches its signals under the same cap, counted separately, so it does not wait for the fleet
+overview.
 
 ### Several VictoriaMetrics instances
 

@@ -133,6 +133,30 @@ func TestClusterTickTimeout(t *testing.T) {
 	}
 }
 
+func TestUntilNextTick(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		elapsed time.Duration
+		want    time.Duration
+	}{
+		{"short tick", 10 * time.Second, 20 * time.Second},
+		{"tick as long as interval", 30 * time.Second, 0},
+		{"overrun starts at once", 45 * time.Second, 0},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := untilNextTick(30*time.Second, tc.elapsed); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestProcessClusterSafeRecoversPanic(t *testing.T) {
 	t.Parallel()
 

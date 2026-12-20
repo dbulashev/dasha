@@ -243,6 +243,26 @@ func TestRunner_RetentionOncePerDay(t *testing.T) {
 	assert.Equal(t, 2, store.retentions)
 }
 
+func TestRunner_IdleTickDoesNoWork(t *testing.T) {
+	cls := []config.Cluster{{Name: "c1", Hosts: []config.Host{"h"}, Databases: []config.Database{"app"}}}
+	c := &clock{t: time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)}
+	r := newTestRunner(t, cls, &fakeRepo{}, newFakeStore(), c)
+
+	worked, err := r.sweep(t.Context())
+	require.NoError(t, err)
+	assert.True(t, worked)
+
+	c.t = c.t.Add(time.Minute)
+	worked, err = r.sweep(t.Context())
+	require.NoError(t, err)
+	assert.False(t, worked)
+
+	c.t = time.Date(2026, 11, 18, 3, 0, 0, 0, time.UTC)
+	worked, err = r.sweep(t.Context())
+	require.NoError(t, err)
+	assert.True(t, worked)
+}
+
 func TestRunner_CancelledContextRecordsNothing(t *testing.T) {
 	cls := []config.Cluster{{Name: "c1", Hosts: []config.Host{"h"}, Databases: []config.Database{"app"}}}
 	store := newFakeStore()

@@ -217,7 +217,7 @@ config:
   #       url: "http://victoria-metrics.monitoring.svc:8428"  # VictoriaMetrics / Prometheus base URL
   #       # timeout: 10s
   #       # max_query_bytes: 14000  # one batched query; keep under vmselect -search.maxQueryLen
-  #       # max_concurrency: 4       # batched queries in flight
+  #       # max_concurrency: 4       # batched queries in flight; also per Health Score history request
   #       # auth:                            # datasource credentials — treat as secret
   #       #   type: bearer                    # none | bearer | basic
   #       #   token_from_env: DASHA_METRICS_DATASOURCE_TOKEN        # bearer: env-injected token
