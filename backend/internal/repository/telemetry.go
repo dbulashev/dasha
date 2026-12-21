@@ -42,7 +42,7 @@ var (
 	clusterErrors = promauto.With(telemetry.Registry).NewCounterVec(prometheus.CounterOpts{ //nolint:exhaustruct
 		Name: "dasha_cluster_errors_total",
 		Help: "Failed queries and connections to the fleet's clusters, by error kind.",
-	}, []string{"cluster", "kind"})
+	}, []string{"pg_cluster", "kind"})
 
 	clusterQueryDuration = promauto.With(telemetry.Registry).NewHistogram(prometheus.HistogramOpts{ //nolint:exhaustruct
 		Name:    "dasha_cluster_query_duration_seconds",
@@ -110,7 +110,7 @@ func NewErrorTracer(errs *prometheus.CounterVec) *PoolTracer {
 
 func newClusterTracer(cluster config.ClusterName) *PoolTracer {
 	return &PoolTracer{
-		errors:   clusterErrors.MustCurryWith(prometheus.Labels{"cluster": string(cluster)}),
+		errors:   clusterErrors.MustCurryWith(prometheus.Labels{"pg_cluster": string(cluster)}),
 		duration: clusterQueryDuration,
 	}
 }

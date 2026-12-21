@@ -109,7 +109,7 @@ config:
   #   max_conn_idle_time: 30s
   # autosnapshot_db_pool:   # the daemon connects as the same user; per-field override of db_pool
   #   max_conns: 2
-  #   max_conn_idle_time: 15s
+  #   max_conn_idle_time: 2m  # below the poll interval (30s) every tick reconnects to every host
 
   # -- Authentication & authorization
   # auth:

@@ -347,7 +347,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "count(sum by (cluster) (increase(dasha_cluster_errors_total{job=~\"$job\",kind=\"connect\"}[10m])) > 0) or vector(0)",
+          "expr": "count(sum by (pg_cluster) (increase(dasha_cluster_errors_total{job=~\"$job\",kind=\"connect\"}[10m])) > 0) or vector(0)",
           "legendFormat": "__auto",
           "range": true,
           "instant": false,
@@ -1206,7 +1206,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (cluster) (increase(dasha_cluster_errors_total{job=~\"$job\",kind=\"connect\"}[10m])) > 0",
+          "expr": "sum by (pg_cluster) (increase(dasha_cluster_errors_total{job=~\"$job\",kind=\"connect\"}[10m])) > 0",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -1248,7 +1248,7 @@
               "Time": true
             },
             "renameByName": {
-              "cluster": "Cluster",
+              "pg_cluster": "Cluster",
               "Value": "Connection errors, 10 min"
             }
           }
@@ -1276,7 +1276,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (cluster, kind) (increase(dasha_cluster_errors_total{job=~\"$job\"}[$__range])) > 0",
+          "expr": "sum by (pg_cluster, kind) (increase(dasha_cluster_errors_total{job=~\"$job\"}[$__range])) > 0",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -1318,7 +1318,7 @@
               "Time": true
             },
             "renameByName": {
-              "cluster": "Cluster",
+              "pg_cluster": "Cluster",
               "kind": "Kind",
               "Value": "Errors"
             }
@@ -2696,7 +2696,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (cluster) (increase(dasha_autosnapshot_triggers_total{job=~\"$job\"}[$__range]))",
+          "expr": "sum by (pg_cluster) (increase(dasha_autosnapshot_triggers_total{job=~\"$job\"}[$__range]))",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -2708,7 +2708,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (cluster) (increase(dasha_autosnapshot_snapshot_errors_total{job=~\"$job\"}[$__range]))",
+          "expr": "sum by (pg_cluster) (increase(dasha_autosnapshot_snapshot_errors_total{job=~\"$job\"}[$__range]))",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -2754,7 +2754,7 @@
               "Time": true
             },
             "renameByName": {
-              "cluster": "Cluster",
+              "pg_cluster": "Cluster",
               "Value #A": "Triggers",
               "Value #B": "Errors"
             }
