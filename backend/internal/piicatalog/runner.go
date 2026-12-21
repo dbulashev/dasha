@@ -97,25 +97,29 @@ func (r *Runner) now() time.Time {
 
 // Only Dasha's own failures (storage, cluster list, panic) fail the job run;
 // a database that cannot be collected is recorded in its status instead.
+// An idle tick records nothing, or the gauge shows only that the ticker is alive.
 func (r *Runner) runOnce(ctx context.Context) {
-	telemetry.JobDone(ctx, telemetry.JobPIICatalog, r.sweep(ctx))
+	worked, err := r.sweep(ctx)
+	if worked || err != nil {
+		telemetry.JobDone(ctx, telemetry.JobPIICatalog, err)
+	}
 }
 
-func (r *Runner) sweep(ctx context.Context) error {
+func (r *Runner) sweep(ctx context.Context) (bool, error) {
 	now := r.now()
 
 	status, err := r.store.ListPIIStatus(ctx)
 	if err != nil {
 		r.logger.Warn("pii_catalog: list status failed", zap.Error(err))
 
-		return fmt.Errorf("list status: %w", err)
+		return false, fmt.Errorf("list status: %w", err)
 	}
 
 	cls, err := r.clusters.Get(ctx)
 	if err != nil {
 		r.logger.Warn("pii_catalog: get clusters failed", zap.Error(err))
 
-		return fmt.Errorf("get clusters: %w", err)
+		return false, fmt.Errorf("get clusters: %w", err)
 	}
 
 	sem := make(chan struct{}, clusterConcurrency)
@@ -123,6 +127,7 @@ func (r *Runner) sweep(ctx context.Context) error {
 	var (
 		wg     sync.WaitGroup
 		failed atomic.Bool
+		worked bool
 	)
 
 	for _, cl := range cls {
@@ -134,6 +139,7 @@ func (r *Runner) sweep(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 		case sem <- struct{}{}:
+			worked = true
 
 			wg.Go(func() {
 				defer func() { <-sem }()
@@ -148,16 +154,19 @@ func (r *Runner) sweep(ctx context.Context) error {
 	wg.Wait()
 
 	if ctx.Err() == nil {
-		if err := r.maybeRunRetention(ctx, now); err != nil {
-			return err
+		ran, err := r.maybeRunRetention(ctx, now)
+		if err != nil {
+			return true, err
 		}
+
+		worked = worked || ran
 	}
 
 	if failed.Load() {
-		return errStoreSnapshot
+		return worked, errStoreSnapshot
 	}
 
-	return nil
+	return worked, nil
 }
 
 func (r *Runner) dueDatabases(cl config.Cluster, status map[Key]Status, now time.Time) []string {
@@ -279,9 +288,9 @@ func (r *Runner) recordFailure(ctx context.Context, k Key, attemptAt time.Time, 
 	return err //nolint:wrapcheck
 }
 
-func (r *Runner) maybeRunRetention(ctx context.Context, now time.Time) error {
+func (r *Runner) maybeRunRetention(ctx context.Context, now time.Time) (bool, error) {
 	if !r.lastRetention.IsZero() && now.Sub(r.lastRetention) < retentionInterval {
-		return nil
+		return false, nil
 	}
 
 	r.lastRetention = now
@@ -290,10 +299,10 @@ func (r *Runner) maybeRunRetention(ctx context.Context, now time.Time) error {
 	if err != nil {
 		r.logger.Warn("pii_catalog: retention failed", zap.Error(err))
 
-		return fmt.Errorf("retention: %w", err)
+		return true, fmt.Errorf("retention: %w", err)
 	}
 
 	r.logger.Info("pii_catalog: retention done", zap.Int64("orphan_databases", orphans))
 
-	return nil
+	return true, nil
 }

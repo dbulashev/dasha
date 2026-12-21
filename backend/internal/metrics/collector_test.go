@@ -2,6 +2,8 @@ package metrics
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"testing"
 	"time"
 )
@@ -85,5 +87,95 @@ func TestCollector_UnmappedTarget(t *testing.T) {
 
 	if _, err := co.Instant(context.Background(), "nope", "nope", time.Now()); err == nil {
 		t.Fatal("expected error for unmapped target")
+	}
+}
+
+type concurrencyClient struct {
+	valueClient
+
+	mu        sync.Mutex
+	inFlight  int
+	maxFlight int
+	calls     int
+	failOn    int // 1-based call number that fails; 0: none
+}
+
+func (c *concurrencyClient) QueryRange(ctx context.Context, expr string, r Range) ([]Series, error) {
+	c.mu.Lock()
+	c.calls++
+	call := c.calls
+	c.inFlight++
+	c.maxFlight = max(c.maxFlight, c.inFlight)
+	c.mu.Unlock()
+
+	defer func() {
+		c.mu.Lock()
+		c.inFlight--
+		c.mu.Unlock()
+	}()
+
+	select {
+	case <-time.After(20 * time.Millisecond):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+
+	if call == c.failOn {
+		return nil, errors.New("vm down")
+	}
+
+	return c.valueClient.QueryRange(ctx, expr, r)
+}
+
+func newConcurrencyCollector(t *testing.T, client *concurrencyClient, limit int) *Collector {
+	t.Helper()
+
+	m, err := NewMatcher(testConfig(), nil)
+	if err != nil {
+		t.Fatalf("NewMatcher: %v", err)
+	}
+
+	return NewCollector(m, NewQueryCatalog(), client, "5m", "", BatchLimits{MaxConcurrency: limit}, nil)
+}
+
+var rangeTestSignals = []SignalKind{SigXactsLeftWrap, SigTotalConns, SigMaxConns, SigIdleInTx, SigCacheHitRatio}
+
+func TestCollector_RangeQueriesSignalsInParallelWithinLimit(t *testing.T) {
+	client := &concurrencyClient{valueClient: valueClient{v: 3}}
+	co := newConcurrencyCollector(t, client, 2)
+
+	out, err := co.Range(context.Background(), "prod-mdb", "rc1a-abc.mdb.yandexcloud.net", Range{
+		Start: time.Unix(100, 0), End: time.Unix(100, 0), Step: time.Minute,
+	}, rangeTestSignals...)
+	if err != nil {
+		t.Fatalf("Range: %v", err)
+	}
+
+	if client.calls < 3 {
+		t.Fatalf("want at least 3 catalogued signals to exercise the limit, got %d", client.calls)
+	}
+
+	if client.maxFlight != 2 {
+		t.Errorf("max concurrent queries: want 2, got %d", client.maxFlight)
+	}
+
+	if len(out) != 1 {
+		t.Fatalf("expected 1 aligned point, got %d", len(out))
+	}
+
+	if v, ok := out[0].Get(SigXactsLeftWrap); !ok || v != 3 {
+		t.Errorf("aligned signal: want 3, got v=%v ok=%v", v, ok)
+	}
+}
+
+func TestCollector_RangeFailsOnAnySignalError(t *testing.T) {
+	client := &concurrencyClient{valueClient: valueClient{v: 3}, failOn: 2}
+	co := newConcurrencyCollector(t, client, 2)
+
+	_, err := co.Range(context.Background(), "prod-mdb", "rc1a-abc.mdb.yandexcloud.net", Range{
+		Start: time.Unix(100, 0), End: time.Unix(100, 0), Step: time.Minute,
+	}, rangeTestSignals...)
+	if err == nil || err.Error() != "vm down" {
+		t.Fatalf("want the signal error, got %v", err)
 	}
 }

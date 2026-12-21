@@ -96,8 +96,10 @@ type hostState struct {
 	lastInRecovery      *bool
 	aboveThresholdSince *time.Time
 	lastAboveAt         *time.Time // measures how long the current dip lasts
-	spikeAbove          int        // probes at/above the threshold
-	spikeTotal          int        // all probes; coverage = above/total
+	lastProbeAt         *time.Time
+	lastProbeAbove      bool
+	spikeObserved       time.Duration
+	spikeAboveFor       time.Duration
 	spikePeak           int
 	lastBelowBaselineAt *time.Time      // throttles below-baseline events
 	lockPeak            *BackgroundPeak // worst blocked-session count during a forming spike
@@ -147,14 +149,13 @@ func (s *hostState) advanceSpike(now time.Time, count int, threshold float64, sp
 			return spikeAborted
 		}
 
-		s.spikeTotal++
+		s.recordProbe(now, false)
 
 		return spikeForming
 	}
 
 	s.lastAboveAt = &now
-	s.spikeAbove++
-	s.spikeTotal++
+	s.recordProbe(now, true)
 
 	if count > s.spikePeak {
 		s.spikePeak = count
@@ -169,13 +170,34 @@ func (s *hostState) advanceSpike(now time.Time, count int, threshold float64, sp
 	return spikeForming
 }
 
-// Unweighted probe share equals a share of time only because poll_interval is fixed.
-func (s *hostState) spikeCoverage() float64 {
-	if s.spikeTotal == 0 {
+// A probe's state holds until the next one.
+func (s *hostState) recordProbe(now time.Time, above bool) {
+	if s.lastProbeAt != nil {
+		gap := now.Sub(*s.lastProbeAt)
+		s.spikeObserved += gap
+
+		if s.lastProbeAbove {
+			s.spikeAboveFor += gap
+		}
+	}
+
+	s.lastProbeAt = &now
+	s.lastProbeAbove = above
+}
+
+// Weighted by time, not probe count: a host's probes drift off poll_interval when
+// work before it in the tick varies. At even spacing both give the same share.
+func (s *hostState) spikeCoverage(pollInterval time.Duration) float64 {
+	if s.lastProbeAt == nil {
 		return 0
 	}
 
-	return float64(s.spikeAbove) / float64(s.spikeTotal)
+	above := s.spikeAboveFor
+	if s.lastProbeAbove {
+		above += pollInterval
+	}
+
+	return float64(above) / float64(s.spikeObserved+pollInterval)
 }
 
 // Counters, activity peak and lock peak share the candidate's lifetime; carrying
@@ -183,8 +205,10 @@ func (s *hostState) spikeCoverage() float64 {
 func (s *hostState) resetSpike() {
 	s.aboveThresholdSince = nil
 	s.lastAboveAt = nil
-	s.spikeAbove = 0
-	s.spikeTotal = 0
+	s.lastProbeAt = nil
+	s.lastProbeAbove = false
+	s.spikeObserved = 0
+	s.spikeAboveFor = 0
 	s.spikePeak = 0
 	s.lockPeak = nil
 }
@@ -267,7 +291,7 @@ func (d *Daemon) loop(ctx context.Context) error {
 			d.logger.Warn("read config failed", zap.Error(err))
 			tickFailed(ctx)
 			observeTick(start)
-			timer.Reset(interval)
+			timer.Reset(untilNextTick(interval, time.Since(start)))
 
 			continue
 		}
@@ -289,8 +313,13 @@ func (d *Daemon) loop(ctx context.Context) error {
 		d.maybeRunInsightsRetention(ctx)
 
 		observeTick(start)
-		timer.Reset(interval)
+		timer.Reset(untilNextTick(interval, time.Since(start)))
 	}
+}
+
+// Counted from tick start: triggers expect samples poll_interval apart.
+func untilNextTick(interval, elapsed time.Duration) time.Duration {
+	return max(interval-elapsed, 0)
 }
 
 const defaultPollInterval = 30 * time.Second

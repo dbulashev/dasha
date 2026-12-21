@@ -42,7 +42,7 @@ func TestAdvanceSpikeToleratesBriefDips(t *testing.T) {
 		t.Fatal("brief dips must not abort the forming spike")
 	}
 
-	if got, want := state.spikeCoverage(), 0.75; got != want {
+	if got, want := state.spikeCoverage(30*time.Second), 0.75; got != want {
 		t.Fatalf("coverage = %v, want %v", got, want)
 	}
 
@@ -61,7 +61,7 @@ func TestAdvanceSpikeAbortsOnSustainedDip(t *testing.T) {
 		t.Fatalf("step = %d, want spikeAborted", step)
 	}
 
-	if state.aboveThresholdSince != nil || state.lastAboveAt != nil || state.spikeTotal != 0 || state.spikePeak != 0 {
+	if state.aboveThresholdSince != nil || state.lastAboveAt != nil || state.lastProbeAt != nil || state.spikePeak != 0 {
 		t.Fatal("an aborted candidate must reset its counters")
 	}
 }
@@ -73,7 +73,36 @@ func TestSpikeCoverageRejectsFlapping(t *testing.T) {
 	// above the threshold — coverage has to keep this from firing.
 	state, _ := feedSpike([]int{14, 8, 12, 9, 11, 8}, 30*time.Second, 2*time.Minute)
 
-	if got := state.spikeCoverage(); got >= minSpikeCoverage {
+	if got := state.spikeCoverage(30 * time.Second); got >= minSpikeCoverage {
+		t.Fatalf("coverage = %v, want < %v", got, minSpikeCoverage)
+	}
+}
+
+func TestSpikeCoverageWeighsUnevenProbes(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 7, 20, 3, 0, 0, 0, time.UTC)
+	state := &hostState{}
+
+	// Bunched high probes around a long low stretch: 4/5 by count, ~0.6 by time.
+	for _, p := range []struct {
+		at    time.Duration
+		count int
+	}{
+		{29 * time.Second, 14},
+		{30 * time.Second, 8},
+		{89 * time.Second, 14},
+		{90 * time.Second, 14},
+		{149 * time.Second, 14},
+	} {
+		state.advanceSpike(start.Add(p.at), p.count, spikeThresholdFixture, 2*time.Minute)
+	}
+
+	if state.aboveThresholdSince == nil {
+		t.Fatal("the dip is within the grace window and must not abort the candidate")
+	}
+
+	if got := state.spikeCoverage(30 * time.Second); got >= minSpikeCoverage {
 		t.Fatalf("coverage = %v, want < %v", got, minSpikeCoverage)
 	}
 }
@@ -122,7 +151,7 @@ func TestAdvanceSpikeStartsOnlyOnHighProbe(t *testing.T) {
 		t.Fatalf("step = %d, want spikeForming", step)
 	}
 
-	if got := state.spikeCoverage(); got != 1 {
+	if got := state.spikeCoverage(30 * time.Second); got != 1 {
 		t.Fatalf("coverage = %v, want 1", got)
 	}
 
@@ -303,7 +332,7 @@ func TestTickActivitySpikeSkipsFlappingLoad(t *testing.T) {
 		t.Fatal("dips within the grace window must keep the candidate alive")
 	}
 
-	if got := h.state.spikeCoverage(); got >= minSpikeCoverage {
+	if got := h.state.spikeCoverage(h.cfg.PollInterval); got >= minSpikeCoverage {
 		t.Fatalf("coverage = %v, want < %v", got, minSpikeCoverage)
 	}
 }
