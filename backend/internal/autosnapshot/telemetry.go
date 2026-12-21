@@ -60,7 +60,7 @@ var (
 	triggersFired = promauto.With(telemetry.Registry).NewCounterVec(prometheus.CounterOpts{ //nolint:exhaustruct
 		Name: "dasha_autosnapshot_triggers_total",
 		Help: "Triggers that went on to take a pg_stat_statements snapshot.",
-	}, []string{"cluster", "trigger"})
+	}, []string{"pg_cluster", "trigger"})
 
 	snapshotsTaken = promauto.With(telemetry.Registry).NewCounterVec(prometheus.CounterOpts{ //nolint:exhaustruct
 		Name: "dasha_autosnapshot_snapshots_total",
@@ -70,7 +70,7 @@ var (
 	snapshotErrors = promauto.With(telemetry.Registry).NewCounterVec(prometheus.CounterOpts{ //nolint:exhaustruct
 		Name: "dasha_autosnapshot_snapshot_errors_total",
 		Help: "Snapshots that failed to be taken or stored.",
-	}, []string{"cluster", "kind"})
+	}, []string{"pg_cluster", "kind"})
 
 	partitionsDropped = promauto.With(telemetry.Registry).NewCounterVec(prometheus.CounterOpts{ //nolint:exhaustruct
 		Name: "dasha_autosnapshot_retention_partitions_dropped_total",

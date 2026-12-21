@@ -85,7 +85,7 @@ C — счётчик, G — gauge, H — гистограмма.
 | `dasha_cluster_pool_empty_acquire_wait_seconds_total` | C | | сколько всего ждали |
 | `dasha_cluster_pool_busy_total` | C | | отказы из-за занятого пула |
 | `dasha_cluster_query_duration_seconds` | H | | время SQL-запросов к кластерам |
-| `dasha_cluster_errors_total` | C | `cluster`, `kind` | ошибки запросов к кластеру |
+| `dasha_cluster_errors_total` | C | `pg_cluster`, `kind` | ошибки запросов к кластеру |
 
 Метрики пулов суммарные, без метки кластера. Значения `kind`:
 
@@ -146,9 +146,9 @@ C — счётчик, G — gauge, H — гистограмма.
 | `dasha_autosnapshot_last_tick_timestamp_seconds` | G | |
 | `dasha_autosnapshot_tick_duration_seconds` | H | |
 | `dasha_autosnapshot_tick_errors_total` | C | |
-| `dasha_autosnapshot_triggers_total` | C | `cluster`, `trigger`: `activity_spike`, `role_change`, `activity_drop`, `deferred` |
+| `dasha_autosnapshot_triggers_total` | C | `pg_cluster`, `trigger`: `activity_spike`, `role_change`, `activity_drop`, `deferred` |
 | `dasha_autosnapshot_snapshots_total` | C | `kind`: `activity`, `io`, `locks`, `hot` |
-| `dasha_autosnapshot_snapshot_errors_total` | C | `cluster`, `kind` |
+| `dasha_autosnapshot_snapshot_errors_total` | C | `pg_cluster`, `kind` |
 | `dasha_autosnapshot_retention_partitions_dropped_total` | C | `kind`: `snapshots`, `io`, `hot` |
 
 Как понять, что с демоном:

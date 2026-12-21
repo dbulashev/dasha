@@ -86,7 +86,7 @@ it out of p95.
 | `dasha_cluster_pool_empty_acquire_wait_seconds_total` | C | | total wait |
 | `dasha_cluster_pool_busy_total` | C | | rejections on a busy pool |
 | `dasha_cluster_query_duration_seconds` | H | | SQL query time against the clusters |
-| `dasha_cluster_errors_total` | C | `cluster`, `kind` | query errors per cluster |
+| `dasha_cluster_errors_total` | C | `pg_cluster`, `kind` | query errors per cluster |
 
 Pool metrics are totals without a cluster label. `kind` values:
 
@@ -147,9 +147,9 @@ of the concurrency limit is in use.
 | `dasha_autosnapshot_last_tick_timestamp_seconds` | G | |
 | `dasha_autosnapshot_tick_duration_seconds` | H | |
 | `dasha_autosnapshot_tick_errors_total` | C | |
-| `dasha_autosnapshot_triggers_total` | C | `cluster`, `trigger`: `activity_spike`, `role_change`, `activity_drop`, `deferred` |
+| `dasha_autosnapshot_triggers_total` | C | `pg_cluster`, `trigger`: `activity_spike`, `role_change`, `activity_drop`, `deferred` |
 | `dasha_autosnapshot_snapshots_total` | C | `kind`: `activity`, `io`, `locks`, `hot` |
-| `dasha_autosnapshot_snapshot_errors_total` | C | `cluster`, `kind` |
+| `dasha_autosnapshot_snapshot_errors_total` | C | `pg_cluster`, `kind` |
 | `dasha_autosnapshot_retention_partitions_dropped_total` | C | `kind`: `snapshots`, `io`, `hot` |
 
 Daemon state:
