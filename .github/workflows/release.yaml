@@ -163,6 +163,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: 'v3.17.3'
+
       - name: Set chart version from tag
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
