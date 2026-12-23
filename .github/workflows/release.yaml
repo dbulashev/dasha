@@ -166,7 +166,7 @@ jobs:
       - name: Setup Helm
         uses: azure/setup-helm@v4
         with:
-          version: 'v3.17.3'
+          version: 'v3.22.1'
 
       - name: Set chart version from tag
         run: |
@@ -180,4 +180,15 @@ jobs:
       - name: Package and push chart
         run: |
           helm package deploy/charts/dasha
-          helm push dasha-*.tgz oci://ghcr.io/${{ github.repository_owner }}/charts
+          # GHCR may briefly return 404 for a manifest it has just accepted, failing the Tag step.
+          for delay in 5 15 30 60 0; do
+            if helm push dasha-*.tgz oci://ghcr.io/${{ github.repository_owner }}/charts; then
+              exit 0
+            fi
+            if [ "$delay" -gt 0 ]; then
+              echo "::warning::helm push failed, retrying in ${delay}s"
+              sleep "$delay"
+            fi
+          done
+          echo "::error::helm push failed after 5 attempts"
+          exit 1
