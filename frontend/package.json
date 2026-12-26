@@ -23,12 +23,12 @@
     "chart.js": "^4.6.3",
     "chartjs-plugin-zoom": "^2.2.0",
     "highlight.js": "^11.12.0",
-    "pinia": "^4.1.0",
+    "pinia": "^4.1.1",
     "pinia-plugin-persistedstate": "^4.7.1",
-    "vue": "^3.5.45",
+    "vue": "^3.5.48",
     "vue-chartjs": "^5.3.7",
     "vue-i18n": "^11.4.22",
-    "vue-router": "^5.5.1",
+    "vue-router": "^5.7.6",
     "vuetify": "^3.13.8"
   },
   "devDependencies": {
