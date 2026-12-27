@@ -96,6 +96,7 @@ type seedRecord struct {
 	PID           int    `json:"pid"`
 	QueryID       int64  `json:"query_id"`
 	StateCode     string `json:"state_code"`
+	Context       string `json:"context"`
 	Cluster       string `json:"cluster"`
 	Service       string `json:"service"`
 	Host          struct {
@@ -126,6 +127,7 @@ func seedRecords() []seedRecord {
 			PID:           1000 + i,
 			QueryID:       queryID(i),
 			StateCode:     stateCode(severities[i%len(severities)]),
+			Context:       "automatic vacuum of table \"shop.public.orders\"",
 			Cluster:       testCluster,
 			Service:       testService,
 		}

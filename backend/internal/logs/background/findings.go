@@ -2,7 +2,6 @@ package background
 
 import (
 	"cmp"
-	"math"
 	"slices"
 	"strconv"
 	"time"
@@ -12,7 +11,6 @@ const (
 	CodeMaxWALSizeLow        = "max_wal_size_low"
 	CodeAutovacuumCanceled   = "autovacuum_canceled"
 	CodeDeadNotRemovable     = "dead_not_removable"
-	CodeVacuumLong           = "vacuum_long"
 	CodeRepeatedIndexScans   = "repeated_index_scans"
 	CodeCheckpointsByCommand = "checkpoints_by_command"
 )
@@ -21,7 +19,6 @@ const (
 	minWALCheckpoints       = 10
 	minWALPercent           = 20 // of wal and time checkpoints
 	intervalPercentile      = 10
-	maxAdvisedGB            = 100
 	minRequestedCheckpoints = 10
 	minRequestedPercent     = 20 // of all checkpoints
 	minCanceled             = 3
@@ -29,9 +26,7 @@ const (
 	minNotRemovablePercent  = 20 // of remaining tuples
 	// Tables vacuumed at almost the same time share a cutoff without any long transaction.
 	minCutoffHeld   = 10 * time.Minute
-	minLongVacuum   = time.Hour
 	maxTables       = 10
-	mbPerGB         = 1024
 	severityLog     = "LOG"
 	severityError   = "ERROR"
 	searchIndexScan = "index scans: "
@@ -66,7 +61,6 @@ var rules = []rule{
 	{CodeMaxWALSizeLow, findMaxWALSizeLow},
 	{CodeAutovacuumCanceled, findAutovacuumCanceled},
 	{CodeDeadNotRemovable, findDeadNotRemovable},
-	{CodeVacuumLong, findVacuumLong},
 	{CodeRepeatedIndexScans, findRepeatedIndexScans},
 	{CodeCheckpointsByCommand, findCheckpointsByCommand},
 }
@@ -82,10 +76,6 @@ func FindingCodes() []string {
 
 func (v vacuum) holdsDead() bool {
 	return v.notRemovable >= minNotRemovable && atLeastPercent(v.notRemovable, v.remain, minNotRemovablePercent)
-}
-
-func (v vacuum) isLong() bool {
-	return v.elapsed >= minLongVacuum
 }
 
 func (v vacuum) repeatsIndexScans() bool {
@@ -127,18 +117,13 @@ func findMaxWALSizeLow(h *hostStats, s *Settings) []Finding {
 
 	params := map[string]any{"wal": wal, "time": timed}
 
-	interval, ok := lowPercentile(intervals)
-	if ok {
+	if interval, ok := lowPercentile(intervals); ok {
 		params["interval_s"] = interval.Seconds()
 	}
 
 	if s != nil {
 		params["max_wal_size_mb"] = s.MaxWALSizeMB
 		params["checkpoint_timeout_s"] = s.CheckpointTimeoutS
-
-		if gb, known := advisedGB(*s, interval); ok && known {
-			params["advised_gb"] = gb
-		}
 	}
 
 	return []Finding{newFinding(seen, params, nil, checkpointPrefix)}
@@ -155,24 +140,6 @@ func lowPercentile(intervals []time.Duration) (time.Duration, bool) {
 	rank := (len(intervals)*intervalPercentile + 99) / 100
 
 	return intervals[rank-1], true
-}
-
-// A checkpoint by WAL volume starts after a constant share of max_wal_size, so
-// the size is as many times too small as the interval is shorter than the timeout.
-func advisedGB(s Settings, interval time.Duration) (int, bool) {
-	if s.MaxWALSizeMB <= 0 || s.CheckpointTimeoutS <= 0 || interval <= 0 {
-		return 0, false
-	}
-
-	current := float64(s.MaxWALSizeMB) / mbPerGB
-	gb := math.Ceil(float64(s.MaxWALSizeMB) * float64(s.CheckpointTimeoutS) / interval.Seconds() / mbPerGB)
-
-	// Not above the current value: the settings changed after the checkpoints were logged.
-	if gb > maxAdvisedGB || gb <= current {
-		return 0, false
-	}
-
-	return int(gb), true
 }
 
 func findAutovacuumCanceled(h *hostStats, _ *Settings) []Finding {
@@ -263,27 +230,15 @@ func findDeadNotRemovable(h *hostStats, _ *Settings) []Finding {
 	return out
 }
 
-func findVacuumLong(h *hostStats, _ *Settings) []Finding {
-	return findVacuums(h, vacuum.isLong, func(v vacuum) float64 {
-		return float64(v.elapsed.Milliseconds())
-	})
-}
-
 func findRepeatedIndexScans(h *hostStats, _ *Settings) []Finding {
-	return findVacuums(h, vacuum.repeatsIndexScans, func(v vacuum) float64 {
-		return float64(v.indexScans)
-	})
-}
-
-func findVacuums(h *hostStats, match func(vacuum) bool, value func(vacuum) float64) []Finding {
 	var seen span
 
 	tables := map[string]float64{}
 
 	for _, v := range h.vacuums {
-		if match(v) {
+		if v.repeatsIndexScans() {
 			seen.add(v.at)
-			tables[v.table] = max(tables[v.table], value(v))
+			tables[v.table] = max(tables[v.table], float64(v.indexScans))
 		}
 	}
 

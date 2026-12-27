@@ -159,13 +159,9 @@ func TestParseVacuumVersions(t *testing.T) {
 			}
 
 			rep := buildOne([]Record{logAt(host1, base, string(raw))})
-			wantCodes(t, rep, CodeVacuumLong, CodeRepeatedIndexScans)
+			wantCodes(t, rep, CodeRepeatedIndexScans)
 
-			if v := rep.Findings[0].Tables[0].Value; v != 7_200_500 {
-				t.Errorf("vacuum_long value = %v ms", v)
-			}
-
-			if v := rep.Findings[1].Tables[0].Value; v != 2 {
+			if v := rep.Findings[0].Tables[0].Value; v != 2 {
 				t.Errorf("repeated_index_scans value = %v", v)
 			}
 		})
@@ -219,7 +215,7 @@ func TestMaxWALSizeLow(t *testing.T) {
 	f := rep.Findings[0]
 	wantParams(t, f, map[string]any{
 		"wal": 20, "time": 0, "interval_s": 60.0,
-		"max_wal_size_mb": int64(1024), "checkpoint_timeout_s": int64(300), "advised_gb": 5,
+		"max_wal_size_mb": int64(1024), "checkpoint_timeout_s": int64(300),
 	})
 
 	if f.Host != host1 || !f.FirstSeen.Equal(base) || !f.LastSeen.Equal(base.Add(19*time.Minute)) {
@@ -259,45 +255,12 @@ func TestMaxWALSizeLowThresholds(t *testing.T) {
 	}
 }
 
-func TestMaxWALSizeLowWithoutAdvice(t *testing.T) {
+func TestMaxWALSizeLowWithoutOptionalParams(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name     string
-		step     time.Duration
-		settings map[string]Settings
-	}{
-		{"host did not answer", time.Minute, nil},
-		{"above 100 GB", 2 * time.Second, map[string]Settings{host1: gb1}},
-		{"no intervals", 0, map[string]Settings{host1: gb1}},
-		{"not above the current value", 5 * time.Minute, map[string]Settings{host1: gb1}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			rep := build(checkpoints(host1, base, tt.step, 20, "wal"), []string{host1}, tt.settings)
-			wantCodes(t, rep, CodeMaxWALSizeLow)
-
-			if v, ok := rep.Findings[0].Params["advised_gb"]; ok {
-				t.Errorf("advised_gb = %v, want none", v)
-			}
-		})
-	}
-}
-
-func TestAdvisedLimit(t *testing.T) {
-	t.Parallel()
-
-	// 1 GB x 300 s / 3 s is exactly 100 GB.
-	if gb, ok := advisedGB(gb1, 3*time.Second); !ok || gb != 100 {
-		t.Errorf("advisedGB = %d, %v, want 100", gb, ok)
-	}
-
-	if gb, ok := advisedGB(gb1, 70*time.Second); !ok || gb != 5 {
-		t.Errorf("advisedGB = %d, %v, want 4.29 rounded up", gb, ok)
-	}
+	rep := build(checkpoints(host1, base, 0, 20, "wal"), []string{host1}, nil)
+	wantCodes(t, rep, CodeMaxWALSizeLow)
+	wantParams(t, rep.Findings[0], map[string]any{"wal": 20, "time": 0})
 }
 
 func TestLowPercentile(t *testing.T) {
@@ -421,16 +384,21 @@ func TestAutovacuumCanceled(t *testing.T) {
 		wantCodes(t, buildOne(append(repeat(2, orders), repeat(2, "")...)))
 	})
 
-	t.Run("autoanalyze", func(t *testing.T) {
-		t.Parallel()
+	for name, context := range map[string]string{
+		"autoanalyze":        `automatic analyze of table "shop.public.orders"`,
+		"BRIN summarization": `processing work entry for relation "shop.public.orders_created_at_idx"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-		rep := buildOne(repeat(5, `automatic analyze of table "shop.public.orders"`))
-		wantCodes(t, rep)
+			rep := buildOne(repeat(5, context))
+			wantCodes(t, rep)
 
-		if n := rep.Hosts[0].Canceled; n != 0 {
-			t.Errorf("canceled = %d, want 0", n)
-		}
-	})
+			if n := rep.Hosts[0].Canceled; n != 0 {
+				t.Errorf("canceled = %d, want 0", n)
+			}
+		})
+	}
 }
 
 func TestDeadNotRemovable(t *testing.T) {
@@ -500,12 +468,12 @@ func TestDeadNotRemovableThresholds(t *testing.T) {
 	}
 }
 
-func TestVacuumThresholds(t *testing.T) {
+func TestRepeatedIndexScansThreshold(t *testing.T) {
 	t.Parallel()
 
 	v := vacuumSpec{
 		table: "shop.public.a", scans: 1, remain: 10, notRemovable: 0,
-		cutoff: 742, start: base, elapsed: time.Hour - 10*time.Millisecond,
+		cutoff: 742, start: base, elapsed: time.Minute,
 	}
 
 	rep := buildOne([]Record{v.record(host1)})
@@ -515,8 +483,8 @@ func TestVacuumThresholds(t *testing.T) {
 		t.Errorf("vacuums = %d, want 1", n)
 	}
 
-	v.elapsed = time.Hour
-	wantCodes(t, buildOne([]Record{v.record(host1)}), CodeVacuumLong)
+	v.scans = 2
+	wantCodes(t, buildOne([]Record{v.record(host1)}), CodeRepeatedIndexScans)
 }
 
 func TestTablesLimit(t *testing.T) {
@@ -573,7 +541,7 @@ func TestOrderDoesNotMatter(t *testing.T) {
 	want := build(recs, hosts, settings)
 
 	wantCodes(t, want, CodeMaxWALSizeLow, CodeMaxWALSizeLow, CodeAutovacuumCanceled,
-		CodeDeadNotRemovable, CodeDeadNotRemovable, CodeVacuumLong, CodeRepeatedIndexScans, CodeCheckpointsByCommand)
+		CodeDeadNotRemovable, CodeDeadNotRemovable, CodeRepeatedIndexScans, CodeCheckpointsByCommand)
 
 	reversed := slices.Clone(recs)
 	slices.Reverse(reversed)

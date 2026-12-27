@@ -131,12 +131,13 @@ func parseVacuum(at time.Time, text string) (vacuum, bool) {
 }
 
 // The table is empty when the context does not name it. ok is false for a
-// canceled autoanalyze.
+// canceled autoanalyze or work entry (BRIN summarization).
 func canceledTable(context string) (table string, ok bool) {
 	for line := range strings.Lines(context) {
 		line = strings.TrimSpace(line)
 
-		if strings.HasPrefix(line, "automatic analyze of table ") {
+		if strings.HasPrefix(line, "automatic analyze of table ") ||
+			strings.HasPrefix(line, "processing work entry for relation ") {
 			return "", false
 		}
 

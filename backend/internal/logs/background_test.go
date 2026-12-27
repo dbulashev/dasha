@@ -200,12 +200,12 @@ func TestBackgroundSurvivesAHostThatHangs(t *testing.T) {
 			t.Fatalf("findings = %+v, want max_wal_size_low on both hosts", f)
 		}
 
-		if gb, ok := f[0].Params["advised_gb"]; ok {
-			t.Errorf("db-1 is advised %v GB although its settings are unknown", gb)
+		if mb, ok := f[0].Params["max_wal_size_mb"]; ok {
+			t.Errorf("db-1 shows max_wal_size = %v MB although its settings are unknown", mb)
 		}
 
-		if f[1].Params["advised_gb"] != 5 {
-			t.Errorf("db-2 advice = %v, want 5 GB", f[1].Params["advised_gb"])
+		if mb := f[1].Params["max_wal_size_mb"]; mb != int64(1024) {
+			t.Errorf("db-2 max_wal_size = %v MB, want 1024", mb)
 		}
 	})
 }

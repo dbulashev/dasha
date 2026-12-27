@@ -26,7 +26,7 @@ type Settings struct {
 }
 
 // Settings is nil when the host did not answer. Vacuums leaves out the records
-// counted in NotParsed. Canceled leaves out autoanalyze.
+// counted in NotParsed. Canceled leaves out autoanalyze and BRIN summarization.
 type HostSummary struct {
 	Host                 string
 	Settings             *Settings
@@ -182,7 +182,7 @@ func (h *hostStats) addVacuum(r Record) {
 
 	h.vacuumCount++
 
-	if v.holdsDead() || v.isLong() || v.repeatsIndexScans() {
+	if v.holdsDead() || v.repeatsIndexScans() {
 		h.vacuums = append(h.vacuums, v)
 	}
 }
