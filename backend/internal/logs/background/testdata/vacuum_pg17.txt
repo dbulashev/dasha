@@ -1,0 +1,14 @@
+automatic vacuum to prevent wraparound of table "shop.public.orders": index scans: 2
+pages: 0 removed, 88496 remain, 88376 scanned (99.86% of total)
+tuples: 150000 removed, 5000000 remain, 1200000 are dead but not yet removable
+tuples missed: 312 dead from 4 pages not removed due to cleanup lock contention
+removable cutoff: 742, which was 51234 XIDs old when operation ended
+new relfrozenxid: 730, which is 12 XIDs ahead of previous value
+frozen: 12 pages from table (0.01% of total) had 678 tuples frozen
+index scan needed: 2655 pages from table (3.00% of total) had 150000 dead item identifiers removed
+index "orders_pkey": pages: 13713 in total, 0 newly deleted, 0 currently deleted, 0 reusable
+I/O timings: read: 812.114 ms, write: 95.300 ms
+avg read rate: 0.096 MB/s, avg write rate: 0.098 MB/s
+buffer usage: 265612 hits, 88512 misses, 90211 dirtied
+WAL usage: 180211 records, 88496 full page images, 731906048 bytes
+system usage: CPU: user: 12.41 s, system: 3.07 s, elapsed: 7200.50 s
