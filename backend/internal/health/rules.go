@@ -497,7 +497,7 @@ var Registry = []Rule{
 
 			ratio := float64(m.RequestedCheckpoints) / float64(total)
 
-			// 20% unplanned checkpoints already means max_wal_size is undersized.
+			// The counter mixes WAL-driven checkpoints with ones requested by a command.
 			sev := severityFor(ratio, 0.20, 0.10, 0.05)
 			if sev == "" {
 				return nil

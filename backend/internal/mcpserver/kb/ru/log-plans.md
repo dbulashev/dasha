@@ -69,7 +69,8 @@ SQLSTATE, затем по самой записи, затем по англий�
 `deadlock`, `lock_wait`, `canceled`, `connection_limit`, `authentication`,
 `error`, `temp_file`, `checkpoint`, `autovacuum`, `connection`, `slow_query`
 (запись `log_min_duration_statement`: текст без плана), `plan` и `other`.
-`other` — то, что ни с чем не совпало; его доля показывается, а не прячется.
+Записи автовакуума попадают в `autovacuum` при любом SQLSTATE, в том числе
+отменённые запуски. `other` — то, что ни с чем не совпало; его доля показывается, а не прячется.
 Категория, записи которой уложились в малую часть окна, — всплеск: сравните
 `first_seen` и `last_seen` с окном.
 

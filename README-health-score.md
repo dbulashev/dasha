@@ -134,7 +134,7 @@ The three rules above leave out [cold tables](#cold-tables).
 - `horizon_lag_xids` — `txid_current() - min(backend_xmin)` over `pg_stat_activity`. Number of transactions VACUUM cannot reclaim because some session still sees them (long tx, abandoned replication slot, prepared tx). Thresholds ≥1 M / ≥10 M / ≥100 M. The drill-down lists `backend_type` next to each session: an autovacuum worker holding the horizon is doing its job and releases it on its own.
 
 ### WAL / checkpoints
-- `requested_checkpoint_ratio` — `checkpoints_req / (checkpoints_req + checkpoints_timed)` from `pg_stat_bgwriter` (PG <17) / `pg_stat_checkpointer` (PG 17+). High share means `max_wal_size` is undersized or there's a write spike. Needs ≥10 samples. Thresholds ≥5 % / ≥10 % / ≥20 %.
+- `requested_checkpoint_ratio` — `checkpoints_req / (checkpoints_req + checkpoints_timed)` from `pg_stat_bgwriter` (PG <17) / `pg_stat_checkpointer` (PG 17+). A high share means either WAL keeps reaching the `max_wal_size` limit or checkpoints are requested (`CHECKPOINT`, base backup, database creation). The log shows the reason: `checkpoint starting: wal` is the first case, and only then does raising `max_wal_size` help. Needs ≥10 samples. Thresholds ≥5 % / ≥10 % / ≥20 %.
 - `wal_level_minimal_with_replicas` — GUC `wal_level=minimal` cannot drive physical replication; any standby is silently broken. HIGH.
 - `wal_level_logical_without_publications` — GUC `wal_level=logical` is configured but `pg_publication` is empty; the extra WAL volume buys nothing. LOW.
 

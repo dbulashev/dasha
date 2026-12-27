@@ -245,9 +245,11 @@ xmin (длинная транзакция, idle-in-transaction, брошенны
 
 ### requested_checkpoint_ratio
 Доля внеплановых (requested) чекпоинтов; оценивается после ≥10 чекпоинтов.
-LOW ≥5%, MED ≥10%, HIGH ≥20%. WAL заполняет max_wal_size раньше
-checkpoint_timeout: увеличить max_wal_size. В здоровой системе почти все
-чекпоинты — timed.
+LOW ≥5%, MED ≥10%, HIGH ≥20%. Причин две: накопился WAL до предела
+max_wal_size или чекпоинт запросили (CHECKPOINT, резервная копия, создание
+базы). Счётчик их не различает, причина видна в логе: `checkpoint starting: wal`
+— первая. Советовать увеличить max_wal_size, только если преобладает она.
+В здоровой системе почти все чекпоинты — timed.
 
 ### wal_level_minimal_with_replicas
 wal_level=minimal при подключённых репликах. Всегда HIGH: streaming-репликация
