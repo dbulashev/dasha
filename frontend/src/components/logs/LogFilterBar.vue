@@ -360,6 +360,11 @@ function asStr(v: unknown): string {
   return typeof v === 'string' ? v : ''
 }
 
+function knownHost(v: unknown): string {
+  const h = asStr(v)
+  return props.hosts.includes(h) ? h : ''
+}
+
 function applyState(raw: FilterState) {
   const s = windowOnly.value
     ? Object.fromEntries(Object.entries(raw).filter(([k]) => WINDOW_QUERY_KEYS.includes(k)))
@@ -377,8 +382,7 @@ function applyState(raw: FilterState) {
     range.value = rangeMs[r] ? r : '1h'
   }
   severities.value = asArr(s.severity)
-  const h = asStr(s.log_host)
-  host.value = props.hosts.includes(h) ? h : ''
+  host.value = knownHost(s.log_host)
   includes.value = asArr(s.message)
   textMode.value = asStr(s.text_mode) === 'words' ? 'words' : 'substring'
   excludes.value = asArr(s.exclude)
@@ -403,15 +407,18 @@ function syncQuery(state: FilterState) {
 onMounted(() => {
   const q = route.query as LocationQuery
   const presetId = asStr(q.preset)
-  // A bare ?preset= link; a saved search also carries its preset, but beside
-  // the fields it restores.
-  const bare = SEARCH_QUERY_KEYS.every((k) => k === 'preset' || k === 'text_mode' || q[k] == null)
+  // A bare ?preset= link, maybe with a host; a saved search also carries its
+  // preset, but beside the fields it restores.
+  const bare = SEARCH_QUERY_KEYS.every(
+    (k) => ['preset', 'text_mode', 'log_host'].includes(k) || q[k] == null,
+  )
   if (!windowOnly.value && bare && presetId && LOG_PRESETS.some((p) => p.id === presetId)) {
     preset.value = presetId
     // The preset watcher fires asynchronously; apply now so the deep link
     // searches with the preset already in place. Deep links investigate rare
     // events (deadlocks), so widen the default window from 1h to 24h.
     applyPreset(presetId)
+    host.value = knownHost(q.log_host)
     textMode.value = asStr(q.text_mode) === 'words' ? 'words' : 'substring'
     range.value = '24h'
     onSubmit()

@@ -110,6 +110,8 @@ type Service interface {
 	Insights(ctx context.Context, q InsightsQuery) (ScanResult, error)
 	// auto_explain records only.
 	Plans(ctx context.Context, q PlansQuery) (ScanResult, error)
+	// Checkpoints and autovacuum. Stored nowhere.
+	Background(ctx context.Context, q BackgroundQuery) (BackgroundResult, error)
 	// Off unless index_advisor_evidence is set.
 	PlansForQueryIDs(
 		ctx context.Context, cluster, stream, database string, from, to time.Time, ids []int64,

@@ -306,7 +306,7 @@ func dashaExec(cmd *cobra.Command, _ []string) error {
 	logsRL := auth.NewPathRateLimiter(
 		auth.LimiterLogs,
 		[]string{
-			"/api/logs", "/api/logs/check", "/api/logs/insights",
+			"/api/logs", "/api/logs/check", "/api/logs/insights", "/api/logs/background",
 			"/api/logs/plans", "/api/logs/plans/compare",
 		},
 		auth.RateLimitGroup{User: logSearch.RateLimit, Admin: logSearch.AdminRateLimit},

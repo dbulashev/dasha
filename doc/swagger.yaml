@@ -3063,6 +3063,56 @@ paths:
                 $ref: '#/components/schemas/ErrorMessage'
         '504':
           description: upstream timeout with nothing read
+  /api/logs/background:
+    get:
+      operationId: getLogsBackground
+      description: >-
+        Read the checkpoint and autovacuum records of one window of the
+        postgresql stream and report what they call for changing, with the record
+        counts and the logging settings of every host. No findings does not mean
+        all is well: a host may not log these records, see its settings. Only
+        English messages are parsed. Nothing is stored. Answers 404 when
+        log_insights is disabled.
+      parameters:
+        - $ref: '#/components/parameters/ClusterName'
+        - in: query
+          name: from
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - in: query
+          name: to
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - in: query
+          name: host
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogBackgroundReport'
+        '400':
+          description: invalid parameters
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          description: logs not supported for this cluster
+        '502':
+          description: The log source failed or is misconfigured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorMessage'
+        '504':
+          description: upstream timeout with nothing read
   /api/logs/plans:
     get:
       operationId: getLogsPlans
@@ -4563,6 +4613,184 @@ components:
         of the window; plans - max_plans plan records were parsed and the rest
         were only counted.
       enum: [records, bytes, timeout, source, plans]
+    LogBackgroundReport:
+      type: object
+      description: Checkpoints and autovacuum of one window, by GET /api/logs/background.
+      required:
+        - scanned
+        - partial
+        - partial_reasons
+        - unmatched_host
+        - findings
+        - hosts
+      properties:
+        scanned:
+          type: integer
+          description: records read from the window
+        partial:
+          type: boolean
+          description: the report covers less than the whole window, so its counts are lower bounds
+        partial_reasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/LogInsightsPartialReason'
+        covered_from:
+          type: string
+          format: date-time
+          description: earliest record read; absent when nothing was read
+        covered_to:
+          type: string
+          format: date-time
+          description: latest record read; absent when nothing was read
+        unmatched_host:
+          type: integer
+          description: >-
+            checkpoint and autovacuum records whose host is none of the cluster
+            hosts; they are in no finding and no host count
+        findings:
+          type: array
+          description: grouped by code in the order of the enum, then by host
+          items:
+            $ref: '#/components/schemas/LogBackgroundFinding'
+        hosts:
+          type: array
+          description: every host asked for, with or without records
+          items:
+            $ref: '#/components/schemas/LogBackgroundHost'
+    LogBackgroundFinding:
+      type: object
+      required:
+        - code
+        - host
+        - first_seen
+        - last_seen
+        - params
+        - tables
+        - tables_total
+        - search_message
+        - search_severity
+      properties:
+        code:
+          type: string
+          description: >-
+            max_wal_size_low - WAL volume triggers checkpoints before
+            checkpoint_timeout; autovacuum_canceled - autovacuum of the same
+            tables keeps being canceled; dead_not_removable - vacuums kept dead
+            rows because the removal cutoff did not move; repeated_index_scans -
+            one vacuum went over the indexes more than once;
+            checkpoints_by_command - many checkpoints were requested rather than
+            scheduled.
+          enum:
+            - max_wal_size_low
+            - autovacuum_canceled
+            - dead_not_removable
+            - repeated_index_scans
+            - checkpoints_by_command
+        host:
+          type: string
+        first_seen:
+          type: string
+          format: date-time
+        last_seen:
+          type: string
+          format: date-time
+        params:
+          type: object
+          description: >-
+            Numbers of the finding by code. max_wal_size_low: wal, time and, when
+            known, interval_s, max_wal_size_mb, checkpoint_timeout_s;
+            autovacuum_canceled: canceled, without_table; dead_not_removable:
+            cutoff, held_from, held_to; checkpoints_by_command: requested, total;
+            repeated_index_scans: empty.
+          additionalProperties: true
+        tables:
+          type: array
+          description: >-
+            up to 10 tables, the largest value first; empty for checkpoint
+            findings and when no canceled record names its table
+          items:
+            $ref: '#/components/schemas/LogBackgroundTable'
+        tables_total:
+          type: integer
+          description: tables found, listed or not
+        search_message:
+          type: string
+          description: message text that finds the records in GET /api/logs
+        search_severity:
+          type: string
+          description: severity of those records
+    LogBackgroundTable:
+      type: object
+      required:
+        - table
+        - value
+      properties:
+        table:
+          type: string
+          description: name as logged, database.schema.table
+        value:
+          type: number
+          format: double
+          description: >-
+            autovacuum_canceled: cancellations; dead_not_removable: most dead rows
+            one vacuum could not remove; repeated_index_scans: most index scans of
+            one vacuum
+    LogBackgroundHost:
+      type: object
+      required:
+        - host
+        - checkpoints_wal
+        - checkpoints_time
+        - checkpoints_requested
+        - checkpoints_other
+        - vacuums
+        - canceled
+        - not_parsed
+      properties:
+        host:
+          type: string
+        settings:
+          $ref: '#/components/schemas/LogBackgroundSettings'
+        checkpoints_wal:
+          type: integer
+          description: checkpoints triggered by WAL volume
+        checkpoints_time:
+          type: integer
+          description: checkpoints triggered by checkpoint_timeout
+        checkpoints_requested:
+          type: integer
+          description: checkpoints requested by CHECKPOINT, a base backup or database creation
+        checkpoints_other:
+          type: integer
+          description: checkpoints of a shutdown or the end of recovery
+        vacuums:
+          type: integer
+          description: autovacuum records parsed
+        canceled:
+          type: integer
+          description: canceled autovacuums, without autoanalyze and BRIN summarization
+        not_parsed:
+          type: integer
+          description: autovacuum records that lack an expected field
+    LogBackgroundSettings:
+      type: object
+      description: Settings of the host when the report was built; absent when it did not answer.
+      required:
+        - log_checkpoints
+        - log_autovacuum_min_duration_ms
+        - lc_messages
+        - in_recovery
+      properties:
+        log_checkpoints:
+          type: boolean
+        log_autovacuum_min_duration_ms:
+          type: integer
+          description: autovacuums faster than this are not logged; -1 logs none, 0 logs all
+        lc_messages:
+          type: string
+        in_recovery:
+          type: boolean
+          description: the host is a replica
     LogCategory:
       type: object
       required:

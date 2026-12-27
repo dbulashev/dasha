@@ -31,6 +31,7 @@ const settingsTimeout = 5 * time.Second
 // Defined here so a cluster Dasha cannot reach leaves the diagnosis out instead of failing the scan.
 type ClusterSettings interface {
 	GetPlanLogSettings(ctx context.Context, clusterName, instanceName string) (map[string]string, error)
+	GetBackgroundLogSettings(ctx context.Context, clusterName, instanceName string) (map[string]string, error)
 }
 
 // AutoExplain false means the library is not loaded and the rest is unset.

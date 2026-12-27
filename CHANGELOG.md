@@ -15,6 +15,8 @@
 
 ### Fixes
 - **Autosnapshots poll clusters at the configured poll interval.** The interval used to start after the tick ended, so with 30 s set, clusters were polled about every 50 s.
+- **The checkpoint advice no longer suggests raising `max_wal_size` in every case.** It helps when checkpoints are caused by WAL volume, not when they are requested by `CHECKPOINT`, a backup or database creation. The Health Score recommendation now explains how to tell them apart and links to the checkpoint records in the logs for the last 24 hours. The score is unchanged.
+- **Log analysis counts more autovacuum records in the "Autovacuum" category**: cancelled runs, anti-wraparound and failsafe vacuums, and tables skipped because of a lock. Only English messages are recognised. Saved scans keep their old categories.
 
 ### Dependencies
 - **Updates:** Go toolchain 1.27.4→1.27.5, alpine 3.24→3.25 in the backend and MCP images, go-oidc 3.21.0→3.22.0, MCP go-sdk 1.8.0→1.9.1, Yandex Cloud go-sdk 0.36.0→0.58.0, etcd client 3.7.3→3.7.5, kin-openapi 0.153.0→0.154.0; frontend: chart.js 4.6.3, vue-chartjs 5.3.7.

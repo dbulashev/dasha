@@ -71,7 +71,8 @@ SQLSTATE first, then by the record itself, then by its English message text:
 `deadlock`, `lock_wait`, `canceled`, `connection_limit`, `authentication`,
 `error`, `temp_file`, `checkpoint`, `autovacuum`, `connection`, `slow_query`
 (a `log_min_duration_statement` record: text, no plan), `plan`, and `other`.
-`other` is what matched nothing; its share is shown, never hidden. A category
+Autovacuum records go to `autovacuum` whatever their SQLSTATE, cancelled runs
+included. `other` is what matched nothing; its share is shown, never hidden. A category
 with its records packed into a small part of the window is a burst; compare
 `first_seen` and `last_seen` with the window.
 

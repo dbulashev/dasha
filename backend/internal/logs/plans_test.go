@@ -61,6 +61,10 @@ func (s *stubSettings) GetPlanLogSettings(_ context.Context, _, instance string)
 	return s.values, nil
 }
 
+func (s *stubSettings) GetBackgroundLogSettings(ctx context.Context, cluster, instance string) (map[string]string, error) {
+	return s.GetPlanLogSettings(ctx, cluster, instance)
+}
+
 func planSettings(level string) *stubSettings {
 	return &stubSettings{
 		values:  map[string]string{settingLogLevel: level, settingLogFormat: "text"},

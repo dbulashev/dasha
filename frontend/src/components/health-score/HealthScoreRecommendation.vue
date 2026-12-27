@@ -78,10 +78,17 @@ const relatedLink = computed(() => {
   }
 })
 
-// Deadlocks leave a trace in the server log; offer a jump to /logs with the deadlock preset.
+const LOG_PRESET_BY_RULE: Record<string, string> = {
+  deadlocks_rate: 'deadlock',
+  requested_checkpoint_ratio: 'checkpoint',
+}
+
 const logsLink = computed(() => {
-  if (props.rec.rule_id !== 'deadlocks_rate' || !currentCluster.value?.supports_logs) return null
-  return { path: `/logs/${clusterName.value}`, query: { preset: 'deadlock' } }
+  const preset = LOG_PRESET_BY_RULE[props.rec.rule_id]
+  if (!preset || !currentCluster.value?.supports_logs) return null
+  const query: Record<string, string> = { preset }
+  if (hostName.value) query.log_host = hostName.value
+  return { path: `/logs/${clusterName.value}`, query }
 })
 
 // pg_stat_io separates a cold bulkread cache from a real miss; PG 16+ only, same gate as the I/O menu item.

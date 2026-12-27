@@ -241,8 +241,11 @@ session holding it.
 
 ### requested_checkpoint_ratio
 Share of requested (non-timed) checkpoints; evaluated only after ≥10 checkpoints.
-LOW ≥5%, MED ≥10%, HIGH ≥20%. WAL fills max_wal_size before checkpoint_timeout:
-raise max_wal_size. Healthy systems have almost only timed checkpoints.
+LOW ≥5%, MED ≥10%, HIGH ≥20%. Two causes: WAL accumulated up to the
+max_wal_size limit, or the checkpoint was requested (CHECKPOINT, base backup,
+CREATE DATABASE). The counter does not tell them apart, the log does when
+log_checkpoints is on: `checkpoint starting: wal` is the first cause. Advise
+raising max_wal_size only if it prevails. Healthy systems have almost only timed checkpoints.
 
 ### wal_level_minimal_with_replicas
 wal_level=minimal while standbys are connected. Always HIGH: streaming

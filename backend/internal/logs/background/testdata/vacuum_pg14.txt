@@ -1,0 +1,10 @@
+automatic vacuum of table "shop.public.orders": index scans: 2
+pages: 0 removed, 88496 remain, 1 skipped due to pins, 120 skipped frozen
+tuples: 150000 removed, 5000000 remain, 1200000 are dead but not yet removable, oldest xmin: 742
+buffer usage: 265612 hits, 88512 misses, 90211 dirtied
+index scan needed: 2655 pages from table (3.00% of total) had 150000 dead item identifiers removed
+index "orders_pkey": pages: 13713 in total, 0 newly deleted, 0 currently deleted, 0 reusable
+avg read rate: 0.096 MB/s, avg write rate: 0.098 MB/s
+I/O Timings: read=812.114 write=95.300
+system usage: CPU: user: 12.41 s, system: 3.07 s, elapsed: 7200.50 s
+WAL usage: 180211 records, 88496 full page images, 731906048 bytes

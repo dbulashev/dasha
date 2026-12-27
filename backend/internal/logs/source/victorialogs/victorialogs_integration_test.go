@@ -89,6 +89,7 @@ type seedRecord struct {
 	PID           string `json:"pid"`
 	QueryID       string `json:"query_id"`
 	StateCode     string `json:"state_code"`
+	Context       string `json:"context"`
 	Cluster       string `json:"cluster"`
 	Host          string `json:"host"`
 	App           string `json:"app"`
@@ -118,6 +119,7 @@ func seedRecords() []seedRecord {
 			PID:           fmt.Sprintf("%d", 1000+i),
 			QueryID:       queryID(i),
 			StateCode:     []string{"00000", "XX000", "XX000", "01000"}[i%4],
+			Context:       "automatic vacuum of table \"shop.public.orders\"",
 			Cluster:       testCluster,
 			Host:          hosts[i%len(hosts)],
 			App:           "postgres",

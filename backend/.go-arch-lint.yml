@@ -48,6 +48,7 @@ components:
       - internal/indexadvice
       - internal/indexadvisor
       - internal/logs
+      - internal/logs/background
       - internal/logs/insights
       - internal/logs/pattern
       - internal/logs/stream

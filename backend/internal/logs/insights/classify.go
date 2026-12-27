@@ -45,6 +45,16 @@ var registry = []Category{
 	{Code: CategoryDeadlock, Stream: stream.PostgreSQL, Match: func(r Record) bool {
 		return stateOr(r, "40P01", "deadlock detected")
 	}},
+	// Above lock_wait and canceled: autovacuum records carry their SQLSTATEs, 55P03 and 57014.
+	{Code: CategoryAutovacuum, Stream: stream.PostgreSQL, Match: func(r Record) bool {
+		return hasAnyPrefix(r.Text,
+			"automatic vacuum of table", "automatic vacuum to prevent wraparound of table",
+			"automatic aggressive vacuum", "automatic analyze of table",
+			"canceling autovacuum task", "bypassing nonessential maintenance of table") ||
+			// A manual VACUUM (SKIP_LOCKED) skips with WARNING and stays in lock_wait.
+			(hasAnyPrefix(r.Text, "skipping vacuum of", "skipping analyze of") &&
+				(r.SQLState != "55P03" || strings.EqualFold(r.Severity, "LOG")))
+	}},
 	{Code: CategoryLockWait, Stream: stream.PostgreSQL, Match: func(r Record) bool {
 		return r.SQLState == "55P03" ||
 			hasAnyPrefix(r.Text, "canceling statement due to lock timeout", "could not obtain lock on") ||
@@ -75,11 +85,6 @@ var registry = []Category{
 			"checkpoint starting:", "checkpoint complete:",
 			"restartpoint starting:", "restartpoint complete:",
 			"checkpoints are occurring too frequently", "recovery restart point at")
-	}},
-	{Code: CategoryAutovacuum, Stream: stream.PostgreSQL, Match: func(r Record) bool {
-		return hasAnyPrefix(r.Text,
-			"automatic vacuum of table", "automatic aggressive vacuum", "automatic analyze of table",
-			"skipping vacuum of", "skipping analyze of")
 	}},
 	{Code: CategoryTempFile, Stream: stream.PostgreSQL, Match: func(r Record) bool {
 		return strings.HasPrefix(r.Text, "temporary file: ")
