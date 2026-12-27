@@ -23,6 +23,8 @@ type FieldMap struct {
 	QueryID string
 	// Optional; jsonlog omits it for 00000.
 	SQLState string
+	// Optional; the only place a canceled autovacuum names its table.
+	Context string
 	// Values pass through sanitize.SQL() before leaving the backend.
 	Mask []string
 	// In the casing the source stores them.
@@ -61,6 +63,16 @@ func (m FieldMap) CanonicalSeverity(raw string) (string, bool) {
 	return "", false
 }
 
+// Must agree with the host filters of the sources. In suffix mode the record holds
+// an FQDN that starts with the configured host.
+func (m FieldMap) MatchesHost(configured, logged string) bool {
+	if logged == configured {
+		return true
+	}
+
+	return m.HostMatch == HostMatchSuffix && strings.HasPrefix(logged, configured+".")
+}
+
 var presets = map[string]FieldMap{
 	PresetCSVLog: {
 		Severity:   "error_severity",
@@ -70,6 +82,7 @@ var presets = map[string]FieldMap{
 		PID:        "process_id",
 		QueryID:    "query_id",
 		SQLState:   "sql_state_code",
+		Context:    "context",
 		Mask:       []string{"message", "query", "internal_query", "detail", "hint", "context"},
 		Severities: pgSeverities,
 	},
@@ -81,6 +94,7 @@ var presets = map[string]FieldMap{
 		PID:        "pid",
 		QueryID:    "query_id",
 		SQLState:   "state_code",
+		Context:    "context",
 		Mask:       []string{"message", "statement", "internal_query", "detail", "hint", "context"},
 		Severities: pgSeverities,
 	},
@@ -139,10 +153,11 @@ const (
 	RolePID       = "pid"
 	RoleQueryID   = "query_id"
 	RoleSQLState  = "sql_state"
+	RoleContext   = "context"
 )
 
 func (m FieldMap) Roles() map[string]string {
-	roles := make(map[string]string, 9)
+	roles := make(map[string]string, 10)
 
 	for role, field := range map[string]string{
 		RoleTimestamp: m.Timestamp,
@@ -154,6 +169,7 @@ func (m FieldMap) Roles() map[string]string {
 		RolePID:       m.PID,
 		RoleQueryID:   m.QueryID,
 		RoleSQLState:  m.SQLState,
+		RoleContext:   m.Context,
 	} {
 		if field != "" {
 			roles[role] = field
@@ -188,6 +204,7 @@ func FieldMapFromConfig(c config.LogFieldMapConfig) (FieldMap, error) {
 		{&fm.PID, c.PID},
 		{&fm.QueryID, c.QueryID},
 		{&fm.SQLState, c.SQLState},
+		{&fm.Context, c.Context},
 		{&fm.HostMatch, c.HostMatch},
 	} {
 		if o.src != "" {

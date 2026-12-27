@@ -102,6 +102,7 @@ type Repository interface {
 	GetAutovacuumSettings(ctx context.Context, clusterName, instanceName string) ([]dto.PgSetting, error)
 	GetSettingsAnalyze(ctx context.Context, clusterName, instanceName string) ([]dto.SettingsNotification, error)
 	GetPlanLogSettings(ctx context.Context, clusterName, instanceName string) (map[string]string, error)
+	GetBackgroundLogSettings(ctx context.Context, clusterName, instanceName string) (map[string]string, error)
 	GetMaintenanceAutovacuumFreezeMaxAge(
 		ctx context.Context,
 		clusterName,

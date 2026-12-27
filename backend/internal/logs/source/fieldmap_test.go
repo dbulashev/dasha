@@ -349,3 +349,52 @@ func TestQueryIDOverridesThePreset(t *testing.T) {
 		t.Errorf("QueryID = %q, want pg.query_id", fm.QueryID)
 	}
 }
+
+func TestMatchesHost(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		mode, configured, logged string
+		want                     bool
+	}{
+		{HostMatchExact, "db-1", "db-1", true},
+		{HostMatchExact, "db-1", "db-1.example.com", false},
+		{"", "db-1", "db-1", true},
+		{"", "db-1", "db-1.example.com", false},
+		{HostMatchSuffix, "db-1", "db-1", true},
+		{HostMatchSuffix, "db-1", "db-1.example.com", true},
+		{HostMatchSuffix, "db-1", "db-10.example.com", false},
+		{HostMatchSuffix, "db-1.example.com", "db-1", false},
+		{HostMatchSuffix, "db-1", "", false},
+	} {
+		fm := FieldMap{HostMatch: tt.mode}
+		if got := fm.MatchesHost(tt.configured, tt.logged); got != tt.want {
+			t.Errorf("%q: MatchesHost(%q, %q) = %v, want %v", tt.mode, tt.configured, tt.logged, got, tt.want)
+		}
+	}
+}
+
+func TestContextRole(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{PresetCSVLog, PresetJSONLog} {
+		fm, _ := Preset(name)
+		if fm.Roles()[RoleContext] != "context" {
+			t.Errorf("%s: roles = %v, want context among them", name, fm.Roles())
+		}
+	}
+
+	fm, err := FieldMapFromConfig(config.LogFieldMapConfig{
+		Preset:    PresetJSONLog,
+		Timestamp: "@timestamp",
+		Host:      "host.name",
+		Context:   "pg.context",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if fm.Context != "pg.context" {
+		t.Errorf("Context = %q, want the override", fm.Context)
+	}
+}

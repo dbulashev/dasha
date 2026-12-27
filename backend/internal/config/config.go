@@ -342,6 +342,7 @@ type LogFieldMapConfig struct {
 	PID       string `mapstructure:"pid"`
 	QueryID   string `mapstructure:"query_id"`
 	SQLState  string `mapstructure:"sql_state"`
+	Context   string `mapstructure:"context"`
 	// Free-text fields sanitized before they leave the backend.
 	Mask []string `mapstructure:"mask"`
 	// Field an exact-match filter must use when the store indexes this one as

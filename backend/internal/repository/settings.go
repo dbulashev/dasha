@@ -189,9 +189,31 @@ func (p *PgxPool) getSettingsAnalyze(ctx context.Context, serverVersion int, poo
 // auto_explain registers its settings only while it is loaded, so their absence
 // means it is not.
 func (p *PgxPool) GetPlanLogSettings(ctx context.Context, clusterName, instanceName string) (map[string]string, error) {
-	pool, err := p.getPoolByClusterNameAndInstance(ctx, clusterName, instanceName, "")
+	ret, err := p.getSettingValues(ctx, clusterName, instanceName, enums.QuerySettingsPlanLogSettings)
 	if err != nil {
 		return nil, fmt.Errorf("GetPlanLogSettings | %w", err)
+	}
+
+	return ret, nil
+}
+
+func (p *PgxPool) GetBackgroundLogSettings(ctx context.Context, clusterName, instanceName string) (map[string]string, error) {
+	ret, err := p.getSettingValues(ctx, clusterName, instanceName, enums.QuerySettingsBackgroundLogSettings)
+	if err != nil {
+		return nil, fmt.Errorf("GetBackgroundLogSettings | %w", err)
+	}
+
+	return ret, nil
+}
+
+func (p *PgxPool) getSettingValues(
+	ctx context.Context,
+	clusterName, instanceName string,
+	q enums.Query,
+) (map[string]string, error) {
+	pool, err := p.getPoolByClusterNameAndInstance(ctx, clusterName, instanceName, "")
+	if err != nil {
+		return nil, err
 	}
 
 	vNum, err := p.getServerVersionNum(ctx, pool)
@@ -199,18 +221,28 @@ func (p *PgxPool) GetPlanLogSettings(ctx context.Context, clusterName, instanceN
 		return nil, fmt.Errorf("get server version | %w", err)
 	}
 
-	qStr, err := query.Get(vNum, enums.QuerySettingsPlanLogSettings, nil)
-	if err != nil {
-		return nil, fmt.Errorf("GetPlanLogSettings | %w", err)
-	}
+	return p.querySettingValues(ctx, vNum, pool, q)
+}
 
+func (p *PgxPool) querySettingValues(
+	ctx context.Context,
+	serverVersion int,
+	pool *pgxpool.Pool,
+	q enums.Query,
+) (map[string]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
 
+	qStr, err := query.Get(serverVersion, q, nil)
+	if err != nil {
+		return nil, fmt.Errorf("build query | %w", err)
+	}
+
 	rows, err := pool.Query(ctx, qStr)
 	if err != nil {
-		return nil, fmt.Errorf("GetPlanLogSettings | %w", err)
+		return nil, fmt.Errorf("query | %w", err)
 	}
+	defer rows.Close()
 
 	ret := map[string]string{}
 
@@ -218,14 +250,14 @@ func (p *PgxPool) GetPlanLogSettings(ctx context.Context, clusterName, instanceN
 		var name, setting string
 
 		if err := rows.Scan(&name, &setting); err != nil {
-			return nil, fmt.Errorf("GetPlanLogSettings | %w", err)
+			return nil, fmt.Errorf("scan | %w", err)
 		}
 
 		ret[name] = setting
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("GetPlanLogSettings | %w", err)
+		return nil, fmt.Errorf("rows | %w", err)
 	}
 
 	return ret, nil

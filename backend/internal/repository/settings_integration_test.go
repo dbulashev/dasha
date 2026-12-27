@@ -81,3 +81,24 @@ func TestGetSettingsAnalyze(t *testing.T) {
 		assert.NotNil(t, n.Params)
 	}
 }
+
+func TestBackgroundLogSettings(t *testing.T) {
+	t.Parallel()
+	pool := testinfra.IsolatePool(t)
+	p := NewTestPgxPool(pool, zap.NewNop())
+	ctx := t.Context()
+
+	vNum, err := p.getServerVersionNum(ctx, pool)
+	require.NoError(t, err)
+
+	got, err := p.querySettingValues(ctx, vNum, pool, enums.QuerySettingsBackgroundLogSettings)
+	require.NoError(t, err)
+
+	for _, name := range []string{
+		"log_checkpoints", "log_autovacuum_min_duration", "max_wal_size", "checkpoint_timeout", "lc_messages",
+	} {
+		assert.Contains(t, got, name)
+	}
+
+	assert.Equal(t, "false", got["in_recovery"])
+}

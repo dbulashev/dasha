@@ -195,6 +195,8 @@ const (
 	QuerySettingsAnalyzeSettings Query = "settings/analyze_settings"
 	// QuerySettingsAutovacuumSettings is a Query of type settings/autovacuum_settings.
 	QuerySettingsAutovacuumSettings Query = "settings/autovacuum_settings"
+	// QuerySettingsBackgroundLogSettings is a Query of type settings/background_log_settings.
+	QuerySettingsBackgroundLogSettings Query = "settings/background_log_settings"
 	// QuerySettingsPgSettings is a Query of type settings/pg_settings.
 	QuerySettingsPgSettings Query = "settings/pg_settings"
 	// QuerySettingsPlanLogSettings is a Query of type settings/plan_log_settings.
@@ -332,6 +334,7 @@ var _QueryNames = []string{
 	string(QuerySchemaLintUuidLikeColumns),
 	string(QuerySettingsAnalyzeSettings),
 	string(QuerySettingsAutovacuumSettings),
+	string(QuerySettingsBackgroundLogSettings),
 	string(QuerySettingsPgSettings),
 	string(QuerySettingsPlanLogSettings),
 	string(QueryStatioSnapshot),
@@ -456,6 +459,7 @@ func QueryValues() []Query {
 		QuerySchemaLintUuidLikeColumns,
 		QuerySettingsAnalyzeSettings,
 		QuerySettingsAutovacuumSettings,
+		QuerySettingsBackgroundLogSettings,
 		QuerySettingsPgSettings,
 		QuerySettingsPlanLogSettings,
 		QueryStatioSnapshot,
@@ -584,6 +588,7 @@ var _QueryValue = map[string]Query{
 	"schema_lint/uuid_like_columns":                 QuerySchemaLintUuidLikeColumns,
 	"settings/analyze_settings":                     QuerySettingsAnalyzeSettings,
 	"settings/autovacuum_settings":                  QuerySettingsAutovacuumSettings,
+	"settings/background_log_settings":              QuerySettingsBackgroundLogSettings,
 	"settings/pg_settings":                          QuerySettingsPgSettings,
 	"settings/plan_log_settings":                    QuerySettingsPlanLogSettings,
 	"statio/snapshot":                               QueryStatioSnapshot,

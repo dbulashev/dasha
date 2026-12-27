@@ -97,6 +97,7 @@ package enums
 //	schema_lint/uuid_like_columns
 //	settings/analyze_settings
 //	settings/autovacuum_settings
+//	settings/background_log_settings
 //	settings/pg_settings
 //	settings/plan_log_settings
 //	statio/snapshot
