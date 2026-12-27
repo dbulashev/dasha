@@ -2,14 +2,17 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import type { RouteLocationRaw } from 'vue-router'
 import { getLogsPlansCompare } from '@/api/gen/default/default'
 import type {
   GetLogsPlansCompareServiceType,
   LogPlanComparison,
   LogPlanRegression,
 } from '@/api/models'
+import { useClusterInfo } from '@/composables/useClusterInfo'
 import { ApiError, assertOk } from '@/utils/api'
 import { getErrorMessage } from '@/utils/error'
+import { queryReportLink } from '@/utils/queryLink'
 import {
   fmtCompact,
   fmtDateTime,
@@ -18,6 +21,7 @@ import {
   withZoneLabel,
 } from '@/utils/format'
 import SqlDialog from '@/components/queries/SqlDialog.vue'
+import CurrentOnlyList from './CurrentOnlyList.vue'
 import RegressionCard from './RegressionCard.vue'
 
 const props = defineProps<{
@@ -34,6 +38,7 @@ const props = defineProps<{
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const { hostName } = useClusterInfo()
 
 type BaselineMode = 'previous' | '24h' | '7d' | 'custom'
 
@@ -108,6 +113,8 @@ const baselinePreview = computed(() => {
 })
 
 const result = ref<LogPlanComparison | null>(null)
+// What the shown result was asked for: the props may move on before the next run.
+const compared = ref({ cluster: '', host: '', queryId: '' })
 const loading = ref(false)
 const errorMsg = ref('')
 
@@ -132,6 +139,12 @@ async function compare() {
   const baseline = baselineWindow()
   if (!baseline || loading.value) return
 
+  const request = {
+    cluster: props.clusterName,
+    host: props.host ?? '',
+    queryId: props.queryId ?? '',
+  }
+
   loading.value = true
   errorMsg.value = ''
   rateLimitSeconds.value = 0
@@ -148,6 +161,7 @@ async function compare() {
       query_id: props.queryId || undefined,
     })
     result.value = assertOk<LogPlanComparison>(res)
+    compared.value = request
   } catch (err) {
     if (err instanceof ApiError && err.status === 429) startRateLimitCountdown()
     else errorMsg.value = getErrorMessage(err)
@@ -155,6 +169,62 @@ async function compare() {
   } finally {
     loading.value = false
   }
+}
+
+const LENGTH_TOLERANCE_MS = 1000
+
+// The custom fields drop fractions of a second, so equal windows may differ by one.
+const lengthsDiffer = computed(() => {
+  const r = result.value
+  if (!r?.baseline) return false
+
+  const current = Date.parse(r.current.to) - Date.parse(r.current.from)
+  const baseline = Date.parse(r.baseline.to) - Date.parse(r.baseline.from)
+  return Math.abs(current - baseline) >= LENGTH_TOLERANCE_MS
+})
+
+const currentOnly = computed(() => {
+  const list = result.value?.only_in_current
+  if (!list) return null
+
+  return list.skipped_reason || list.statements.length || list.other_query_id > 0 ? list : null
+})
+
+const noRegressionsText = computed(() => {
+  const r = result.value
+  if (!r?.baseline || r.regressions.length) return ''
+  if (!currentOnly.value) return t('logs.insights.compare.noRegressions')
+  if (currentOnly.value.skipped_reason === 'baseline_no_plans') return ''
+
+  return t('logs.insights.compare.noRegressionsShared')
+})
+
+function currentPlansLink(queryId: string): RouteLocationRaw {
+  const { cluster, host } = compared.value
+  const current = result.value?.current
+  const scanId = current?.summary.scan_id
+
+  return {
+    name: 'log-insights',
+    params: { clustername: cluster },
+    query: {
+      ...(route.query.host ? { host: String(route.query.host) } : {}),
+      ...(route.query.db ? { db: String(route.query.db) } : {}),
+      query_id: queryId,
+      ...(scanId
+        ? { scan_id: scanId, tab: 'plans' }
+        : {
+            range: 'custom',
+            from: current?.from,
+            to: current?.to,
+            ...(host ? { log_host: host } : {}),
+          }),
+    },
+  }
+}
+
+function statementReportLink(queryId: string): RouteLocationRaw {
+  return queryReportLink(compared.value.cluster, compared.value.host || hostName.value, queryId)
 }
 
 function setCustomDefaults() {
@@ -202,7 +272,7 @@ const sqlDialog = ref(false)
 const sqlText = ref('')
 const sqlQueryId = ref('')
 
-function showSql(r: LogPlanRegression) {
+function showSql(r: Pick<LogPlanRegression, 'query_id' | 'query_text'>) {
   sqlQueryId.value = r.query_id ?? ''
   sqlText.value = r.query_text
   sqlDialog.value = true
@@ -312,14 +382,26 @@ function showSql(r: LogPlanRegression) {
             v-for="(r, i) in result.regressions"
             :key="regressionKey(r, i)"
             :item="r"
+            :per-time="lengthsDiffer"
             class="mt-3"
             @show-sql="showSql"
           />
         </template>
 
-        <div v-if="result.baseline && !result.regressions.length" class="text-medium-emphasis mt-3">
-          {{ t('logs.insights.compare.noRegressions') }}
+        <div v-if="noRegressionsText" class="text-medium-emphasis mt-3">
+          {{ noRegressionsText }}
         </div>
+
+        <CurrentOnlyList
+          v-if="result.baseline && currentOnly"
+          :list="currentOnly"
+          :baseline="result.baseline"
+          :single-statement="!!compared.queryId"
+          :plans-link="currentPlansLink"
+          :report-link="statementReportLink"
+          class="mt-4"
+          @show-sql="showSql"
+        />
       </template>
     </v-card-text>
 

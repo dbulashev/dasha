@@ -978,7 +978,7 @@
         "rulesDormant": "A rule whose requirement the plan does not carry is reported as dormant instead of silently skipped: actual and timing come from auto_explain.log_analyze, work_mem from the plan or from pg_settings of the cluster.",
         "compareTitle": "Window comparison",
         "compareShape": "A statement is compared through the shape that took the most time in each window: percentiles of two shapes cannot be merged.",
-        "compareBoth": "A statement only one window holds is left out — a first appearance is no regression.",
+        "compareBoth": "A statement with plans in the current window only is no regression: it goes to a list of its own, “First time above the threshold”.",
         "compareCost": "One comparison is two reads of the log source and carries a limit of its own, apart from the search.",
         "thReason": "Reason",
         "categoriesTitle": "Event categories",
@@ -1065,12 +1065,32 @@
         "count": "Plans",
         "noCurrentPlans": "The current window holds no plans, so the baseline was not read.",
         "noRegressions": "No statement got worse.",
+        "noRegressionsShared": "No statement with plans in both windows got worse.",
+        "moreSlowRunsHint": "The statement may have slowed down or run more often. If the auto_explain threshold was lowered or sample_rate raised between the windows, that may explain the growth.",
+        "slowRuns": "Slow runs",
+        "perTime": "{ratio} per unit of time",
+        "onlyCurrent": {
+          "title": "First time above the threshold",
+          "caption": "The baseline holds no plans of these statements: a statement may have slowed down, be new, or simply not have run.",
+          "threshold": "Current threshold on {instance}: {ms} ms.",
+          "shown": "Showing {shown} of {total}.",
+          "notParsed": "Plans not parsed in the baseline: {n}. The statement may be among them.",
+          "otherQueryId": "Neither shown nor compared: {n}. The baseline holds their text under another query_id.",
+          "currentPlans": "Plans of the current window",
+          "queryReport": "Query report",
+          "skippedStatement": "The baseline holds no parsed plan of this statement: it may have slowed down, be new, or not have run.",
+          "skipped": {
+            "baseline_partial": "The baseline was read only in part, so there is no telling which statements appeared for the first time.",
+            "baseline_no_plans": "The baseline holds no parsed plan, so there is nothing to compare with. The window may be past the log retention or hold no slow runs."
+          }
+        },
         "reasons": "Reasons",
         "indexes": "Indexes",
         "reason": {
           "new_shape": "new shape",
           "lost_index": "index lost",
-          "slower": "p95 grew"
+          "slower": "p95 grew",
+          "more_slow_runs": "more slow runs"
         }
       }
     },
