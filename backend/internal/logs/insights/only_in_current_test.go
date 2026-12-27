@@ -147,6 +147,44 @@ func TestOnlyInCurrentKeepsANewFunctionWithAFamiliarNestedStatement(t *testing.T
 	}
 }
 
+func TestOnlyInCurrentLeavesNestedStatementsOutOfTheTotals(t *testing.T) {
+	t.Parallel()
+
+	base := []GroupRow{row(42, "a", 10, 20)}
+	cur := []GroupRow{
+		withSum(withCount(withText(row(77, "call", 10000, 10000), "SELECT recalc()"), 1), 10000),
+		withSum(withCount(withText(row(77, "nested", 9000, 9000), "UPDATE totals SET n = $1"), 1), 9000),
+		withSum(withCount(withText(row(78, "plain", 15000, 15000), "SELECT * FROM payments"), 1), 15000),
+	}
+
+	got := OnlyInCurrent(hour(cur), hour(base))
+	if len(got.Statements) != 2 {
+		t.Fatalf("only in current = %+v, want two statements", got)
+	}
+
+	if first := got.Statements[0].QueryID; first != 78 {
+		t.Errorf("first = %d, want 78: the nested time must not lift the function", first)
+	}
+
+	if s := got.Statements[1]; s.Count != 1 || s.SumMs != 10000 {
+		t.Errorf("function = %d plans, %v ms, want 1 and 10000", s.Count, s.SumMs)
+	}
+}
+
+func TestOnlyInCurrentListsAnotherQuotedTable(t *testing.T) {
+	t.Parallel()
+
+	base := []GroupRow{withText(row(42, "a", 10, 20), `SELECT * FROM "users" WHERE "id" = $1`)}
+
+	for _, id := range []int64{77, 0} {
+		cur := []GroupRow{withText(row(id, "b", 5000, 5600), `SELECT * FROM "orders" WHERE "id" = $1`)}
+
+		if got := OnlyInCurrent(hour(cur), hour(base)); got.Total != 1 || got.OtherQueryID != 0 {
+			t.Errorf("query id %d: only in current = %+v, want the statement listed", id, got)
+		}
+	}
+}
+
 func TestOnlyInCurrentKeepsStatementsWithoutText(t *testing.T) {
 	t.Parallel()
 

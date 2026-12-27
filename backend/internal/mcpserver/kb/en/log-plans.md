@@ -219,6 +219,8 @@ log store's retention comes back empty, which is no regression.
 `only_in_current` holds the statements with plans in the current window and none
 in the baseline: the 10 heaviest by `sum_ms` at most, `total` of them in all.
 `count` and `sum_ms` cover every shape, `p50_ms` and `p95_ms` the dominant one.
+Statements nested in a function are left out of `count` and `sum_ms`: the time of
+the call already includes theirs.
 
 Call such a statement neither a regression nor new: it may have slowed down past
 the threshold, have appeared for the first time, or simply not have run in the

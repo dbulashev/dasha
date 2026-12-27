@@ -186,6 +186,17 @@ func TestCompareTiesPlansWithoutAQueryIDByText(t *testing.T) {
 	}
 }
 
+func TestCompareKeepsQuotedTablesApartWithoutAQueryID(t *testing.T) {
+	t.Parallel()
+
+	base := []GroupRow{withText(row(0, "a", 10, 12), `SELECT * FROM "users" WHERE "id" = $1`)}
+	cur := []GroupRow{withText(row(0, "b", 200, 300), `SELECT * FROM "orders" WHERE "id" = $1`)}
+
+	if got := Compare(hour(cur), hour(base), true); len(got) != 0 {
+		t.Errorf("regressions = %+v, want none: another table", got)
+	}
+}
+
 func TestCompareRanksTheWorstFirst(t *testing.T) {
 	t.Parallel()
 

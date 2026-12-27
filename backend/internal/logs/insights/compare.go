@@ -102,9 +102,9 @@ func Compare(current, baseline Side, indexesKnown bool) []Regression {
 
 type statement struct {
 	dominant GroupRow
+	rows     []GroupRow
 	// Over every shape.
 	plans   int
-	sumMs   float64
 	hashes  []string
 	indexes []string
 }
@@ -120,7 +120,7 @@ func statements(rows []GroupRow) map[string]*statement {
 
 		s, ok := out[key]
 		if !ok {
-			s = &statement{dominant: r, plans: 0, sumMs: 0, hashes: nil, indexes: nil}
+			s = &statement{dominant: r, rows: nil, plans: 0, hashes: nil, indexes: nil}
 			out[key] = s
 		}
 
@@ -128,13 +128,33 @@ func statements(rows []GroupRow) map[string]*statement {
 			s.dominant = r
 		}
 
+		s.rows = append(s.rows, r)
 		s.plans += r.Count
-		s.sumMs += r.Durations.Sum
 		s.hashes = appendNew(s.hashes, r.Hash)
 		s.indexes = appendNew(s.indexes, r.Indexes...)
 	}
 
 	return out
+}
+
+// Plans and total time of the dominant text alone: the time of a nested statement
+// is already in its caller's.
+func (s *statement) ownTotals() (int, float64) {
+	var (
+		plans int
+		sumMs float64
+	)
+
+	text := pattern.SQLKey(s.dominant.QueryText)
+
+	for _, r := range s.rows {
+		if pattern.SQLKey(r.QueryText) == text {
+			plans += r.Count
+			sumMs += r.Durations.Sum
+		}
+	}
+
+	return plans, sumMs
 }
 
 // A group with neither query id nor text is left out, else all such groups
@@ -144,7 +164,7 @@ func statementKey(r GroupRow) (string, bool) {
 		return "q:" + strconv.FormatInt(r.QueryID, 10), true
 	}
 
-	if key := pattern.Key(r.QueryText); key != "" {
+	if key := pattern.SQLKey(r.QueryText); key != "" {
 		return "t:" + key, true
 	}
 

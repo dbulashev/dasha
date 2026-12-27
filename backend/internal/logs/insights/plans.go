@@ -217,7 +217,7 @@ func (a *Plans) Add(rec PlanRecord, ts time.Time) {
 		queryID:    rec.QueryID,
 		hasQueryID: rec.HasQueryID,
 		hash:       explain.Hash(p.Root),
-		text:       pattern.Key(p.QueryText),
+		text:       pattern.SQLKey(p.QueryText),
 	}
 
 	acc, ok := a.groups[key]

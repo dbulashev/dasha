@@ -29,7 +29,7 @@ type CurrentStatement struct {
 	QueryID    int64
 	HasQueryID bool
 	QueryText  string
-	// Over every shape.
+	// Over every shape, nested statements left out.
 	Count int
 	SumMs float64
 	// Of the dominant shape.
@@ -60,18 +60,20 @@ func OnlyInCurrent(current, baseline Side) CurrentOnly {
 
 		// The dominant shape alone: a nested statement carries the query id of its
 		// caller, and its familiar text would hide a new function.
-		if _, ok := texts[pattern.Key(s.dominant.QueryText)]; ok {
+		if _, ok := texts[pattern.SQLKey(s.dominant.QueryText)]; ok {
 			out.OtherQueryID++
 
 			continue
 		}
 
+		plans, sumMs := s.ownTotals()
+
 		out.Statements = append(out.Statements, CurrentStatement{
 			QueryID:    s.dominant.QueryID,
 			HasQueryID: s.dominant.HasQueryID,
 			QueryText:  s.dominant.QueryText,
-			Count:      s.plans,
-			SumMs:      s.sumMs,
+			Count:      plans,
+			SumMs:      sumMs,
 			P50Ms:      s.dominant.Durations.P50,
 			P95Ms:      s.dominant.Durations.P95,
 		})
@@ -95,7 +97,7 @@ func textKeys(rows []GroupRow) map[string]struct{} {
 	out := make(map[string]struct{}, len(rows))
 
 	for _, r := range rows {
-		if key := pattern.Key(r.QueryText); key != "" {
+		if key := pattern.SQLKey(r.QueryText); key != "" {
 			out[key] = struct{}{}
 		}
 	}

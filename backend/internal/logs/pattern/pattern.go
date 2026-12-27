@@ -21,6 +21,11 @@ const Placeholder = "<*>"
 func mask(s, placeholder string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	s = reQuoted.ReplaceAllString(s, placeholder)
+
+	return maskBare(s, placeholder)
+}
+
+func maskBare(s, placeholder string) string {
 	s = reLSN.ReplaceAllString(s, placeholder)
 	s = reHex.ReplaceAllString(s, placeholder)
 	s = reNumber.ReplaceAllString(s, placeholder)
@@ -30,6 +35,21 @@ func mask(s, placeholder string) string {
 
 func Key(s string) string {
 	return mask(s, "?")
+}
+
+// SQLKey is Key for a statement: double quotes hold an identifier there, and
+// masking it would merge statements over different tables.
+func SQLKey(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	s = reQuoted.ReplaceAllStringFunc(s, func(q string) string {
+		if q[0] == '"' {
+			return q
+		}
+
+		return "?"
+	})
+
+	return maskBare(s, "?")
 }
 
 func Display(s string) string {
