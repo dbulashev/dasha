@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/dbulashev/dasha/internal/health"
 	"github.com/dbulashev/dasha/internal/logs/pattern"
@@ -11,9 +12,10 @@ import (
 )
 
 const (
-	ReasonNewShape  = "new_shape"
-	ReasonLostIndex = "lost_index"
-	ReasonSlower    = "slower"
+	ReasonNewShape     = "new_shape"
+	ReasonLostIndex    = "lost_index"
+	ReasonSlower       = "slower"
+	ReasonMoreSlowRuns = "more_slow_runs"
 )
 
 // p95 growth for a regression and for a severe one.
@@ -25,6 +27,20 @@ const (
 // Plans needed in both windows: below this the nearest-rank p95 is the slowest
 // run, and ordinary spread reads as a slowdown.
 const minSlowerPlans = 20
+
+const (
+	minMoreRunsPlans     = 20
+	moreRunsFactor       = 5.0
+	moreRunsMediumFactor = 10.0
+)
+
+// Length is the window asked for, not the stretch read: growth in a current
+// window cut short is then understated, never overstated.
+type Side struct {
+	Rows    []GroupRow
+	Length  time.Duration
+	Partial bool
+}
 
 // Current and Baseline are of the shape that took the most time in each window:
 // percentiles of two shapes cannot be merged.
@@ -42,16 +58,21 @@ type Regression struct {
 	// Plans behind the dominant shape, which the ratios are measured over.
 	CurrentCount  int
 	BaselineCount int
-	P50Ratio      float64
-	P95Ratio      float64
-	Severity      health.Severity
+	// Plans of every shape, unlike CurrentCount and BaselineCount.
+	CurrentTotal  int
+	BaselineTotal int
+	// Per unit of time; 0 when the baseline was cut short.
+	CountRatio float64
+	P50Ratio   float64
+	P95Ratio   float64
+	Severity   health.Severity
 }
 
 // A statement present in one window only is not a regression. indexesKnown false
 // skips indexes: a window that recorded none cannot tell a dropped index from an
 // unrecorded one.
-func Compare(current, baseline []GroupRow, indexesKnown bool) []Regression {
-	cur, base := statements(current), statements(baseline)
+func Compare(current, baseline Side, indexesKnown bool) []Regression {
+	cur, base := statements(current.Rows), statements(baseline.Rows)
 
 	out := make([]Regression, 0, len(cur))
 
@@ -61,7 +82,7 @@ func Compare(current, baseline []GroupRow, indexesKnown bool) []Regression {
 			continue
 		}
 
-		if r, ok := compareStatement(c, b, indexesKnown); ok {
+		if r, ok := compareStatement(c, b, countRatio(c.plans, b.plans, current, baseline), indexesKnown); ok {
 			out = append(out, r)
 		}
 	}
@@ -81,8 +102,11 @@ func Compare(current, baseline []GroupRow, indexesKnown bool) []Regression {
 
 type statement struct {
 	dominant GroupRow
-	hashes   []string
-	indexes  []string
+	// Over every shape.
+	plans   int
+	sumMs   float64
+	hashes  []string
+	indexes []string
 }
 
 func statements(rows []GroupRow) map[string]*statement {
@@ -96,7 +120,7 @@ func statements(rows []GroupRow) map[string]*statement {
 
 		s, ok := out[key]
 		if !ok {
-			s = &statement{dominant: r, hashes: nil, indexes: nil}
+			s = &statement{dominant: r, plans: 0, sumMs: 0, hashes: nil, indexes: nil}
 			out[key] = s
 		}
 
@@ -104,6 +128,8 @@ func statements(rows []GroupRow) map[string]*statement {
 			s.dominant = r
 		}
 
+		s.plans += r.Count
+		s.sumMs += r.Durations.Sum
 		s.hashes = appendNew(s.hashes, r.Hash)
 		s.indexes = appendNew(s.indexes, r.Indexes...)
 	}
@@ -125,7 +151,7 @@ func statementKey(r GroupRow) (string, bool) {
 	return "", false
 }
 
-func compareStatement(cur, base *statement, indexesKnown bool) (Regression, bool) {
+func compareStatement(cur, base *statement, growth float64, indexesKnown bool) (Regression, bool) {
 	r := Regression{
 		QueryID:       cur.dominant.QueryID,
 		HasQueryID:    cur.dominant.HasQueryID,
@@ -139,6 +165,9 @@ func compareStatement(cur, base *statement, indexesKnown bool) (Regression, bool
 		Baseline:      base.dominant.Durations,
 		CurrentCount:  cur.dominant.Count,
 		BaselineCount: base.dominant.Count,
+		CurrentTotal:  cur.plans,
+		BaselineTotal: base.plans,
+		CountRatio:    growth,
 		P50Ratio:      ratio(cur.dominant.Durations.P50, base.dominant.Durations.P50),
 		P95Ratio:      ratio(cur.dominant.Durations.P95, base.dominant.Durations.P95),
 		Severity:      "",
@@ -163,6 +192,10 @@ func compareStatement(cur, base *statement, indexesKnown bool) (Regression, bool
 		r.Reasons = append(r.Reasons, ReasonSlower)
 	}
 
+	if r.CurrentTotal >= minMoreRunsPlans && r.CountRatio >= moreRunsFactor {
+		r.Reasons = append(r.Reasons, ReasonMoreSlowRuns)
+	}
+
 	if len(r.Reasons) == 0 {
 		return Regression{}, false
 	}
@@ -174,15 +207,29 @@ func compareStatement(cur, base *statement, indexesKnown bool) (Regression, bool
 
 func regressionSeverity(r Regression) health.Severity {
 	slower := slices.Contains(r.Reasons, ReasonSlower)
+	moreRuns := slices.Contains(r.Reasons, ReasonMoreSlowRuns)
 
 	switch {
 	case len(r.LostIndexes) > 0, slower && r.P95Ratio >= severeFactor:
 		return health.SeverityHigh
-	case slower:
+	case slower, moreRuns && r.CountRatio >= moreRunsMediumFactor:
 		return health.SeverityMedium
 	default:
 		return health.SeverityLow
 	}
+}
+
+// Whole milliseconds and a single division: growth of exactly the factor must
+// not round below it.
+func countRatio(curPlans, basePlans int, current, baseline Side) float64 {
+	if baseline.Partial {
+		return 0
+	}
+
+	cur := float64(curPlans) * float64(baseline.Length.Milliseconds())
+	base := float64(basePlans) * float64(current.Length.Milliseconds())
+
+	return ratio(cur, base)
 }
 
 // Growth from zero is not a multiple.

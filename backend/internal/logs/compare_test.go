@@ -168,8 +168,9 @@ func TestCompareLeavesTheBaselineUnreadWithNothingToCompare(t *testing.T) {
 		t.Errorf("source read %d times, want the current window alone", p.calls)
 	}
 
-	if res.Baseline != nil || len(res.Regressions) != 0 {
-		t.Errorf("baseline = %+v, regressions = %+v; want neither", res.Baseline, res.Regressions)
+	if res.Baseline != nil || len(res.Regressions) != 0 || res.OnlyInCurrent != nil {
+		t.Errorf("baseline = %+v, regressions = %+v, only in current = %+v; want none",
+			res.Baseline, res.Regressions, res.OnlyInCurrent)
 	}
 
 	if res.Current.Result.EmptyReason != EmptyNoPlanRecords {
@@ -450,5 +451,121 @@ func TestCompareCallsAnIndexLostWhenTheStoredScanRecordedAnEmptyList(t *testing.
 
 	if lost := res.Regressions[0].LostIndexes; len(lost) != 1 || lost[0] != "orders_status_idx" {
 		t.Errorf("lost indexes = %v, want the index the baseline read", lost)
+	}
+}
+
+func planRecordOf(queryID, body string) source.Record {
+	r := planRecordsOf(body)[0]
+	r.Fields["query_id"] = queryID
+
+	return r
+}
+
+func otherPlan(ms string) string {
+	return "duration: " + ms + " ms  plan:\n" +
+		"Query Text: SELECT * FROM payments\n" +
+		"Seq Scan on payments  (cost=0.00..900.00 rows=100 width=8) " +
+		"(actual time=0.010..23.000 rows=120 loops=1)\n"
+}
+
+func TestCompareListsAStatementOnlyTheCurrentWindowHolds(t *testing.T) {
+	t.Parallel()
+
+	p := compareProvider(t,
+		[]source.Record{planRecordOf("42", indexedPlan("12.000")), planRecordOf("77", otherPlan("5000.000"))},
+		planRecordsOf(indexedPlan("12.000")))
+	svc := newCompareService(t, p, nil, config.LogInsightsConfig{})
+
+	res, err := svc.Compare(context.Background(), compareQuery())
+	if err != nil {
+		t.Fatalf("compare: %v", err)
+	}
+
+	if p.calls != 2 {
+		t.Errorf("source read %d times, want each window once", p.calls)
+	}
+
+	if len(res.Regressions) != 0 {
+		t.Errorf("regressions = %+v, want none", res.Regressions)
+	}
+
+	only := res.OnlyInCurrent
+	if only == nil || only.Skipped != "" || only.Total != 1 || len(only.Statements) != 1 {
+		t.Fatalf("only in current = %+v, want the one statement", only)
+	}
+
+	if s := only.Statements[0]; s.QueryID != 77 || s.Count != 1 || s.SumMs != 5000 {
+		t.Errorf("statement = %+v, want one plan of 77 taking 5000 ms", s)
+	}
+}
+
+func TestCompareNamesWhyNoStatementIsListed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		baseline []source.Record
+		cfg      config.LogInsightsConfig
+		want     string
+	}{
+		{
+			"no plans",
+			[]source.Record{record(0, "checkpoint starting: time")},
+			config.LogInsightsConfig{},
+			insights.SkippedBaselineNoPlans,
+		},
+		{
+			"cut short",
+			planRecordsOf(indexedPlan("12.000"), indexedPlan("14.000")),
+			config.LogInsightsConfig{MaxRecords: 1},
+			insights.SkippedBaselinePartial,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := compareProvider(t, planRecordsOf(otherPlan("5000.000")), tt.baseline)
+			svc := newCompareService(t, p, nil, tt.cfg)
+
+			res, err := svc.Compare(context.Background(), compareQuery())
+			if err != nil {
+				t.Fatalf("compare: %v", err)
+			}
+
+			only := res.OnlyInCurrent
+			if only == nil || only.Skipped != tt.want || len(only.Statements) != 0 {
+				t.Errorf("only in current = %+v, want no list and %q", only, tt.want)
+			}
+		})
+	}
+}
+
+func TestCompareMeasuresAStoredScanOverItsOwnWindow(t *testing.T) {
+	t.Parallel()
+
+	id := uuid.New()
+	p := compareProvider(t, nil, planRecordsOf(seqScanPlan("250.000"), seqScanPlan("300.000")))
+	stored := storedScanOf(id, "")
+	stored.rows[0].Count = 40
+	svc := newCompareService(t, p, stored, config.LogInsightsConfig{})
+
+	q := compareQuery()
+	q.From, q.To = time.Time{}, time.Time{}
+	q.ScanID = id
+
+	res, err := svc.Compare(context.Background(), q)
+	if err != nil {
+		t.Fatalf("compare: %v", err)
+	}
+
+	if p.calls != 1 {
+		t.Errorf("source read %d times, want the baseline alone", p.calls)
+	}
+
+	want := 20 * float64(baseWindow.to.Sub(baseWindow.from)) / float64(testWindow.to.Sub(testWindow.from))
+	if len(res.Regressions) != 1 || res.Regressions[0].CountRatio != want {
+		t.Errorf("regressions = %+v, want one with a count ratio of %v", res.Regressions, want)
 	}
 }

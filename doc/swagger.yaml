@@ -3143,14 +3143,16 @@ paths:
       description: >-
         Compare the auto_explain plans of two windows and list the statements
         whose plans changed for the worse: a plan shape that appeared, an index
-        the current window no longer reads, a p95 that grew by a factor. A
-        statement only one window holds is left out, since a first appearance is
-        no regression. The durations of each side are those of the shape that
-        took the most time in that window. The current window is read like
-        GET /api/logs/plans, or taken from a stored scan through scan_id; the
-        baseline window is read only when the current one found a plan. One
-        request costs two reads of the log store and is rate-limited apart from
-        the other log endpoints. Answers 404 when log_insights is disabled.
+        the current window no longer reads, a p95 that grew by a factor, a number
+        of logged plans that grew by a factor. A statement only the current
+        window holds is no regression and comes apart, in only_in_current; one
+        only the baseline window holds is left out. The durations of each side
+        are those of the shape that took the most time in that window. The
+        current window is read like GET /api/logs/plans, or taken from a stored
+        scan through scan_id; the baseline window is read only when the current
+        one found a plan. One request costs two reads of the log store and is
+        rate-limited apart from the other log endpoints. Answers 404 when
+        log_insights is disabled.
       parameters:
         - $ref: '#/components/parameters/ClusterName'
         - in: query
@@ -4322,6 +4324,73 @@ components:
           description: statements whose plans changed for the worse, worst first
           items:
             $ref: '#/components/schemas/LogPlanRegression'
+        only_in_current:
+          $ref: '#/components/schemas/LogPlansOnlyInCurrent'
+    LogPlansOnlyInCurrent:
+      type: object
+      description: >-
+        Statements with plans in the current window and none in the baseline one.
+        Not a regression: the statement may have slowed down past the threshold,
+        be new, or simply not have run. Absent together with the baseline window.
+      required:
+        - statements
+        - total
+        - other_query_id
+      properties:
+        statements:
+          type: array
+          description: at most 10, by total time of their plans
+          items:
+            $ref: '#/components/schemas/LogPlanCurrentStatement'
+        total:
+          type: integer
+          description: such statements in the whole window, listed or not
+        other_query_id:
+          type: integer
+          description: >-
+            statements left out because the baseline holds the same text under
+            another query_id; they are not compared either
+        skipped_reason:
+          type: string
+          description: >-
+            why there is no list: baseline_partial - the baseline window was cut
+            short, so a missing statement proves nothing; baseline_no_plans - the
+            baseline window holds no parsed plan. Absent when the list was built.
+          enum: [baseline_partial, baseline_no_plans]
+    LogPlanCurrentStatement:
+      type: object
+      required:
+        - query_text
+        - count
+        - sum_ms
+        - p50_ms
+        - p95_ms
+      properties:
+        query_id:
+          type: string
+          description: >-
+            query_id of the log record as string to preserve int64 precision in
+            JavaScript; absent when the records carry none
+        query_text:
+          type: string
+        query_text_omitted_bytes:
+          type: integer
+          description: bytes of query_text left out of the response
+        count:
+          type: integer
+          description: plans of every shape
+        sum_ms:
+          type: number
+          format: double
+          description: total time of the plans of every shape
+        p50_ms:
+          type: number
+          format: double
+          description: p50 of the shape that took the most time
+        p95_ms:
+          type: number
+          format: double
+          description: p95 of the shape that took the most time
     LogPlanRegressionReason:
       type: string
       description: >-
@@ -4329,8 +4398,11 @@ components:
         an index the baseline window read and this one does not; slower - p95
         grew at least twofold, over a shape both windows hold at least 20 plans
         of. Below that count a p95 by nearest rank is the slowest run, and the
-        reason is left out however large the ratio.
-      enum: [new_shape, lost_index, slower]
+        reason is left out however large the ratio. more_slow_runs - the plans of
+        every shape grew at least fivefold per unit of time, to at least 20 in
+        the current window; left out when the baseline window was cut short. More
+        load does that too, so it does not prove a slowdown.
+      enum: [new_shape, lost_index, slower, more_slow_runs]
     LogComparedWindow:
       type: object
       description: >-
@@ -4369,6 +4441,9 @@ components:
         - baseline
         - current_count
         - baseline_count
+        - current_total_count
+        - baseline_total_count
+        - count_ratio
         - p50_ratio
         - p95_ratio
       properties:
@@ -4418,6 +4493,19 @@ components:
         baseline_count:
           type: integer
           description: plans of the dominant shape in the baseline window
+        current_total_count:
+          type: integer
+          description: plans of every shape in the current window
+        baseline_total_count:
+          type: integer
+          description: plans of every shape in the baseline window
+        count_ratio:
+          type: number
+          format: double
+          description: >-
+            current_total_count over baseline_total_count, per unit of time; a
+            lower bound when the current window was cut short, 0 when the
+            baseline one was
         p50_ratio:
           type: number
           format: double

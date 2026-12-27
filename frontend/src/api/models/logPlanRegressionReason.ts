@@ -6,7 +6,7 @@
  */
 
 /**
- * new_shape - a plan shape the baseline window did not hold; lost_index - an index the baseline window read and this one does not; slower - p95 grew at least twofold, over a shape both windows hold at least 20 plans of. Below that count a p95 by nearest rank is the slowest run, and the reason is left out however large the ratio.
+ * new_shape - a plan shape the baseline window did not hold; lost_index - an index the baseline window read and this one does not; slower - p95 grew at least twofold, over a shape both windows hold at least 20 plans of. Below that count a p95 by nearest rank is the slowest run, and the reason is left out however large the ratio. more_slow_runs - the plans of every shape grew at least fivefold per unit of time, to at least 20 in the current window; left out when the baseline window was cut short. More load does that too, so it does not prove a slowdown.
  */
 export type LogPlanRegressionReason = typeof LogPlanRegressionReason[keyof typeof LogPlanRegressionReason];
 
@@ -15,4 +15,5 @@ export const LogPlanRegressionReason = {
   new_shape: 'new_shape',
   lost_index: 'lost_index',
   slower: 'slower',
+  more_slow_runs: 'more_slow_runs',
 } as const;

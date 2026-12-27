@@ -29,6 +29,12 @@ export interface LogPlanRegression {
   current_count: number;
   /** plans of the dominant shape in the baseline window */
   baseline_count: number;
+  /** plans of every shape in the current window */
+  current_total_count: number;
+  /** plans of every shape in the baseline window */
+  baseline_total_count: number;
+  /** current_total_count over baseline_total_count, per unit of time; a lower bound when the current window was cut short, 0 when the baseline one was */
+  count_ratio: number;
   /** current p50 over baseline p50; 0 when the baseline measured nothing */
   p50_ratio: number;
   /** current p95 over baseline p95; 0 when the baseline measured nothing */

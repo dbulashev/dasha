@@ -222,9 +222,16 @@ const (
 
 // Defines values for LogPlanRegressionReason.
 const (
-	LostIndex LogPlanRegressionReason = "lost_index"
-	NewShape  LogPlanRegressionReason = "new_shape"
-	Slower    LogPlanRegressionReason = "slower"
+	LostIndex    LogPlanRegressionReason = "lost_index"
+	MoreSlowRuns LogPlanRegressionReason = "more_slow_runs"
+	NewShape     LogPlanRegressionReason = "new_shape"
+	Slower       LogPlanRegressionReason = "slower"
+)
+
+// Defines values for LogPlansOnlyInCurrentSkippedReason.
+const (
+	BaselineNoPlans LogPlansOnlyInCurrentSkippedReason = "baseline_no_plans"
+	BaselinePartial LogPlansOnlyInCurrentSkippedReason = "baseline_partial"
 )
 
 // Defines values for LogPlansSummaryEmptyReason.
@@ -1963,6 +1970,9 @@ type LogPlanComparison struct {
 	// Current One side of a comparison. The baseline side is absent when the current window found no plan: there was nothing to compare it against, so it was not read. The summary of a window carries no plan groups; read them by its scan_id.
 	Current LogComparedWindow `json:"current"`
 
+	// OnlyInCurrent Statements with plans in the current window and none in the baseline one. Not a regression: the statement may have slowed down past the threshold, be new, or simply not have run. Absent together with the baseline window.
+	OnlyInCurrent *LogPlansOnlyInCurrent `json:"only_in_current,omitempty"`
+
 	// Partial one of the two windows was cut short by a limit or a timeout, so the ratios compare two samples of unknown size
 	Partial bool `json:"partial"`
 
@@ -1999,6 +2009,28 @@ type LogPlanConfigurationComputeQueryId string
 
 // LogPlanConfigurationLogFormat auto_explain.log_format; Dasha parses text and json
 type LogPlanConfigurationLogFormat string
+
+// LogPlanCurrentStatement defines model for LogPlanCurrentStatement.
+type LogPlanCurrentStatement struct {
+	// Count plans of every shape
+	Count int `json:"count"`
+
+	// P50Ms p50 of the shape that took the most time
+	P50Ms float64 `json:"p50_ms"`
+
+	// P95Ms p95 of the shape that took the most time
+	P95Ms float64 `json:"p95_ms"`
+
+	// QueryId query_id of the log record as string to preserve int64 precision in JavaScript; absent when the records carry none
+	QueryId   *string `json:"query_id,omitempty"`
+	QueryText string  `json:"query_text"`
+
+	// QueryTextOmittedBytes bytes of query_text left out of the response
+	QueryTextOmittedBytes *int `json:"query_text_omitted_bytes,omitempty"`
+
+	// SumMs total time of the plans of every shape
+	SumMs float64 `json:"sum_ms"`
+}
 
 // LogPlanGroup Plans of one statement with one shape. Nested statements share the query_id of the statement that ran them, so the normalized query text is part of the grouping.
 type LogPlanGroup struct {
@@ -2065,12 +2097,21 @@ type LogPlanRegression struct {
 	// BaselineCount plans of the dominant shape in the baseline window
 	BaselineCount int `json:"baseline_count"`
 
+	// BaselineTotalCount plans of every shape in the baseline window
+	BaselineTotalCount int `json:"baseline_total_count"`
+
+	// CountRatio current_total_count over baseline_total_count, per unit of time; a lower bound when the current window was cut short, 0 when the baseline one was
+	CountRatio float64 `json:"count_ratio"`
+
 	// Current exact over the plans of the group; percentiles by nearest rank
 	Current PlanDurationStats `json:"current"`
 
 	// CurrentCount plans of the dominant shape in the current window, which is what its percentiles and the ratios are measured over
-	CurrentCount int      `json:"current_count"`
-	LostIndexes  []string `json:"lost_indexes"`
+	CurrentCount int `json:"current_count"`
+
+	// CurrentTotalCount plans of every shape in the current window
+	CurrentTotalCount int      `json:"current_total_count"`
+	LostIndexes       []string `json:"lost_indexes"`
 
 	// P50Ratio current p50 over baseline p50; 0 when the baseline measured nothing
 	P50Ratio float64 `json:"p50_ratio"`
@@ -2092,8 +2133,26 @@ type LogPlanRegression struct {
 // LogPlanRegressionSeverity defines model for LogPlanRegression.Severity.
 type LogPlanRegressionSeverity string
 
-// LogPlanRegressionReason new_shape - a plan shape the baseline window did not hold; lost_index - an index the baseline window read and this one does not; slower - p95 grew at least twofold, over a shape both windows hold at least 20 plans of. Below that count a p95 by nearest rank is the slowest run, and the reason is left out however large the ratio.
+// LogPlanRegressionReason new_shape - a plan shape the baseline window did not hold; lost_index - an index the baseline window read and this one does not; slower - p95 grew at least twofold, over a shape both windows hold at least 20 plans of. Below that count a p95 by nearest rank is the slowest run, and the reason is left out however large the ratio. more_slow_runs - the plans of every shape grew at least fivefold per unit of time, to at least 20 in the current window; left out when the baseline window was cut short. More load does that too, so it does not prove a slowdown.
 type LogPlanRegressionReason string
+
+// LogPlansOnlyInCurrent Statements with plans in the current window and none in the baseline one. Not a regression: the statement may have slowed down past the threshold, be new, or simply not have run. Absent together with the baseline window.
+type LogPlansOnlyInCurrent struct {
+	// OtherQueryId statements left out because the baseline holds the same text under another query_id; they are not compared either
+	OtherQueryId int `json:"other_query_id"`
+
+	// SkippedReason why there is no list: baseline_partial - the baseline window was cut short, so a missing statement proves nothing; baseline_no_plans - the baseline window holds no parsed plan. Absent when the list was built.
+	SkippedReason *LogPlansOnlyInCurrentSkippedReason `json:"skipped_reason,omitempty"`
+
+	// Statements at most 10, by total time of their plans
+	Statements []LogPlanCurrentStatement `json:"statements"`
+
+	// Total such statements in the whole window, listed or not
+	Total int `json:"total"`
+}
+
+// LogPlansOnlyInCurrentSkippedReason why there is no list: baseline_partial - the baseline window was cut short, so a missing statement proves nothing; baseline_no_plans - the baseline window holds no parsed plan. Absent when the list was built.
+type LogPlansOnlyInCurrentSkippedReason string
 
 // LogPlansSummary defines model for LogPlansSummary.
 type LogPlansSummary struct {

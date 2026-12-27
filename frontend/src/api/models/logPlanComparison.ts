@@ -6,6 +6,7 @@
  */
 import type { LogComparedWindow } from './logComparedWindow';
 import type { LogPlanRegression } from './logPlanRegression';
+import type { LogPlansOnlyInCurrent } from './logPlansOnlyInCurrent';
 
 /**
  * Two windows of plans side by side, by GET /api/logs/plans/compare.
@@ -17,4 +18,5 @@ export interface LogPlanComparison {
   baseline?: LogComparedWindow;
   /** statements whose plans changed for the worse, worst first */
   regressions: LogPlanRegression[];
+  only_in_current?: LogPlansOnlyInCurrent;
 }
