@@ -1237,7 +1237,7 @@
       "tuneCostLimit": "autovacuum_vacuum_cost_limit is too low (effective value: {value})",
       "tuneCostDelay": "autovacuum_vacuum_cost_delay is too high ({value} ms)",
       "tuneWorkMem": "autovacuum_work_mem is too small (effective value: {value} kB, ≤ 64 MB)",
-      "tooManyCheckpoints": "Too many forced checkpoints (req: {req}, timed: {timed}) — increase max_wal_size only if most of them are logged as “checkpoint starting: wal”",
+      "tooManyCheckpoints": "Too many forced checkpoints (req: {req}, timed: {timed}) — increase max_wal_size only if most of them are logged as “checkpoint starting: wal” (requires log_checkpoints = on)",
       "highMaxwrittenClean": "maxwritten_clean is high ({value}) — increase bgwriter_lru_maxpages",
       "walIoTimingOff": "track_wal_io_timing is off — WAL I/O times are not collected"
     }
@@ -1945,7 +1945,7 @@
       "requested_checkpoint_ratio": {
         "title": "Too many unscheduled checkpoints",
         "short": "Share of requested checkpoints: {metric_pct}% (timed={timed}, requested={requested}).",
-        "detail": "Unscheduled checkpoints come in two kinds: enough WAL has accumulated, or something requested the checkpoint (CHECKPOINT, a base backup, database creation). The log shows the reason: “checkpoint starting: wal” is the first kind. Increase max_wal_size only if that kind prevails. In a healthy system nearly every checkpoint is a timed one."
+        "detail": "Unscheduled checkpoints come in two kinds: enough WAL has accumulated, or something requested the checkpoint (CHECKPOINT, a base backup, database creation). With log_checkpoints on, the log shows the reason: “checkpoint starting: wal” is the first kind. Increase max_wal_size only if that kind prevails. In a healthy system nearly every checkpoint is a timed one."
       },
       "track_io_timing_disabled": {
         "title": "track_io_timing is disabled",

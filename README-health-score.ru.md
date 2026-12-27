@@ -134,7 +134,7 @@ score = 100 − Σ (penalty_i × weight_i)
 - `horizon_lag_xids` — `txid_current() - min(backend_xmin)` по `pg_stat_activity`. Сколько транзакций VACUUM не может убрать, потому что их ещё видит какая-то сессия (длинная транзакция, заброшенный replication-слот, prepared tx). Пороги ≥1 М / ≥10 М / ≥100 М. В детализации рядом с каждой сессией показан `backend_type`: если горизонт держит autovacuum worker, он делает свою работу и отпустит горизонт сам.
 
 ### WAL / checkpoints
-- `requested_checkpoint_ratio` — `checkpoints_req / (checkpoints_req + checkpoints_timed)` из `pg_stat_bgwriter` (PG <17) / `pg_stat_checkpointer` (PG 17+). Высокая доля — WAL накапливается до предела `max_wal_size` или контрольные точки запрашивают (`CHECKPOINT`, резервная копия, создание базы). Причина видна в логе: `checkpoint starting: wal` — первый случай, и только в нём поможет увеличение `max_wal_size`. Нужно ≥10 семплов. Пороги ≥5 % / ≥10 % / ≥20 %.
+- `requested_checkpoint_ratio` — `checkpoints_req / (checkpoints_req + checkpoints_timed)` из `pg_stat_bgwriter` (PG <17) / `pg_stat_checkpointer` (PG 17+). Высокая доля — WAL накапливается до предела `max_wal_size` или контрольные точки запрашивают (`CHECKPOINT`, резервная копия, создание базы). Причина видна в логе, если включён `log_checkpoints`: запись `checkpoint starting: wal` означает, что накопился WAL, и только тогда поможет увеличение `max_wal_size`. Оценивается, если контрольных точек не меньше 10. Пороги ≥5 % / ≥10 % / ≥20 %.
 - `wal_level_minimal_with_replicas` — GUC `wal_level=minimal` не даёт физическую репликацию; любой standby молча сломан. HIGH.
 - `wal_level_logical_without_publications` — GUC `wal_level=logical` стоит, но `pg_publication` пуст; дополнительный объём WAL пишется впустую. LOW.
 

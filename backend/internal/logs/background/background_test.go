@@ -188,6 +188,52 @@ func TestParseVacuumTolerance(t *testing.T) {
 	}
 }
 
+func TestParseVacuumNameLikeAHeader(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("testdata/vacuum_pg19.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const name = `shop.public.orders": index scans: 7`
+
+	text := strings.Replace(string(raw), `shop.public.orders": index scans: 2`, name+`": index scans: 0`, 1)
+
+	v, ok := parseVacuum(base, text)
+	if !ok || v.table != name || v.indexScans != 0 {
+		t.Errorf("parsed %+v, %v; want table %q with 0 index scans", v, ok, name)
+	}
+}
+
+func TestCanceledTable(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		context string
+		table   string
+		ok      bool
+	}{
+		"plain":              {`automatic vacuum of table "shop.public.orders"`, "shop.public.orders", true},
+		"second line":        {"while scanning block 5\nautomatic vacuum of table \"shop.public.orders\"\n", "shop.public.orders", true},
+		"indented, CRLF":     {"while scanning block 5\r\n\tautomatic vacuum of table \"shop.public.orders\"\r\n", "shop.public.orders", true},
+		"line break in name": {"automatic vacuum of table \"shop.public.orders\narchive\"", "shop.public.orders\narchive", true},
+		"quote in name":      {`automatic vacuum of table "shop.odd "x".a"`, `shop.odd "x".a`, true},
+		"cut short":          {`automatic vacuum of table "shop.pub`, "", true},
+		"empty":              {"", "", true},
+		"autoanalyze":        {"while x\nautomatic analyze of table \"shop.public.orders\"", "", false},
+		"BRIN":               {`processing work entry for relation "shop.public.idx"`, "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if table, ok := canceledTable(tc.context); table != tc.table || ok != tc.ok {
+				t.Errorf("got %q, %v; want %q, %v", table, ok, tc.table, tc.ok)
+			}
+		})
+	}
+}
+
 func TestNotParsed(t *testing.T) {
 	t.Parallel()
 

@@ -86,7 +86,9 @@ const LOG_PRESET_BY_RULE: Record<string, string> = {
 const logsLink = computed(() => {
   const preset = LOG_PRESET_BY_RULE[props.rec.rule_id]
   if (!preset || !currentCluster.value?.supports_logs) return null
-  return { path: `/logs/${clusterName.value}`, query: { preset } }
+  const query: Record<string, string> = { preset }
+  if (hostName.value) query.log_host = hostName.value
+  return { path: `/logs/${clusterName.value}`, query }
 })
 
 // pg_stat_io separates a cold bulkread cache from a real miss; PG 16+ only, same gate as the I/O menu item.

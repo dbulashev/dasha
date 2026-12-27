@@ -83,7 +83,8 @@ func (v vacuum) start() time.Time {
 }
 
 var (
-	vacuumHeadRe = regexp.MustCompile(`(?s) of table "(.+?)": index scans: (\d+)`)
+	// The space after the number keeps a table name that holds `": index scans: 7` whole.
+	vacuumHeadRe = regexp.MustCompile(`(?s) of table "(.+?)": index scans: (\d+)\s`)
 	tuplesRe     = regexp.MustCompile(`tuples: \d+ removed, (\d+) remain, (\d+) are dead but not yet removable`)
 	cutoffRe     = regexp.MustCompile(`(removable cutoff|oldest xmin): (\d+)`)
 	elapsedRe    = regexp.MustCompile(`(?s).*elapsed: (\d+\.\d+) s`)
@@ -130,23 +131,21 @@ func parseVacuum(at time.Time, text string) (vacuum, bool) {
 	}, true
 }
 
+// Matches over the whole context, not by line: a table name may hold a line break.
+var canceledRe = regexp.MustCompile(`(?m)^\s*(?:(automatic analyze of table |processing work entry for relation )|` +
+	`automatic vacuum of table "((?s:.+?))"\s*$)`)
+
 // The table is empty when the context does not name it. ok is false for a
 // canceled autoanalyze or work entry (BRIN summarization).
 func canceledTable(context string) (table string, ok bool) {
-	for line := range strings.Lines(context) {
-		line = strings.TrimSpace(line)
+	m := canceledRe.FindStringSubmatch(context)
 
-		if strings.HasPrefix(line, "automatic analyze of table ") ||
-			strings.HasPrefix(line, "processing work entry for relation ") {
-			return "", false
-		}
-
-		if rest, found := strings.CutPrefix(line, `automatic vacuum of table "`); found {
-			if name, closed := strings.CutSuffix(rest, `"`); closed {
-				return strings.Clone(name), true
-			}
-		}
+	switch {
+	case m == nil:
+		return "", true
+	case m[1] != "":
+		return "", false
+	default:
+		return strings.Clone(m[2]), true
 	}
-
-	return "", true
 }
