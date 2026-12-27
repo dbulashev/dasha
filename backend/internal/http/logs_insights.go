@@ -53,15 +53,10 @@ func (s *Handlers) GetLogsInsights(
 }
 
 func mapLogInsights(res logs.ScanResult) serverhttp.LogInsights {
-	reasons := make([]serverhttp.LogInsightsPartialReason, 0, len(res.PartialReasons))
-	for _, r := range res.PartialReasons {
-		reasons = append(reasons, serverhttp.LogInsightsPartialReason(r))
-	}
-
 	out := serverhttp.LogInsights{ //nolint:exhaustruct
 		Scanned:        res.Scanned,
 		Partial:        res.Partial,
-		PartialReasons: reasons,
+		PartialReasons: mapPartialReasons(res.PartialReasons),
 		Plans:          mapLogPlansSummary(res.Plans, res.EmptyReason),
 		Configuration:  mapLogConfiguration(res.Configuration),
 	}
@@ -83,6 +78,12 @@ func mapLogInsights(res logs.ScanResult) serverhttp.LogInsights {
 	}
 
 	return out
+}
+
+func mapPartialReasons(reasons []string) []serverhttp.LogInsightsPartialReason {
+	return mapstruct.SliceMap(reasons, func(r string) serverhttp.LogInsightsPartialReason {
+		return serverhttp.LogInsightsPartialReason(r)
+	})
 }
 
 func mapLogConfiguration(c *logs.Configuration) *serverhttp.LogPlanConfiguration {

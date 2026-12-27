@@ -100,6 +100,7 @@ import type {
   GetInstanceInfoParams,
   GetInvalidConstraintsParams,
   GetLockStatsHistoryParams,
+  GetLogsBackgroundParams,
   GetLogsCheckParams,
   GetLogsInsightsParams,
   GetLogsParams,
@@ -194,6 +195,7 @@ import type {
   ListPersonalTokensParams,
   LockSnapshot,
   LockStatsHistory,
+  LogBackgroundReport,
   LogInsights,
   LogPlanComparison,
   LogPlanGroup,
@@ -11295,6 +11297,127 @@ export function useGetLogsInsights<TData = Awaited<ReturnType<typeof getLogsInsi
   const queryOptions = getGetLogsInsightsQueryOptions(params,options)
 
   const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getLogsInsights>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
+
+  query.queryKey = unref(queryOptions).queryKey as QueryKey;
+
+  return query;
+}
+
+
+
+
+
+
+export type getLogsBackgroundResponse200 = {
+  data: LogBackgroundReport
+  status: 200
+}
+
+export type getLogsBackgroundResponse400 = {
+  data: void
+  status: 400
+}
+
+export type getLogsBackgroundResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getLogsBackgroundResponse501 = {
+  data: void
+  status: 501
+}
+
+export type getLogsBackgroundResponse502 = {
+  data: ErrorMessage
+  status: 502
+}
+
+export type getLogsBackgroundResponse504 = {
+  data: void
+  status: 504
+}
+
+export type getLogsBackgroundResponseSuccess = (getLogsBackgroundResponse200) & {
+  headers: Headers;
+};
+export type getLogsBackgroundResponseError = (getLogsBackgroundResponse400 | getLogsBackgroundResponse404 | getLogsBackgroundResponse501 | getLogsBackgroundResponse502 | getLogsBackgroundResponse504) & {
+  headers: Headers;
+};
+
+export type getLogsBackgroundResponse = (getLogsBackgroundResponseSuccess | getLogsBackgroundResponseError)
+
+export const getGetLogsBackgroundUrl = (params: GetLogsBackgroundParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/logs/background?${stringifiedParams}` : `/api/logs/background`
+}
+
+/**
+ * Read the checkpoint and autovacuum records of one window of the postgresql stream and report what they call for changing, with the record counts and the logging settings of every host. No findings does not mean all is well: a host may not log these records, see its settings. Only English messages are parsed. Nothing is stored. Answers 404 when log_insights is disabled.
+ */
+export const getLogsBackground = async (params: GetLogsBackgroundParams, options?: Parameters<typeof customFetch>[1]): Promise<getLogsBackgroundResponse> => {
+
+  return customFetch<getLogsBackgroundResponse>(getGetLogsBackgroundUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetLogsBackgroundQueryKey = (params?: MaybeRef<GetLogsBackgroundParams>,) => {
+    return [
+    'api','logs','background', ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetLogsBackgroundQueryOptions = <TData = Awaited<ReturnType<typeof getLogsBackground>>, TError = void | NotFoundResponse | ErrorMessage>(params: MaybeRef<GetLogsBackgroundParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLogsBackground>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  getGetLogsBackgroundQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLogsBackground>>> = ({ signal }) => getLogsBackground(unref(params), { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLogsBackground>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetLogsBackgroundQueryResult = NonNullable<Awaited<ReturnType<typeof getLogsBackground>>>
+export type GetLogsBackgroundQueryError = void | NotFoundResponse | ErrorMessage
+
+
+/** Read the checkpoint and autovacuum records of one window of the postgresql stream and report what they call for changing, with the record counts and the logging settings of every host. No findings does not mean all is well: a host may not log these records, see its settings. Only English messages are parsed. Nothing is stored. Answers 404 when log_insights is disabled. */
+export function useGetLogsBackground<TData = Awaited<ReturnType<typeof getLogsBackground>>, TError = void | NotFoundResponse | ErrorMessage>(
+ params: MaybeRef<GetLogsBackgroundParams>, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLogsBackground>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ): UseQueryReturnType<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetLogsBackgroundQueryOptions(params,options)
+
+  const query = useQuery(queryOptions as UseQueryOptions<Awaited<ReturnType<typeof getLogsBackground>>, TError, TData>) as UseQueryReturnType<TData, TError> & { queryKey: QueryKey };
 
   query.queryKey = unref(queryOptions).queryKey as QueryKey;
 

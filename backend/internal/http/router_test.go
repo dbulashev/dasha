@@ -94,7 +94,7 @@ func newRouter(t *testing.T, o routerOpts) router {
 
 	logsRL := auth.NewPathRateLimiter(auth.LimiterLogs,
 		[]string{
-			"/api/logs", "/api/logs/check", "/api/logs/insights",
+			"/api/logs", "/api/logs/check", "/api/logs/insights", "/api/logs/background",
 			"/api/logs/plans", "/api/logs/plans/compare",
 		},
 		auth.RateLimitGroup{User: o.logsLimit, Admin: nil}, nil, nil, zap.NewNop())
@@ -245,6 +245,7 @@ func TestRouter_LogsRateLimit(t *testing.T) {
 		assert.NotEqual(t, http.StatusTooManyRequests, rt.do(http.MethodGet, "/api/logs/plans/compare", viewerKey).Code)
 		assertMessage(t, rt.do(http.MethodGet, "/api/logs/plans/compare", viewerKey), http.StatusTooManyRequests)
 		assertMessage(t, rt.do(http.MethodGet, "/api/logs", viewerKey), http.StatusTooManyRequests)
+		assertMessage(t, rt.do(http.MethodGet, "/api/logs/background", viewerKey), http.StatusTooManyRequests)
 	})
 
 	t.Run("compare limit", func(t *testing.T) {

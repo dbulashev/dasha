@@ -171,6 +171,15 @@ const (
 	InstanceUnavailableTooManyConnections InstanceUnavailableReason = "too_many_connections"
 )
 
+// Defines values for LogBackgroundFindingCode.
+const (
+	AutovacuumCanceled   LogBackgroundFindingCode = "autovacuum_canceled"
+	CheckpointsByCommand LogBackgroundFindingCode = "checkpoints_by_command"
+	DeadNotRemovable     LogBackgroundFindingCode = "dead_not_removable"
+	MaxWalSizeLow        LogBackgroundFindingCode = "max_wal_size_low"
+	RepeatedIndexScans   LogBackgroundFindingCode = "repeated_index_scans"
+)
+
 // Defines values for LogCategoryCode.
 const (
 	LogCategoryCodeAuthentication  LogCategoryCode = "authentication"
@@ -1867,6 +1876,106 @@ type LockStatsSeries struct {
 
 	// Points One point per bucket, aligned by index across all series.
 	Points []LockStatsPoint `json:"points"`
+}
+
+// LogBackgroundFinding defines model for LogBackgroundFinding.
+type LogBackgroundFinding struct {
+	// Code max_wal_size_low - WAL volume triggers checkpoints before checkpoint_timeout; autovacuum_canceled - autovacuum of the same tables keeps being canceled; dead_not_removable - vacuums kept dead rows because the removal cutoff did not move; repeated_index_scans - one vacuum went over the indexes more than once; checkpoints_by_command - many checkpoints were requested rather than scheduled.
+	Code      LogBackgroundFindingCode `json:"code"`
+	FirstSeen time.Time                `json:"first_seen"`
+	Host      string                   `json:"host"`
+	LastSeen  time.Time                `json:"last_seen"`
+
+	// Params Numbers of the finding by code. max_wal_size_low: wal, time and, when known, interval_s, max_wal_size_mb, checkpoint_timeout_s; autovacuum_canceled: canceled, without_table; dead_not_removable: cutoff, held_from, held_to; checkpoints_by_command: requested, total; repeated_index_scans: empty.
+	Params map[string]interface{} `json:"params"`
+
+	// SearchMessage message text that finds the records in GET /api/logs
+	SearchMessage string `json:"search_message"`
+
+	// SearchSeverity severity of those records
+	SearchSeverity string `json:"search_severity"`
+
+	// Tables up to 10 tables, the largest value first; empty for checkpoint findings and when no canceled record names its table
+	Tables []LogBackgroundTable `json:"tables"`
+
+	// TablesTotal tables found, listed or not
+	TablesTotal int `json:"tables_total"`
+}
+
+// LogBackgroundFindingCode max_wal_size_low - WAL volume triggers checkpoints before checkpoint_timeout; autovacuum_canceled - autovacuum of the same tables keeps being canceled; dead_not_removable - vacuums kept dead rows because the removal cutoff did not move; repeated_index_scans - one vacuum went over the indexes more than once; checkpoints_by_command - many checkpoints were requested rather than scheduled.
+type LogBackgroundFindingCode string
+
+// LogBackgroundHost defines model for LogBackgroundHost.
+type LogBackgroundHost struct {
+	// Canceled canceled autovacuums, without autoanalyze and BRIN summarization
+	Canceled int `json:"canceled"`
+
+	// CheckpointsOther checkpoints of a shutdown or the end of recovery
+	CheckpointsOther int `json:"checkpoints_other"`
+
+	// CheckpointsRequested checkpoints requested by CHECKPOINT, a base backup or database creation
+	CheckpointsRequested int `json:"checkpoints_requested"`
+
+	// CheckpointsTime checkpoints triggered by checkpoint_timeout
+	CheckpointsTime int `json:"checkpoints_time"`
+
+	// CheckpointsWal checkpoints triggered by WAL volume
+	CheckpointsWal int    `json:"checkpoints_wal"`
+	Host           string `json:"host"`
+
+	// NotParsed autovacuum records that lack an expected field
+	NotParsed int `json:"not_parsed"`
+
+	// Settings Settings of the host when the report was built; absent when it did not answer.
+	Settings *LogBackgroundSettings `json:"settings,omitempty"`
+
+	// Vacuums autovacuum records parsed
+	Vacuums int `json:"vacuums"`
+}
+
+// LogBackgroundReport Checkpoints and autovacuum of one window, by GET /api/logs/background.
+type LogBackgroundReport struct {
+	// CoveredFrom earliest record read; absent when nothing was read
+	CoveredFrom *time.Time `json:"covered_from,omitempty"`
+
+	// CoveredTo latest record read; absent when nothing was read
+	CoveredTo *time.Time `json:"covered_to,omitempty"`
+
+	// Findings grouped by code in the order of the enum, then by host
+	Findings []LogBackgroundFinding `json:"findings"`
+
+	// Hosts every host asked for, with or without records
+	Hosts []LogBackgroundHost `json:"hosts"`
+
+	// Partial the report covers less than the whole window, so its counts are lower bounds
+	Partial        bool                       `json:"partial"`
+	PartialReasons []LogInsightsPartialReason `json:"partial_reasons"`
+
+	// Scanned records read from the window
+	Scanned int `json:"scanned"`
+
+	// UnmatchedHost checkpoint and autovacuum records whose host is none of the cluster hosts; they are in no finding and no host count
+	UnmatchedHost int `json:"unmatched_host"`
+}
+
+// LogBackgroundSettings Settings of the host when the report was built; absent when it did not answer.
+type LogBackgroundSettings struct {
+	// InRecovery the host is a replica
+	InRecovery bool   `json:"in_recovery"`
+	LcMessages string `json:"lc_messages"`
+
+	// LogAutovacuumMinDurationMs autovacuums faster than this are not logged; -1 logs none, 0 logs all
+	LogAutovacuumMinDurationMs int  `json:"log_autovacuum_min_duration_ms"`
+	LogCheckpoints             bool `json:"log_checkpoints"`
+}
+
+// LogBackgroundTable defines model for LogBackgroundTable.
+type LogBackgroundTable struct {
+	// Table name as logged, database.schema.table
+	Table string `json:"table"`
+
+	// Value autovacuum_canceled: cancellations; dead_not_removable: most dead rows one vacuum could not remove; repeated_index_scans: most index scans of one vacuum
+	Value float64 `json:"value"`
 }
 
 // LogCategory defines model for LogCategory.
@@ -4079,6 +4188,14 @@ type GetLogsParamsPreset string
 // GetLogsParamsTextMode defines parameters for GetLogs.
 type GetLogsParamsTextMode string
 
+// GetLogsBackgroundParams defines parameters for GetLogsBackground.
+type GetLogsBackgroundParams struct {
+	ClusterName ClusterName `form:"cluster_name" json:"cluster_name"`
+	From        time.Time   `form:"from" json:"from"`
+	To          time.Time   `form:"to" json:"to"`
+	Host        *string     `form:"host,omitempty" json:"host,omitempty"`
+}
+
 // GetLogsCheckParams defines parameters for GetLogsCheck.
 type GetLogsCheckParams struct {
 	ClusterName ClusterName                   `form:"cluster_name" json:"cluster_name"`
@@ -4899,6 +5016,9 @@ type ClientInterface interface {
 
 	// GetLogs request
 	GetLogs(ctx context.Context, params *GetLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetLogsBackground request
+	GetLogsBackground(ctx context.Context, params *GetLogsBackgroundParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetLogsCheck request
 	GetLogsCheck(ctx context.Context, params *GetLogsCheckParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -5941,6 +6061,18 @@ func (c *Client) GetLockStatsHistory(ctx context.Context, params *GetLockStatsHi
 
 func (c *Client) GetLogs(ctx context.Context, params *GetLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetLogsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetLogsBackground(ctx context.Context, params *GetLogsBackgroundParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetLogsBackgroundRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -11938,6 +12070,91 @@ func NewGetLogsRequest(server string, params *GetLogsParams) (*http.Request, err
 	return req, nil
 }
 
+// NewGetLogsBackgroundRequest generates requests for GetLogsBackground
+func NewGetLogsBackgroundRequest(server string, params *GetLogsBackgroundParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/logs/background")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithLocation("form", true, "cluster_name", runtime.ParamLocationQuery, params.ClusterName); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithLocation("form", true, "from", runtime.ParamLocationQuery, params.From); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithLocation("form", true, "to", runtime.ParamLocationQuery, params.To); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		if params.Host != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "host", runtime.ParamLocationQuery, *params.Host); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetLogsCheckRequest generates requests for GetLogsCheck
 func NewGetLogsCheckRequest(server string, params *GetLogsCheckParams) (*http.Request, error) {
 	var err error
@@ -16824,6 +17041,9 @@ type ClientWithResponsesInterface interface {
 	// GetLogsWithResponse request
 	GetLogsWithResponse(ctx context.Context, params *GetLogsParams, reqEditors ...RequestEditorFn) (*GetLogsResponse, error)
 
+	// GetLogsBackgroundWithResponse request
+	GetLogsBackgroundWithResponse(ctx context.Context, params *GetLogsBackgroundParams, reqEditors ...RequestEditorFn) (*GetLogsBackgroundResponse, error)
+
 	// GetLogsCheckWithResponse request
 	GetLogsCheckWithResponse(ctx context.Context, params *GetLogsCheckParams, reqEditors ...RequestEditorFn) (*GetLogsCheckResponse, error)
 
@@ -18524,6 +18744,29 @@ func (r GetLogsResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r GetLogsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetLogsBackgroundResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LogBackgroundReport
+	JSON502      *ErrorMessage
+}
+
+// Status returns HTTPResponse.Status
+func (r GetLogsBackgroundResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetLogsBackgroundResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -20486,6 +20729,15 @@ func (c *ClientWithResponses) GetLogsWithResponse(ctx context.Context, params *G
 		return nil, err
 	}
 	return ParseGetLogsResponse(rsp)
+}
+
+// GetLogsBackgroundWithResponse request returning *GetLogsBackgroundResponse
+func (c *ClientWithResponses) GetLogsBackgroundWithResponse(ctx context.Context, params *GetLogsBackgroundParams, reqEditors ...RequestEditorFn) (*GetLogsBackgroundResponse, error) {
+	rsp, err := c.GetLogsBackground(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetLogsBackgroundResponse(rsp)
 }
 
 // GetLogsCheckWithResponse request returning *GetLogsCheckResponse
@@ -22866,6 +23118,39 @@ func ParseGetLogsResponse(rsp *http.Response) (*GetLogsResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest LogSearchResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorMessage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetLogsBackgroundResponse parses an HTTP response from a GetLogsBackgroundWithResponse call
+func ParseGetLogsBackgroundResponse(rsp *http.Response) (*GetLogsBackgroundResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetLogsBackgroundResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LogBackgroundReport
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
