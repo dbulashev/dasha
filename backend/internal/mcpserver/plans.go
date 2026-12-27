@@ -39,6 +39,7 @@ const (
 	regressionsDefault   = 10
 	regressionsMax       = 30
 	regressionsFloor     = 3
+	onlyInCurrentFloor   = 3
 	defaultBaselineShift = 24 * time.Hour
 )
 
@@ -812,21 +813,44 @@ type regressionRow struct {
 	P95Ratio      float64        `json:"p95_ratio"`
 	Current       regressionSide `json:"current"`
 	Baseline      regressionSide `json:"baseline"`
+	CurrentTotal  int            `json:"current_total,omitempty"`
+	BaselineTotal int            `json:"baseline_total,omitempty"`
+	CountRatio    float64        `json:"count_ratio,omitempty"`
 	LostIndexes   []string       `json:"lost_indexes,omitempty"`
 	AddedIndexes  []string       `json:"added_indexes,omitempty"`
 	AddedHashes   []string       `json:"added_hashes,omitempty"`
 	RemovedHashes []string       `json:"removed_hashes,omitempty"`
 }
 
+type currentStatementRow struct {
+	QueryID    string  `json:"query_id,omitempty"`
+	QueryTrunc string  `json:"query_trunc"`
+	QueryLen   int     `json:"query_len"`
+	Count      int     `json:"count"`
+	SumMs      float64 `json:"sum_ms"`
+	P50Ms      float64 `json:"p50_ms"`
+	P95Ms      float64 `json:"p95_ms"`
+}
+
+type onlyInCurrentResult struct {
+	Total         int    `json:"total"`
+	Returned      int    `json:"returned"`
+	OtherQueryID  int    `json:"other_query_id"`
+	SkippedReason string `json:"skipped_reason,omitempty"`
+	// nil when the list was not built; an empty list stays in the answer.
+	Statements []currentStatementRow `json:"statements,omitzero"`
+}
+
 type planRegressionsResult struct {
-	Current         regressionWindow  `json:"current"`
-	Baseline        *regressionWindow `json:"baseline,omitempty"`
-	BaselineSkipped string            `json:"baseline_skipped,omitempty"`
-	Partial         bool              `json:"partial"`
-	Caution         string            `json:"caution,omitempty"`
-	Returned        int               `json:"returned"`
-	Regressions     []regressionRow   `json:"regressions"`
-	Next            string            `json:"next"`
+	Current         regressionWindow     `json:"current"`
+	Baseline        *regressionWindow    `json:"baseline,omitempty"`
+	BaselineSkipped string               `json:"baseline_skipped,omitempty"`
+	Partial         bool                 `json:"partial"`
+	Caution         string               `json:"caution,omitempty"`
+	Returned        int                  `json:"returned"`
+	Regressions     []regressionRow      `json:"regressions"`
+	OnlyInCurrent   *onlyInCurrentResult `json:"only_in_current,omitempty"`
+	Next            string               `json:"next"`
 
 	limit int
 }
@@ -1005,7 +1029,9 @@ func buildRegressions(res *apiclient.LogPlanComparison, limit int) *planRegressi
 		Partial: res.Partial,
 		limit:   limit,
 		Next: "query_plans(scan_id=current.scan_id, query_id) and the same with baseline.scan_id to read " +
-			"both plans of a statement; top_queries / query_report(queryid) for its whole load",
+			"both plans of a statement; top_queries / query_report(queryid) for its whole load; " +
+			"for only_in_current and more_slow_runs, query_report(queryid) to see whether the statement slowed " +
+			"down or runs more often",
 	}
 
 	if res.Baseline != nil {
@@ -1017,7 +1043,7 @@ func buildRegressions(res *apiclient.LogPlanComparison, limit int) *planRegressi
 
 	if r.Partial {
 		r.Caution = "a window was read only in part: the ratios compare samples of unknown size — never state " +
-			"them as a multiple; new_shape and lost_index stand"
+			"them as a multiple; new_shape, lost_index and more_slow_runs stand, and count_ratio is a lower bound"
 	}
 
 	r.Regressions = make([]regressionRow, 0, len(res.Regressions))
@@ -1026,8 +1052,42 @@ func buildRegressions(res *apiclient.LogPlanComparison, limit int) *planRegressi
 	}
 
 	r.Returned = len(r.Regressions)
+	r.OnlyInCurrent = onlyInCurrentOf(res.OnlyInCurrent)
 
 	return r
+}
+
+func onlyInCurrentOf(o *apiclient.LogPlansOnlyInCurrent) *onlyInCurrentResult {
+	if o == nil {
+		return nil
+	}
+
+	out := &onlyInCurrentResult{ //nolint:exhaustruct
+		Total:        o.Total,
+		Returned:     len(o.Statements),
+		OtherQueryID: o.OtherQueryId,
+	}
+
+	if o.SkippedReason != nil {
+		out.SkippedReason = string(*o.SkippedReason)
+
+		return out
+	}
+
+	out.Statements = make([]currentStatementRow, 0, len(o.Statements))
+	for _, s := range o.Statements {
+		out.Statements = append(out.Statements, currentStatementRow{
+			QueryID:    deref(s.QueryId),
+			QueryTrunc: truncQuery(strings.Join(strings.Fields(s.QueryText), " ")),
+			QueryLen:   len(s.QueryText) + deref(s.QueryTextOmittedBytes),
+			Count:      s.Count,
+			SumMs:      round1(s.SumMs),
+			P50Ms:      round1(s.P50Ms),
+			P95Ms:      round1(s.P95Ms),
+		})
+	}
+
+	return out
 }
 
 func regressionRowOf(g apiclient.LogPlanRegression) regressionRow {
@@ -1052,6 +1112,9 @@ func regressionRowOf(g apiclient.LogPlanRegression) regressionRow {
 		P95Ratio:      round1(g.P95Ratio),
 		Current:       side(g.Current, g.CurrentCount),
 		Baseline:      side(g.Baseline, g.BaselineCount),
+		CurrentTotal:  g.CurrentTotalCount,
+		BaselineTotal: g.BaselineTotalCount,
+		CountRatio:    round1(g.CountRatio),
 		LostIndexes:   g.LostIndexes,
 		AddedIndexes:  g.AddedIndexes,
 		AddedHashes:   g.AddedHashes,
@@ -1060,6 +1123,19 @@ func regressionRowOf(g apiclient.LogPlanRegression) regressionRow {
 }
 
 func (r *planRegressionsResult) shrink() (shapedResult, string, bool) {
+	if o := r.OnlyInCurrent; o != nil {
+		if n := max(len(o.Statements)/2, onlyInCurrentFloor); n < len(o.Statements) {
+			only := *o
+			only.Statements = o.Statements[:n]
+			only.Returned = n
+
+			next := *r
+			next.OnlyInCurrent = &only
+
+			return &next, "only_in_current=" + strconv.Itoa(n), true
+		}
+	}
+
 	n := max(len(r.Regressions)/2, regressionsFloor)
 	if n >= len(r.Regressions) {
 		return nil, "a smaller limit, or query_id", false
@@ -1077,6 +1153,10 @@ func (r *planRegressionsResult) note() *shapeNote {
 		Reason: shapeDefaultView,
 		Folded: "plan trees; query text clipped to " + strconv.Itoa(compareQueryBytes) + " bytes",
 		Full:   "query_plans(scan_id, query_id) on either window",
+	}
+
+	if o := r.OnlyInCurrent; o != nil && o.Returned < o.Total {
+		n.Folded = "only_in_current past the heaviest by total time; " + n.Folded
 	}
 
 	if r.Returned == r.limit {

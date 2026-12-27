@@ -35,7 +35,9 @@ unread part is at either end.
 On a partial window every count is a lower bound. In `plan_regressions` a
 partial side makes `p50_ratio` / `p95_ratio` compare two samples of unknown size:
 never state them as "N times slower". `new_shape` and `lost_index` stand
-regardless: a shape or an index seen is seen.
+regardless: a shape or an index seen is seen. With a partial current window
+`more_slow_runs` stands too, and `count_ratio` is a lower bound; with a partial
+baseline that reason is never given and `count_ratio` is absent.
 
 ## An empty answer
 
@@ -194,11 +196,42 @@ holds:
   statistics change;
 - `slower` — `p95` of the dominant shape grew at least twofold, with at least
   20 plans of that shape on each side. Below 20 plans a nearest-rank p95 is the
-  slowest run, so the reason is left out however large the ratio.
+  slowest run, so the reason is left out however large the ratio;
+- `more_slow_runs` — the current window holds at least 20 plans of the
+  statement, and at least 5 times as many per unit of time as the baseline
+  (`count_ratio`). Plans of every shape count: `current_total` and
+  `baseline_total`.
+
+`more_slow_runs` does not prove a slowdown: the statement may simply run more
+often, and an `auto_explain` threshold lowered or a `sample_rate` raised between
+the windows may explain the growth. Next comes `query_report` by `query_id`.
 
 `severity` is HIGH for a lost index or a `slower` p95 grown tenfold or more,
-MEDIUM for any other `slower`, LOW for a new shape that cost no time.
-`current.count` and `baseline.count` are the plans behind the ratios. A
-statement present in one window only is not listed. Choose a baseline of the
+MEDIUM for any other `slower` and for `more_slow_runs` with a `count_ratio` of 10
+or more, LOW for the rest. With several reasons the highest level wins.
+`current.count` and `baseline.count` are the plans of the dominant shape, which
+`p50_ratio` and `p95_ratio` are measured over. Choose a baseline of the
 same hours (`baseline_shift` 24h, or 7d for weekly load); a baseline beyond the
 log store's retention comes back empty, which is no regression.
+
+### Statements only in the current window
+
+`only_in_current` holds the statements with plans in the current window and none
+in the baseline: the 10 heaviest by `sum_ms` at most, `total` of them in all.
+`count` and `sum_ms` cover every shape, `p50_ms` and `p95_ms` the dominant one.
+
+Call such a statement neither a regression nor new: it may have slowed down past
+the threshold, have appeared for the first time, or simply not have run in the
+baseline window. The next step is `query_report` by `query_id`. The logs hold no
+old plan of it, so do not infer why the plan changed.
+
+- `skipped_reason` — the list was not built, which is not an empty list.
+  `baseline_partial`: the baseline was read only in part, so a statement missing
+  from it proves nothing. `baseline_no_plans`: the baseline holds no parsed plan;
+  when one `query_id` was compared, this speaks of that statement alone.
+- `other_query_id` — how many statements were neither listed nor compared because
+  the baseline holds their text under another `query_id`. It changes when a table
+  is recreated and on a major version upgrade. When the number is large, an empty
+  list of regressions does not mean nothing got worse.
+- `baseline.records` above `baseline.parsed` — some baseline plans were not
+  parsed, and the statement may be among them.
