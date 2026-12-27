@@ -204,11 +204,19 @@ holds:
 
 `more_slow_runs` does not prove a slowdown: the statement may simply run more
 often, and an `auto_explain` threshold lowered or a `sample_rate` raised between
-the windows may explain the growth. To tell them apart, take snapshots around both
-windows from `list_snapshots` and compare them with `query_compare` on the same
-instance and database: its verdict separates `slower` from `more_calls`.
-`query_report` covers the time since the statistics were reset, not these windows.
-Without such snapshots leave the cause open.
+the windows may explain the growth. To tell them apart, call `query_compare` once
+per window, on the same instance and database, with the snapshots from
+`list_snapshots` taken just before and just after that window. Then compare the
+same `queryid` between the two answers:
+
+- time per call: `delta.exec_time_ms / delta.calls`;
+- call rate: `delta.calls` over the time between the two `captured_at`.
+
+Do not use `verdict` for this: it sets one interval against the counters
+accumulated by snapshot A, so a steady load can read as `more_calls`. A pair with
+a statistics reset between its snapshots does not fit either. `query_report`
+covers the time since the statistics were reset, not these windows. Without such
+snapshots leave the cause open.
 
 `severity` is HIGH for a lost index or a `slower` p95 grown tenfold or more,
 MEDIUM for any other `slower` and for `more_slow_runs` with a `count_ratio` of 10

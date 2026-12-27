@@ -252,17 +252,13 @@ func regressionSeverity(r Regression) health.Severity {
 	}
 }
 
-// Whole milliseconds and a single division: growth of exactly the factor must
-// not round below it.
+// A single division: growth of exactly the factor must not round below it.
 func countRatio(curPlans, basePlans int, current, baseline Side) float64 {
 	if baseline.Partial {
 		return 0
 	}
 
-	cur := float64(curPlans) * float64(baseline.Length.Milliseconds())
-	base := float64(basePlans) * float64(current.Length.Milliseconds())
-
-	return ratio(cur, base)
+	return ratio(float64(curPlans)*float64(baseline.Length), float64(basePlans)*float64(current.Length))
 }
 
 // Growth from zero is not a multiple.

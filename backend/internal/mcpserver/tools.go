@@ -861,8 +861,11 @@ func registerTools(s *mcp.Server, c *DashaClient) {
 			"statements with plans in the current window and none in the baseline: each may have slowed down past " +
 			"the threshold, be new, or not have run before, so call it neither a regression nor new. Neither that " +
 			"list nor more_slow_runs tells the cause, and query_report covers the time since the statistics reset, " +
-			"not these windows: compare snapshots around both windows with list_snapshots and query_compare on " +
-			"the same instance and database, or leave the cause open. skipped_reason there means the list was not built, not that it is empty; " +
+			"not these windows. To find it, call query_compare once per window, on the same instance and database, " +
+			"over the snapshots from list_snapshots taken just before and after that window; then compare the " +
+			"statement's delta.exec_time_ms / delta.calls (time per call) and delta.calls over the time between the " +
+			"snapshots (call rate) between the two answers. The verdict of either call does not compare the " +
+			"windows. Without such snapshots leave the cause open. skipped_reason there means the list was not built, not that it is empty; " +
 			"other_query_id counts statements whose text the baseline holds while the query_id differs or is " +
 			"missing on one side, neither listed nor compared. " +
 			"Both windows hold only runs slower than auto_explain.log_min_duration, so a statement that got " +

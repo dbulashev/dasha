@@ -1032,8 +1032,9 @@ func buildRegressions(res *apiclient.LogPlanComparison, limit int) *planRegressi
 		Next: "query_plans(scan_id=current.scan_id, query_id) and the same with baseline.scan_id to read " +
 			"both plans of a statement; top_queries / query_report(queryid) for its whole load since the " +
 			"statistics were reset, not for these windows; for only_in_current and more_slow_runs, list_snapshots " +
-			"then query_compare over snapshots around both windows (same instance and database) tells a slowdown " +
-			"from more runs — without them leave the cause open",
+			"then query_compare once per window, over the snapshots just before and after it (same instance and " +
+			"database): compare delta.exec_time_ms / delta.calls and delta.calls per unit of time between the two " +
+			"answers, not their verdicts — without such snapshots leave the cause open",
 	}
 
 	if res.Baseline != nil {

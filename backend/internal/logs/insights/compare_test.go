@@ -297,6 +297,11 @@ func TestCompareReportsMoreSlowRuns(t *testing.T) {
 			"fivefold over a fractional length", 100, 20,
 			3600123 * time.Millisecond, 3600123 * time.Millisecond, false, false, 5, health.SeverityLow,
 		},
+		{"windows under 2 ms", 100, 20, 1900 * time.Microsecond, 1100 * time.Microsecond, false, false, 0, ""},
+		{
+			"windows under 1 ms", 100, 20,
+			500 * time.Microsecond, 500 * time.Microsecond, false, false, 5, health.SeverityLow,
+		},
 		{"baseline cut short", 500, 3, time.Hour, time.Hour, false, true, 0, ""},
 		{"current cut short", 500, 50, time.Hour, time.Hour, true, false, 10, health.SeverityMedium},
 	}
