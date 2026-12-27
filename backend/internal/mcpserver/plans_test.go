@@ -555,6 +555,51 @@ func TestPlanRegressions_OnlyInCurrent(t *testing.T) {
 	}
 }
 
+func TestPlanRegressions_PartialSideCaution(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		cur, base bool
+		want, not string
+	}{
+		{"current", true, false, "lower bound", "unavailable"},
+		{"baseline", false, true, "unavailable", "lower bound"},
+		{"both", true, true, "unavailable", "lower bound"},
+	} {
+		res := comparisonFixture(1, 0)
+		res.Partial = true
+		res.Current.Summary.Partial, res.Baseline.Summary.Partial = tc.cur, tc.base
+
+		got := buildRegressions(res, regressionsDefault).Caution
+		if !strings.Contains(got, tc.want) || strings.Contains(got, tc.not) || !strings.Contains(got, "p95_ratio") {
+			t.Errorf("%s: caution = %q", tc.name, got)
+		}
+	}
+}
+
+func TestPlanRegressions_KeepsSmallCountRatio(t *testing.T) {
+	t.Parallel()
+
+	for v, want := range map[float64]float64{0: 0, 0.01: 0.01, 0.00123: 0.0012, 0.5: 0.5, 0.999: 1, 166.67: 166.7} {
+		if got := roundCountRatio(v); got != want {
+			t.Errorf("roundCountRatio(%v) = %v, want %v", v, got, want)
+		}
+	}
+
+	res := comparisonFixture(1, 0)
+	res.Regressions[0].CountRatio = 0.01
+
+	b, err := json.Marshal(buildRegressions(res, regressionsDefault))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(b), `"count_ratio":0.01`) {
+		t.Errorf("no count_ratio in %s", b)
+	}
+}
+
 func TestPlanRegressions_OnlyInCurrentJSON(t *testing.T) {
 	t.Parallel()
 

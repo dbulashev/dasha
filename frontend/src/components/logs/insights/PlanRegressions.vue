@@ -114,7 +114,7 @@ const baselinePreview = computed(() => {
 
 const result = ref<LogPlanComparison | null>(null)
 // What the shown result was asked for: the props may move on before the next run.
-const compared = ref({ cluster: '', host: '', queryId: '' })
+const compared = ref({ cluster: '', host: '', pageHost: '', queryId: '' })
 const loading = ref(false)
 const errorMsg = ref('')
 
@@ -142,6 +142,7 @@ async function compare() {
   const request = {
     cluster: props.clusterName,
     host: props.host ?? '',
+    pageHost: hostName.value ?? '',
     queryId: props.queryId ?? '',
   }
 
@@ -211,20 +212,20 @@ function currentPlansLink(queryId: string): RouteLocationRaw {
       ...(route.query.host ? { host: String(route.query.host) } : {}),
       ...(route.query.db ? { db: String(route.query.db) } : {}),
       query_id: queryId,
-      ...(scanId
-        ? { scan_id: scanId, tab: 'plans' }
-        : {
-            range: 'custom',
-            from: current?.from,
-            to: current?.to,
-            ...(host ? { log_host: host } : {}),
-          }),
+      ...(scanId ? { scan_id: scanId, tab: 'plans' } : {}),
+      // Beside a scan too: it may be gone, and the form then offers its window.
+      range: 'custom',
+      from: current?.from,
+      to: current?.to,
+      ...(host ? { log_host: host } : {}),
     },
   }
 }
 
 function statementReportLink(queryId: string): RouteLocationRaw {
-  return queryReportLink(compared.value.cluster, compared.value.host || hostName.value, queryId)
+  const { cluster, host, pageHost } = compared.value
+  // The plans do not name their database.
+  return queryReportLink(cluster, host || pageHost, queryId, 'instance')
 }
 
 function setCustomDefaults() {

@@ -137,24 +137,38 @@ func statements(rows []GroupRow) map[string]*statement {
 	return out
 }
 
-// Plans and total time of the dominant text alone: the time of a nested statement
-// is already in its caller's.
-func (s *statement) ownTotals() (int, float64) {
-	var (
-		plans int
-		sumMs float64
-	)
+type textTotals struct {
+	key      string
+	dominant GroupRow
+	plans    int
+	sumMs    float64
+}
 
-	text := pattern.SQLKey(s.dominant.QueryText)
+// Texts are weighed over all their shapes: a nested statement carries the query id
+// of its caller and may hold the largest single shape. Its time is already in the
+// caller's, so the totals are of the one text.
+func (s *statement) heaviestText() textTotals {
+	texts := make([]textTotals, 0, 1)
 
 	for _, r := range s.rows {
-		if pattern.SQLKey(r.QueryText) == text {
-			plans += r.Count
-			sumMs += r.Durations.Sum
+		key := pattern.SQLKey(r.QueryText)
+
+		i := slices.IndexFunc(texts, func(t textTotals) bool { return t.key == key })
+		if i < 0 {
+			i = len(texts)
+			texts = append(texts, textTotals{key: key, dominant: r, plans: 0, sumMs: 0})
+		}
+
+		t := &texts[i]
+		t.plans += r.Count
+		t.sumMs += r.Durations.Sum
+
+		if r.Durations.Sum > t.dominant.Durations.Sum {
+			t.dominant = r
 		}
 	}
 
-	return plans, sumMs
+	return slices.MaxFunc(texts, func(x, y textTotals) int { return cmp.Compare(x.sumMs, y.sumMs) })
 }
 
 // A group with neither query id nor text is left out, else all such groups

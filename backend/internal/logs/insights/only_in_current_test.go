@@ -147,6 +147,28 @@ func TestOnlyInCurrentKeepsANewFunctionWithAFamiliarNestedStatement(t *testing.T
 	}
 }
 
+func TestOnlyInCurrentWeighsATextOverAllItsShapes(t *testing.T) {
+	t.Parallel()
+
+	const caller = "SELECT recalc_orders($1)"
+
+	base := []GroupRow{row(42, "a", 80, 80)}
+	cur := []GroupRow{
+		withSum(withCount(row(77, "a", 80, 80), 12), 960),
+		withSum(withCount(withText(row(77, "call1", 100, 100), caller), 6), 600),
+		withSum(withCount(withText(row(77, "call2", 100, 100), caller), 6), 600),
+	}
+
+	got := OnlyInCurrent(hour(cur), hour(base))
+	if got.Total != 1 || got.OtherQueryID != 0 {
+		t.Fatalf("only in current = %+v, want the caller", got)
+	}
+
+	if s := got.Statements[0]; s.QueryText != caller || s.Count != 12 || s.SumMs != 1200 {
+		t.Errorf("statement = %+v, want the caller with 12 plans and 1200 ms", s)
+	}
+}
+
 func TestOnlyInCurrentLeavesNestedStatementsOutOfTheTotals(t *testing.T) {
 	t.Parallel()
 

@@ -58,24 +58,24 @@ func OnlyInCurrent(current, baseline Side) CurrentOnly {
 			continue
 		}
 
-		// The dominant shape alone: a nested statement carries the query id of its
-		// caller, and its familiar text would hide a new function.
-		if _, ok := texts[pattern.SQLKey(s.dominant.QueryText)]; ok {
+		text := s.heaviestText()
+
+		// One text alone: the familiar text of a nested statement would hide a new
+		// function.
+		if _, ok := texts[text.key]; ok {
 			out.OtherQueryID++
 
 			continue
 		}
 
-		plans, sumMs := s.ownTotals()
-
 		out.Statements = append(out.Statements, CurrentStatement{
-			QueryID:    s.dominant.QueryID,
-			HasQueryID: s.dominant.HasQueryID,
-			QueryText:  s.dominant.QueryText,
-			Count:      plans,
-			SumMs:      sumMs,
-			P50Ms:      s.dominant.Durations.P50,
-			P95Ms:      s.dominant.Durations.P95,
+			QueryID:    text.dominant.QueryID,
+			HasQueryID: text.dominant.HasQueryID,
+			QueryText:  text.dominant.QueryText,
+			Count:      text.plans,
+			SumMs:      text.sumMs,
+			P50Ms:      text.dominant.Durations.P50,
+			P95Ms:      text.dominant.Durations.P95,
 		})
 	}
 

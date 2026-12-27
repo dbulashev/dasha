@@ -859,15 +859,18 @@ func registerTools(s *mcp.Server, c *DashaClient) {
 			"the current window moved back by baseline_shift (default 24h, '7d' for the same hours last week), " +
 			"or baseline_from/baseline_to. only_in_current lists apart, heaviest first and at most 10, the " +
 			"statements with plans in the current window and none in the baseline: each may have slowed down past " +
-			"the threshold, be new, or not have run before, so call it neither a regression nor new and check it " +
-			"with query_report. skipped_reason there means the list was not built, not that it is empty; " +
-			"other_query_id counts statements whose text the baseline holds under another query_id, neither " +
-			"listed nor compared. " +
+			"the threshold, be new, or not have run before, so call it neither a regression nor new. Neither that " +
+			"list nor more_slow_runs tells the cause, and query_report covers the time since the statistics reset, " +
+			"not these windows: compare snapshots around both windows with list_snapshots and query_compare on " +
+			"the same instance and database, or leave the cause open. skipped_reason there means the list was not built, not that it is empty; " +
+			"other_query_id counts statements whose text the baseline holds while the query_id differs or is " +
+			"missing on one side, neither listed nor compared. " +
 			"Both windows hold only runs slower than auto_explain.log_min_duration, so a statement that got " +
 			"faster than the threshold simply vanishes from the current side. When partial is true a window was " +
 			"read only in part: p50_ratio and p95_ratio compare samples of unknown size — never quote them as " +
-			"\"N times slower\"; new_shape, lost_index and more_slow_runs still stand, and count_ratio is a lower " +
-			"bound. current.count and baseline.count are the plans behind p50_ratio and p95_ratio, current_total " +
+			"\"N times slower\"; new_shape and lost_index still stand. With only the current window partial " +
+			"more_slow_runs stands too and count_ratio is a lower bound; with a partial baseline count_ratio is " +
+			"absent and more_slow_runs is never given. current.count and baseline.count are the plans behind p50_ratio and p95_ratio, current_total " +
 			"and baseline_total the plans of every shape behind count_ratio. The call reads the logs twice and has " +
 			"its own strict rate limit (about one comparison a minute): pass scan_id of a fresh plan_insights to skip re-reading the current window, " +
 			"and read the plans of both sides with query_plans(scan_id, query_id), which reads no logs.",

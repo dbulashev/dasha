@@ -204,7 +204,11 @@ holds:
 
 `more_slow_runs` does not prove a slowdown: the statement may simply run more
 often, and an `auto_explain` threshold lowered or a `sample_rate` raised between
-the windows may explain the growth. Next comes `query_report` by `query_id`.
+the windows may explain the growth. To tell them apart, take snapshots around both
+windows from `list_snapshots` and compare them with `query_compare` on the same
+instance and database: its verdict separates `slower` from `more_calls`.
+`query_report` covers the time since the statistics were reset, not these windows.
+Without such snapshots leave the cause open.
 
 `severity` is HIGH for a lost index or a `slower` p95 grown tenfold or more,
 MEDIUM for any other `slower` and for `more_slow_runs` with a `count_ratio` of 10
@@ -224,16 +228,18 @@ the call already includes theirs.
 
 Call such a statement neither a regression nor new: it may have slowed down past
 the threshold, have appeared for the first time, or simply not have run in the
-baseline window. The next step is `query_report` by `query_id`. The logs hold no
-old plan of it, so do not infer why the plan changed.
+baseline window. Check it with `query_compare` in the same way as
+`more_slow_runs`. The logs hold no old plan of it, so do not infer why the plan
+changed.
 
 - `skipped_reason` — the list was not built, which is not an empty list.
   `baseline_partial`: the baseline was read only in part, so a statement missing
   from it proves nothing. `baseline_no_plans`: the baseline holds no parsed plan;
   when one `query_id` was compared, this speaks of that statement alone.
 - `other_query_id` — how many statements were neither listed nor compared because
-  the baseline holds their text under another `query_id`. It changes when a table
-  is recreated and on a major version upgrade. When the number is large, an empty
-  list of regressions does not mean nothing got worse.
+  the baseline holds their text, but the `query_id` differs or is missing on one
+  side. It changes when a table is recreated and on a major version upgrade. When
+  the number is large, an empty list of regressions does not mean nothing got
+  worse.
 - `baseline.records` above `baseline.parsed` — some baseline plans were not
   parsed, and the statement may be among them.

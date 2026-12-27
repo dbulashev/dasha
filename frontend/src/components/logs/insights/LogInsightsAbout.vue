@@ -28,7 +28,7 @@ const REASONS = [
   { code: 'new_shape', when: 'hash ∉ baseline', severity: 'LOW' },
   { code: 'lost_index', when: 'index ∈ baseline, ∉ current', severity: 'HIGH' },
   { code: 'slower', when: 'p95 ≥ 2×, ≥ 20 plans each side (HIGH: ≥ 10×)', severity: 'MEDIUM' },
-  { code: 'more_slow_runs', when: '≥ 5× plans, ≥ 20 in current (MEDIUM: ≥ 10×)', severity: 'LOW' },
+  { code: 'more_slow_runs', when: 'plans / time ≥ 5× baseline, ≥ 20 plans in current (MEDIUM: ≥ 10×)', severity: 'LOW' },
 ] as const
 
 const NUMBERS = ['count', 'percentiles', 'sumMax', 'rows', 'buffers', 'cost'] as const

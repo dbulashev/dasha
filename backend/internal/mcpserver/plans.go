@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -1029,9 +1030,10 @@ func buildRegressions(res *apiclient.LogPlanComparison, limit int) *planRegressi
 		Partial: res.Partial,
 		limit:   limit,
 		Next: "query_plans(scan_id=current.scan_id, query_id) and the same with baseline.scan_id to read " +
-			"both plans of a statement; top_queries / query_report(queryid) for its whole load; " +
-			"for only_in_current and more_slow_runs, query_report(queryid) to see whether the statement slowed " +
-			"down or runs more often",
+			"both plans of a statement; top_queries / query_report(queryid) for its whole load since the " +
+			"statistics were reset, not for these windows; for only_in_current and more_slow_runs, list_snapshots " +
+			"then query_compare over snapshots around both windows (same instance and database) tells a slowdown " +
+			"from more runs — without them leave the cause open",
 	}
 
 	if res.Baseline != nil {
@@ -1042,8 +1044,14 @@ func buildRegressions(res *apiclient.LogPlanComparison, limit int) *planRegressi
 	}
 
 	if r.Partial {
-		r.Caution = "a window was read only in part: the ratios compare samples of unknown size — never state " +
-			"them as a multiple; new_shape, lost_index and more_slow_runs stand, and count_ratio is a lower bound"
+		r.Caution = "a window was read only in part: p50_ratio and p95_ratio compare samples of unknown size — " +
+			"never state them as a multiple; new_shape and lost_index stand; "
+
+		if r.Baseline != nil && r.Baseline.Partial {
+			r.Caution += "the baseline is the partial one, so count_ratio is unavailable and more_slow_runs is never given"
+		} else {
+			r.Caution += "more_slow_runs stands too, and count_ratio is a lower bound"
+		}
 	}
 
 	r.Regressions = make([]regressionRow, 0, len(res.Regressions))
@@ -1114,12 +1122,24 @@ func regressionRowOf(g apiclient.LogPlanRegression) regressionRow {
 		Baseline:      side(g.Baseline, g.BaselineCount),
 		CurrentTotal:  g.CurrentTotalCount,
 		BaselineTotal: g.BaselineTotalCount,
-		CountRatio:    round1(g.CountRatio),
+		CountRatio:    roundCountRatio(g.CountRatio),
 		LostIndexes:   g.LostIndexes,
 		AddedIndexes:  g.AddedIndexes,
 		AddedHashes:   g.AddedHashes,
 		RemovedHashes: g.RemovedHashes,
 	}
+}
+
+// Two significant digits below 1: a known ratio rounded to 0 would be omitted as
+// an unavailable one.
+func roundCountRatio(v float64) float64 {
+	if v <= 0 || v >= 1 {
+		return round1(v)
+	}
+
+	scale := math.Pow(10, 1-math.Floor(math.Log10(v)))
+
+	return math.Round(v*scale) / scale
 }
 
 func (r *planRegressionsResult) shrink() (shapedResult, string, bool) {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { computed } from 'vue'
+import { ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -20,13 +20,14 @@ import type {
 } from '@/api/models'
 
 const getLogsPlansCompare = vi.fn()
+const hostName = ref('page-host')
 
 vi.mock('@/api/gen/default/default', () => ({
   getLogsPlansCompare: (...args: unknown[]) => getLogsPlansCompare(...args),
 }))
 
 vi.mock('@/composables/useClusterInfo', () => ({
-  useClusterInfo: () => ({ hostName: computed(() => 'page-host') }),
+  useClusterInfo: () => ({ hostName }),
 }))
 
 import PlanRegressions from '@/components/logs/insights/PlanRegressions.vue'
@@ -173,6 +174,7 @@ async function render(data: LogPlanComparison, props: { host?: string; queryId?:
 describe('PlanRegressions', () => {
   beforeEach(() => {
     localStorage.clear()
+    hostName.value = 'page-host'
     setActivePinia(createPinia())
     vi.clearAllMocks()
   })
@@ -253,10 +255,10 @@ describe('PlanRegressions', () => {
 
       expect(cell).toContain('3 → 500')
       expect(cell).toContain('167×')
-      expect(cell).not.toContain('per unit of time')
+      expect(cell).not.toContain('the baseline rate')
     })
 
-    it('says the ratio is per unit of time when the windows differ in length', async () => {
+    it('says the ratio compares rates when the windows differ in length', async () => {
       const { wrapper } = await render(
         comparison({
           baseline: comparedWindow({ ...BASELINE, from: '2026-12-20T09:00:00.000Z' }),
@@ -264,7 +266,7 @@ describe('PlanRegressions', () => {
         }),
       )
 
-      expect(wrapper.get('[data-testid="slow-runs"]').text()).toContain('167× per unit of time')
+      expect(wrapper.get('[data-testid="slow-runs"]').text()).toContain('167× the baseline rate')
     })
 
     it('has no cell without the reason', async () => {
@@ -324,6 +326,8 @@ describe('PlanRegressions', () => {
           query_id: QUERY_ID,
           scan_id: 'scan-1',
           tab: 'plans',
+          range: 'custom',
+          ...CURRENT,
         },
         target: '_blank',
       })
@@ -350,8 +354,17 @@ describe('PlanRegressions', () => {
 
       expect(link('/query-report')).toMatchObject({
         path: '/query-report/c1',
-        query: { host: want, queryid: QUERY_ID },
+        query: { host: want, queryid: QUERY_ID, scope: 'instance' },
       })
+    })
+
+    it('keeps the query report on the host selected when the comparison ran', async () => {
+      const { wrapper, link } = await render(comparison({ only_in_current: list }))
+
+      hostName.value = 'other-host'
+      await wrapper.vm.$nextTick()
+
+      expect(link('/query-report')?.query.host).toBe('page-host')
     })
 
     it('has no links for a statement without query_id', async () => {
