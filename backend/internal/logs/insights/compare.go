@@ -144,9 +144,8 @@ type textTotals struct {
 	sumMs    float64
 }
 
-// Texts are weighed over all their shapes: a nested statement carries the query id
-// of its caller and may hold the largest single shape. Its time is already in the
-// caller's, so the totals are of the one text.
+// A nested statement carries the query id of its caller, and the caller's time
+// already includes it: texts are weighed apart, each over all its shapes.
 func (s *statement) heaviestText() textTotals {
 	texts := make([]textTotals, 0, 1)
 

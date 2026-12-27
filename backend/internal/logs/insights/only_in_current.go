@@ -18,11 +18,10 @@ type CurrentOnly struct {
 	// By total time, at most maxCurrentOnly.
 	Statements []CurrentStatement
 	Total      int
-	// Left out: the baseline holds their text under another query id, and
-	// Compare does not match them either.
+	// Left out: the baseline holds their text, but the query id differs or is
+	// missing. Compare does not match them either.
 	OtherQueryID int
-	// Why the list was not built; empty when it was.
-	Skipped string
+	Skipped      string
 }
 
 type CurrentStatement struct {
@@ -60,8 +59,6 @@ func OnlyInCurrent(current, baseline Side) CurrentOnly {
 
 		text := s.heaviestText()
 
-		// One text alone: the familiar text of a nested statement would hide a new
-		// function.
 		if _, ok := texts[text.key]; ok {
 			out.OtherQueryID++
 

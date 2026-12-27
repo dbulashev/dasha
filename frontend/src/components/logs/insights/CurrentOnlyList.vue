@@ -10,7 +10,6 @@ import '@/assets/sql-highlight.css'
 const props = defineProps<{
   list: LogPlansOnlyInCurrent
   baseline: LogComparedWindow
-  // The comparison was asked for one statement.
   singleStatement?: boolean
   plansLink: (queryId: string) => RouteLocationRaw
   reportLink: (queryId: string) => RouteLocationRaw
