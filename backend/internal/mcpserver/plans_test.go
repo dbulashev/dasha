@@ -505,6 +505,180 @@ func TestPlanRegressions_ScanWindowShiftsBaseline(t *testing.T) {
 	}
 }
 
+func comparisonFixture(regressions, only int) *apiclient.LogPlanComparison {
+	res := &apiclient.LogPlanComparison{ //nolint:exhaustruct
+		Baseline:      &apiclient.LogComparedWindow{},                                     //nolint:exhaustruct
+		OnlyInCurrent: &apiclient.LogPlansOnlyInCurrent{Total: only + 4, OtherQueryId: 2}, //nolint:exhaustruct
+	}
+
+	for i := range regressions {
+		res.Regressions = append(res.Regressions, apiclient.LogPlanRegression{ //nolint:exhaustruct
+			QueryId: new(strconv.Itoa(i)), Reasons: []apiclient.LogPlanRegressionReason{apiclient.MoreSlowRuns},
+			CurrentTotalCount: 500, BaselineTotalCount: 3, CountRatio: 500.0 / 3,
+		})
+	}
+
+	for i := range only {
+		res.OnlyInCurrent.Statements = append(res.OnlyInCurrent.Statements, apiclient.LogPlanCurrentStatement{
+			QueryId: new(strconv.Itoa(100 + i)), QueryText: "select  *\n from orders", QueryTextOmittedBytes: new(100),
+			Count: 40, SumMs: 200000.04, P50Ms: 4900, P95Ms: 5600,
+		})
+	}
+
+	return res
+}
+
+func TestPlanRegressions_OnlyInCurrent(t *testing.T) {
+	t.Parallel()
+
+	r := buildRegressions(comparisonFixture(1, 10), regressionsDefault)
+
+	if g := r.Regressions[0]; g.Reasons[0] != "more_slow_runs" || g.CurrentTotal != 500 || g.BaselineTotal != 3 || g.CountRatio != 166.7 {
+		t.Errorf("regression = %+v", g)
+	}
+
+	o := r.OnlyInCurrent
+	if o == nil || o.Total != 14 || o.Returned != 10 || o.OtherQueryID != 2 || o.SkippedReason != "" {
+		t.Fatalf("only_in_current = %+v", o)
+	}
+
+	want := currentStatementRow{
+		QueryID: "100", QueryTrunc: "select * from orders", QueryLen: len("select  *\n from orders") + 100,
+		Count: 40, SumMs: 200000, P50Ms: 4900, P95Ms: 5600,
+	}
+	if o.Statements[0] != want {
+		t.Errorf("statement = %+v, want %+v", o.Statements[0], want)
+	}
+
+	if n := r.note(); !strings.Contains(n.Folded, "only_in_current") {
+		t.Errorf("note = %+v", n)
+	}
+}
+
+func TestPlanRegressions_PartialSideCaution(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		cur, base bool
+		want, not string
+	}{
+		{"current", true, false, "lower bound", "unavailable"},
+		{"baseline", false, true, "unavailable", "lower bound"},
+		{"both", true, true, "unavailable", "lower bound"},
+	} {
+		res := comparisonFixture(1, 0)
+		res.Partial = true
+		res.Current.Summary.Partial, res.Baseline.Summary.Partial = tc.cur, tc.base
+
+		got := buildRegressions(res, regressionsDefault).Caution
+		if !strings.Contains(got, tc.want) || strings.Contains(got, tc.not) || !strings.Contains(got, "p95_ratio") {
+			t.Errorf("%s: caution = %q", tc.name, got)
+		}
+	}
+}
+
+func TestPlanRegressions_KeepsSmallCountRatio(t *testing.T) {
+	t.Parallel()
+
+	for v, want := range map[float64]float64{0: 0, 0.01: 0.01, 0.00123: 0.0012, 0.5: 0.5, 0.999: 1, 166.67: 166.7} {
+		if got := roundCountRatio(v); got != want {
+			t.Errorf("roundCountRatio(%v) = %v, want %v", v, got, want)
+		}
+	}
+
+	res := comparisonFixture(1, 0)
+	res.Regressions[0].CountRatio = 0.01
+
+	b, err := json.Marshal(buildRegressions(res, regressionsDefault))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(b), `"count_ratio":0.01`) {
+		t.Errorf("no count_ratio in %s", b)
+	}
+}
+
+func TestPlanRegressions_OnlyInCurrentJSON(t *testing.T) {
+	t.Parallel()
+
+	skipped := apiclient.BaselineNoPlans
+
+	for _, tc := range []struct {
+		name string
+		only *apiclient.LogPlansOnlyInCurrent
+		want []string
+		not  []string
+	}{
+		{"older backend", nil, nil, []string{"only_in_current\":"}},
+		{
+			"empty list", &apiclient.LogPlansOnlyInCurrent{}, //nolint:exhaustruct
+			[]string{`"statements":[]`},
+			[]string{"skipped_reason"},
+		},
+		{
+			"not built", &apiclient.LogPlansOnlyInCurrent{Statements: []apiclient.LogPlanCurrentStatement{}, SkippedReason: &skipped}, //nolint:exhaustruct
+			[]string{`"skipped_reason":"baseline_no_plans"`},
+			[]string{`"statements"`},
+		},
+	} {
+		res := comparisonFixture(0, 0)
+		res.OnlyInCurrent = tc.only
+
+		b, err := json.Marshal(buildRegressions(res, regressionsDefault))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, s := range tc.want {
+			if !strings.Contains(string(b), s) {
+				t.Errorf("%s: no %s in %s", tc.name, s, b)
+			}
+		}
+
+		for _, s := range tc.not {
+			if strings.Contains(string(b), s) {
+				t.Errorf("%s: unexpected %s in %s", tc.name, s, b)
+			}
+		}
+	}
+}
+
+func TestPlanRegressions_ShrinkListThenRegressions(t *testing.T) {
+	t.Parallel()
+
+	first := buildRegressions(comparisonFixture(10, 10), regressionsDefault)
+
+	var cur shapedResult = first
+
+	var steps []string
+
+	for {
+		next, step, ok := cur.shrink()
+		if !ok {
+			break
+		}
+
+		steps = append(steps, step)
+		cur = next
+	}
+
+	want := "only_in_current=5,only_in_current=3,limit=5,limit=3"
+	if got := strings.Join(steps, ","); got != want {
+		t.Errorf("steps = %s, want %s", got, want)
+	}
+
+	r := cur.(*planRegressionsResult)
+	if o := r.OnlyInCurrent; len(o.Statements) != 3 || o.Returned != 3 || o.Total != 14 || r.Returned != 3 {
+		t.Errorf("floor: only = %+v, returned = %d", o, r.Returned)
+	}
+
+	if first.OnlyInCurrent.Returned != 10 {
+		t.Error("shrink changed the result it started from")
+	}
+}
+
 func TestPlanRegressions_ScanRejectsWindow(t *testing.T) {
 	t.Parallel()
 

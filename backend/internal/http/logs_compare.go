@@ -78,6 +78,41 @@ func mapLogComparison(res logs.CompareResult) serverhttp.LogPlanComparison {
 		out.Baseline = shortcut.Ptr(mapComparedWindow(*res.Baseline))
 	}
 
+	if res.OnlyInCurrent != nil {
+		out.OnlyInCurrent = shortcut.Ptr(mapLogOnlyInCurrent(*res.OnlyInCurrent))
+	}
+
+	return out
+}
+
+func mapLogOnlyInCurrent(o insights.CurrentOnly) serverhttp.LogPlansOnlyInCurrent {
+	out := serverhttp.LogPlansOnlyInCurrent{ //nolint:exhaustruct
+		Statements:   mapstruct.SliceMap(o.Statements, mapLogCurrentStatement),
+		Total:        o.Total,
+		OtherQueryId: o.OtherQueryID,
+	}
+
+	if o.Skipped != "" {
+		out.SkippedReason = shortcut.Ptr(serverhttp.LogPlansOnlyInCurrentSkippedReason(o.Skipped))
+	}
+
+	return out
+}
+
+func mapLogCurrentStatement(s insights.CurrentStatement) serverhttp.LogPlanCurrentStatement {
+	out := serverhttp.LogPlanCurrentStatement{ //nolint:exhaustruct
+		Count: s.Count,
+		SumMs: s.SumMs,
+		P50Ms: s.P50Ms,
+		P95Ms: s.P95Ms,
+	}
+
+	out.QueryText, out.QueryTextOmittedBytes = clip(s.QueryText, planQueryTextLimit)
+
+	if s.HasQueryID {
+		out.QueryId = shortcut.Ptr(strconv.FormatInt(s.QueryID, 10))
+	}
+
 	return out
 }
 
@@ -91,18 +126,21 @@ func mapComparedWindow(w logs.ComparedWindow) serverhttp.LogComparedWindow {
 
 func mapLogRegression(r insights.Regression) serverhttp.LogPlanRegression {
 	out := serverhttp.LogPlanRegression{ //nolint:exhaustruct
-		Severity:      serverhttp.LogPlanRegressionSeverity(r.Severity),
-		Reasons:       mapLogRegressionReasons(r.Reasons),
-		AddedHashes:   emptyIfNil(r.AddedHashes),
-		RemovedHashes: emptyIfNil(r.RemovedHashes),
-		AddedIndexes:  emptyIfNil(r.AddedIndexes),
-		LostIndexes:   emptyIfNil(r.LostIndexes),
-		Current:       mapPlanDurations(r.Current),
-		Baseline:      mapPlanDurations(r.Baseline),
-		CurrentCount:  r.CurrentCount,
-		BaselineCount: r.BaselineCount,
-		P50Ratio:      r.P50Ratio,
-		P95Ratio:      r.P95Ratio,
+		Severity:           serverhttp.LogPlanRegressionSeverity(r.Severity),
+		Reasons:            mapLogRegressionReasons(r.Reasons),
+		AddedHashes:        emptyIfNil(r.AddedHashes),
+		RemovedHashes:      emptyIfNil(r.RemovedHashes),
+		AddedIndexes:       emptyIfNil(r.AddedIndexes),
+		LostIndexes:        emptyIfNil(r.LostIndexes),
+		Current:            mapPlanDurations(r.Current),
+		Baseline:           mapPlanDurations(r.Baseline),
+		CurrentCount:       r.CurrentCount,
+		BaselineCount:      r.BaselineCount,
+		CurrentTotalCount:  r.CurrentTotal,
+		BaselineTotalCount: r.BaselineTotal,
+		CountRatio:         r.CountRatio,
+		P50Ratio:           r.P50Ratio,
+		P95Ratio:           r.P95Ratio,
 	}
 
 	out.QueryText, out.QueryTextOmittedBytes = clip(r.QueryText, planQueryTextLimit)

@@ -649,10 +649,14 @@ index. A window auto_explain wrote no plan to is the second answer, not the firs
 misestimated the rows of that table raises the `stale_statistics` warning — `ANALYZE` first, the
 index after. The depth of the window is `index_advisor.evidence_window` (`1h` by default). Off by default: with it on, the latency of the report depends on the log store.
 
-`GET /api/logs/plans/compare` reads two intervals and lists the statements whose plans changed for
-the worse: a plan shape the baseline interval did not hold, an index it read and the current one does
-not, a p95 at least twice as high. The p95 counts only where the costliest shape of each interval
-holds at least 20 plans. A statement only one of the intervals holds is left out. The
+`GET /api/logs/plans/compare` reads two intervals and lists the statements that got
+worse: a plan shape the baseline interval did not hold, an index it read and the current one does
+not, a p95 at least twice as high, or at least 5 times as many slow runs per unit of time. The p95
+counts only where the costliest shape of each interval holds at least 20 plans; the number of runs,
+only where the current interval holds at least 20 plans of the statement and the baseline one was read
+in full. Statements with plans in the current interval only come apart, in `only_in_current`: the 10
+costliest at most, and how many there are in all. When the baseline interval was read only in part or
+holds no parsed plan, `skipped_reason` comes instead of the list. The
 durations of each side are those of the shape that took the most time in that interval, and the ratio
 of two truncated intervals is marked `partial`. The current interval comes from `from` and `to`, or
 from a stored scan named in `scan_id`; the baseline interval is read only when the current one found

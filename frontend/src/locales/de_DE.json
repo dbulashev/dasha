@@ -940,7 +940,7 @@
         "rulesDormant": "Eine Regel, deren Voraussetzung der Plan nicht trägt, wird als schlafend gemeldet statt still übersprungen: actual und timing liefert auto_explain.log_analyze, work_mem der Plan selbst oder pg_settings des Clusters.",
         "compareTitle": "Fenstervergleich",
         "compareShape": "Eine Anweisung wird über die Form verglichen, die im jeweiligen Fenster die meiste Zeit hatte: Perzentile zweier Formen lassen sich nicht zusammenführen.",
-        "compareBoth": "Eine Anweisung, die nur ein Fenster kennt, bleibt außen vor — ein erstes Auftreten ist keine Regression.",
+        "compareBoth": "Eine Anweisung mit Plänen nur im aktuellen Fenster ist keine Regression: Sie kommt in eine eigene Liste, „Erstmals über der Schwelle“.",
         "compareCost": "Ein Vergleich sind zwei Lesevorgänge der Quelle und hat ein eigenes Ratenlimit, getrennt von der Suche.",
         "thReason": "Grund",
         "categoriesTitle": "Ereigniskategorien",
@@ -1027,12 +1027,32 @@
         "count": "Pläne",
         "noCurrentPlans": "Das aktuelle Fenster enthält keine Pläne, die Basis wurde nicht gelesen.",
         "noRegressions": "Keine Anweisung ist schlechter geworden.",
+        "noRegressionsShared": "Keine Anweisung mit Plänen in beiden Fenstern ist schlechter geworden.",
+        "moreSlowRunsHint": "Die Anweisung ist womöglich langsamer geworden oder lief häufiger. Wurde zwischen den Fenstern die auto_explain-Schwelle gesenkt oder sample_rate erhöht, kann das den Anstieg erklären.",
+        "slowRuns": "Langsame Läufe",
+        "perTime": "{ratio} gegenüber der Rate der Basis",
+        "onlyCurrent": {
+          "title": "Erstmals über der Schwelle",
+          "caption": "Die Basis enthält keine Pläne dieser Anweisungen: Eine Anweisung kann langsamer geworden, neu oder einfach nicht gelaufen sein.",
+          "threshold": "Aktuelle Schwelle auf {instance}: {ms} ms.",
+          "shown": "{shown} von {total} angezeigt.",
+          "notParsed": "Nicht geparste Pläne in der Basis: {n}. Die Anweisung kann darunter sein.",
+          "otherQueryId": "Weder angezeigt noch verglichen: {n}. Die Basis enthält denselben Text, aber die query_id weicht ab oder fehlt.",
+          "currentPlans": "Pläne des aktuellen Fensters",
+          "queryReport": "Abfragebericht",
+          "skippedStatement": "Die Basis enthält keinen geparsten Plan dieser Anweisung: Sie kann langsamer geworden, neu oder nicht gelaufen sein.",
+          "skipped": {
+            "baseline_partial": "Die Basis wurde nur teilweise gelesen, daher lässt sich nicht sagen, welche Anweisungen erstmals auftauchten.",
+            "baseline_no_plans": "Die Basis enthält keinen geparsten Plan, es gibt also nichts zu vergleichen. Das Fenster liegt womöglich außerhalb der Log-Aufbewahrung oder enthält keine langsamen Läufe."
+          }
+        },
         "reasons": "Gründe",
         "indexes": "Indexe",
         "reason": {
           "new_shape": "neue Form",
           "lost_index": "Index verloren",
-          "slower": "p95 gestiegen"
+          "slower": "p95 gestiegen",
+          "more_slow_runs": "mehr langsame Läufe"
         }
       }
     },

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/dbulashev/dasha/internal/logs/insights"
+	"github.com/dbulashev/dasha/internal/pkg/shortcut"
 )
 
 // ScanID replaces the current window: the stored scan is not read again.
@@ -23,13 +24,14 @@ type ComparedWindow struct {
 	Result   ScanResult
 }
 
-// Baseline is nil when the current window found no plan. Partial means either
-// window was cut short.
+// Baseline and OnlyInCurrent are nil when the current window found no plan.
+// Partial means either window was cut short.
 type CompareResult struct {
-	Current     ComparedWindow
-	Baseline    *ComparedWindow
-	Partial     bool
-	Regressions []insights.Regression
+	Current       ComparedWindow
+	Baseline      *ComparedWindow
+	Partial       bool
+	Regressions   []insights.Regression
+	OnlyInCurrent *insights.CurrentOnly
 }
 
 type currentSide struct {
@@ -67,10 +69,11 @@ func (s *service) Compare(ctx context.Context, q CompareQuery) (CompareResult, e
 	}
 
 	res := CompareResult{
-		Current:     cur.window,
-		Baseline:    nil,
-		Partial:     cur.window.Result.Partial,
-		Regressions: nil,
+		Current:       cur.window,
+		Baseline:      nil,
+		Partial:       cur.window.Result.Partial,
+		Regressions:   nil,
+		OnlyInCurrent: nil,
 	}
 
 	if len(cur.rows) == 0 {
@@ -100,11 +103,19 @@ func (s *service) Compare(ctx context.Context, q CompareQuery) (CompareResult, e
 
 	res.Baseline = &ComparedWindow{From: base.From, To: base.To, Result: withoutGroups(summary)}
 	res.Partial = cur.window.Result.Partial || summary.Partial
+
+	current, baseline := side(cur.window, cur.rows), side(*res.Baseline, groupRows(groups))
+
 	res.Regressions = pageOfRegressions(
-		insights.Compare(cur.rows, groupRows(groups), cur.indexesKnown),
+		insights.Compare(current, baseline, cur.indexesKnown),
 		planGroupLimit(q.Limit))
+	res.OnlyInCurrent = shortcut.Ptr(insights.OnlyInCurrent(current, baseline))
 
 	return res, nil
+}
+
+func side(w ComparedWindow, rows []insights.GroupRow) insights.Side {
+	return insights.Side{Rows: rows, Length: w.To.Sub(w.From), Partial: w.Result.Partial}
 }
 
 func validateCompare(b binding, q CompareQuery) error {

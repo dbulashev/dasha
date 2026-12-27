@@ -64,6 +64,38 @@ func TestKeyMasksVariableParts(t *testing.T) {
 	}
 }
 
+func TestSQLKeyKeepsQuotedIdentifiers(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		a, b string
+		same bool
+	}{
+		{"another table", `SELECT * FROM "users" WHERE "id" = $1`, `SELECT * FROM "orders" WHERE "id" = $1`, false},
+		{"another literal", `SELECT * FROM "users" WHERE name = 'a'`, `SELECT * FROM "users" WHERE name = 'b'`, true},
+		{"double quotes inside a literal", `SELECT 'say "a"'`, `SELECT 'say "b"'`, true},
+		{"another number", `SELECT * FROM "users" LIMIT 10`, `SELECT *  FROM "users" LIMIT 20`, true},
+		{"another number in an identifier", `SELECT * FROM "orders_2025"`, `SELECT * FROM "orders_2026"`, false},
+		{"other spaces in an identifier", `SELECT "a b"`, `SELECT "a  b"`, false},
+		{"spaces around an identifier", "SELECT\n  \"a b\"  FROM t ", `SELECT "a b" FROM t`, true},
+		{"double quotes in a dollar-quoted literal", `SELECT $$"a"$$`, `SELECT $$"b"$$`, true},
+		{"another table after dollar quotes", `SELECT $$a$$ FROM "b"`, `SELECT $$a$$ FROM "c"`, false},
+		{"unclosed dollar quote", `SELECT $$ FROM "b"`, `SELECT $$ FROM "c"`, false},
+		{"parameters are not dollar quotes", `SELECT $1, "a", $2`, `SELECT $1, "b", $2`, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if a, b := SQLKey(tt.a), SQLKey(tt.b); (a == b) != tt.same {
+				t.Errorf("SQLKey = %q and %q, want same = %v", a, b, tt.same)
+			}
+		})
+	}
+}
+
 func TestDisplayUsesThePlaceholder(t *testing.T) {
 	t.Parallel()
 

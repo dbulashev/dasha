@@ -853,16 +853,29 @@ func registerTools(s *mcp.Server, c *DashaClient) {
 		Description: "Compare the auto_explain plans of two windows and list the statements whose plan changed " +
 			"for the worse, worst first: new_shape (a plan shape the baseline did not have), lost_index (an " +
 			"index the baseline read and the current window does not — lost_indexes names it), slower (p95 of " +
-			"the dominant shape grew at least twofold, over at least 20 plans on each side). The baseline is " +
+			"the dominant shape grew at least twofold, over at least 20 plans on each side), more_slow_runs (at " +
+			"least 20 plans of every shape, and at least 5 times as many per unit of time as in the baseline: " +
+			"the statement slowed down or simply runs more often). The baseline is " +
 			"the current window moved back by baseline_shift (default 24h, '7d' for the same hours last week), " +
-			"or baseline_from/baseline_to. A statement present in one window only is left out: a first " +
-			"appearance is no regression. " +
+			"or baseline_from/baseline_to. only_in_current lists apart, heaviest first and at most 10, the " +
+			"statements with plans in the current window and none in the baseline: each may have slowed down past " +
+			"the threshold, be new, or not have run before, so call it neither a regression nor new. Neither that " +
+			"list nor more_slow_runs tells the cause, and query_report covers the time since the statistics reset, " +
+			"not these windows. To find it, call query_compare once per window, on the same instance and database, " +
+			"over the snapshots from list_snapshots taken just before and after that window; then compare the " +
+			"statement's delta.exec_time_ms / delta.calls (time per call) and delta.calls over the time between the " +
+			"snapshots (call rate) between the two answers. The verdict of either call does not compare the " +
+			"windows. Without such snapshots leave the cause open. skipped_reason there means the list was not built, not that it is empty; " +
+			"other_query_id counts statements whose text the baseline holds while the query_id differs or is " +
+			"missing on one side, neither listed nor compared. " +
 			"Both windows hold only runs slower than auto_explain.log_min_duration, so a statement that got " +
 			"faster than the threshold simply vanishes from the current side. When partial is true a window was " +
 			"read only in part: p50_ratio and p95_ratio compare samples of unknown size — never quote them as " +
-			"\"N times slower\"; new_shape and lost_index still stand. current.count and baseline.count are the " +
-			"plans behind each ratio. The call reads the logs twice and has its own strict rate limit (about one " +
-			"comparison a minute): pass scan_id of a fresh plan_insights to skip re-reading the current window, " +
+			"\"N times slower\"; new_shape and lost_index still stand. With only the current window partial " +
+			"more_slow_runs stands too and count_ratio is a lower bound; with a partial baseline count_ratio is " +
+			"absent and more_slow_runs is never given. current.count and baseline.count are the plans behind p50_ratio and p95_ratio, current_total " +
+			"and baseline_total the plans of every shape behind count_ratio. The call reads the logs twice and has " +
+			"its own strict rate limit (about one comparison a minute): pass scan_id of a fresh plan_insights to skip re-reading the current window, " +
 			"and read the plans of both sides with query_plans(scan_id, query_id), which reads no logs.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, a planRegressionsArgs) (*mcp.CallToolResult, any, error) {
 		return jsonResult(ctx)(planRegressions(ctx, c, a))

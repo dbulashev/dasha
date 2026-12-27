@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { LogPlanRegression } from '@/api/models'
 import { fmtCompact, fmtCompactFloat, fmtMs } from '@/utils/format'
@@ -6,8 +7,10 @@ import { copyToClipboard, highlightSql, truncateSql, SQL_PREVIEW_MAX } from '@/u
 import { severityColor } from '@/components/explain/planText'
 import '@/assets/sql-highlight.css'
 
-defineProps<{
+const props = defineProps<{
   item: LogPlanRegression
+  // The windows differ in length, so count_ratio is not the ratio of the two counts.
+  perTime?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -19,6 +22,13 @@ const { t } = useI18n()
 function ratioText(r: number): string {
   return r > 0 ? `${fmtCompactFloat(r)}×` : '—'
 }
+
+const moreSlowRuns = computed(() => props.item.reasons.includes('more_slow_runs'))
+
+const countRatioText = computed(() => {
+  const ratio = ratioText(props.item.count_ratio)
+  return props.perTime ? t('logs.insights.compare.perTime', { ratio }) : ratio
+})
 </script>
 
 <template>
@@ -45,6 +55,14 @@ function ratioText(r: number): string {
         label
       >
         {{ t(`logs.insights.compare.reason.${reason}`) }}
+        <v-tooltip
+          v-if="reason === 'more_slow_runs'"
+          activator="parent"
+          location="top"
+          max-width="400"
+        >
+          {{ t('logs.insights.compare.moreSlowRunsHint') }}
+        </v-tooltip>
       </v-chip>
     </v-card-title>
 
@@ -68,6 +86,15 @@ function ratioText(r: number): string {
           <div class="text-caption text-medium-emphasis">{{ t('logs.insights.compare.count') }}</div>
           <div class="text-body-2">
             {{ fmtCompact(item.baseline_count) }} → {{ fmtCompact(item.current_count) }}
+          </div>
+        </v-col>
+        <v-col v-if="moreSlowRuns" cols="6" md="3" data-testid="slow-runs">
+          <div class="text-caption text-medium-emphasis">
+            {{ t('logs.insights.compare.slowRuns') }}
+          </div>
+          <div class="text-body-2 text-warning font-weight-medium">
+            {{ fmtCompact(item.baseline_total_count) }} → {{ fmtCompact(item.current_total_count) }}
+            <span class="text-caption ms-1">{{ countRatioText }}</span>
           </div>
         </v-col>
         <v-col v-if="item.lost_indexes.length || item.added_indexes.length" cols="6" md="3">

@@ -16,6 +16,11 @@ var (
 	reNumber = regexp.MustCompile(`\d+(?:\.\d+)?`)
 )
 
+// One pass, so that nothing inside a quoted identifier is masked. Tagged dollar
+// quotes ($tag$) are not recognized.
+var reSQLToken = regexp.MustCompile(`'[^']*'|"[^"]*"|(?s:\$\$.*?\$\$)|\s+|` +
+	reLSN.String() + `|` + reHex.String() + `|` + reNumber.String())
+
 const Placeholder = "<*>"
 
 func mask(s, placeholder string) string {
@@ -30,6 +35,21 @@ func mask(s, placeholder string) string {
 
 func Key(s string) string {
 	return mask(s, "?")
+}
+
+// SQLKey is Key for a statement: double quotes hold an identifier there, and
+// masking it would merge statements over different tables.
+func SQLKey(s string) string {
+	return reSQLToken.ReplaceAllStringFunc(strings.TrimSpace(s), func(t string) string {
+		switch t[0] {
+		case '"':
+			return t
+		case ' ', '\t', '\n', '\r', '\f':
+			return " "
+		default:
+			return "?"
+		}
+	})
 }
 
 func Display(s string) string {
